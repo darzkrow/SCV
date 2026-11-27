@@ -1,17 +1,52 @@
 -- ==============================================================================
 -- SCGV: Inicialización de Base de Datos PostgreSQL 16
--- Extensiones de seguridad, esquema y preparación para RLS
+-- Extensiones de seguridad, esquema, RLS y hardening
 -- ==============================================================================
 
 -- 1. Extensiones necesarias
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "pg_stat_statements";  -- Para monitoreo de queries
 
 -- 2. Asegurar zona horaria estándar de Venezuela / Caracas
 ALTER DATABASE scgv_db SET timezone TO 'America/Caracas';
 
--- 3. Mensaje de confirmación
+-- 3. Configuración de seguridad a nivel de base de datos
+ALTER DATABASE scgv_db SET log_statement = 'ddl';  -- Log DDL statements
+ALTER DATABASE scgv_db SET log_min_duration_statement = 1000;  -- Log queries > 1s
+ALTER DATABASE scgv_db SET idle_in_transaction_session_timeout = '60s';  -- Timeout transacciones idle
+ALTER DATABASE scgv_db SET statement_timeout = '30s';  -- Timeout statements
+
+-- 4. Crear usuario de aplicación con permisos mínimos (RLS enforcement)
+-- Este usuario será usado por Django para conectarse
 DO $$
 BEGIN
-    RAISE NOTICE 'Base de datos SCGV inicializada con extensiones UUID y pgcrypto.';
+    -- Crear rol si no existe
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scgv_app_user') THEN
+        CREATE ROLE scgv_app_user LOGIN PASSWORD 'CHANGE_ME_IN_PRODUCTION';
+    END IF;
+    
+    -- Permisos mínimos: solo SELECT/INSERT en tablas públicas
+    GRANT USAGE ON SCHEMA public TO scgv_app_user;
+    GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO scgv_app_user;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT ON TABLES TO scgv_app_user;
+    
+    -- REVOCAR explícitamente permisos peligrosos en tabla auditoria
+    REVOKE UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM scgv_app_user;
+    
+    RAISE NOTICE 'Usuario scgv_app_user configurado con permisos mínimos.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Nota: scgv_app_user se configurará en migración de auditoría.';
+END $$;
+
+-- 5. Configurar parámetros de conexión para el usuario de aplicación
+ALTER ROLE scgv_app_user SET statement_timeout = '30s';
+ALTER ROLE scgv_app_user SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE scgv_app_user SET lock_timeout = '10s';
+
+-- 6. Mensaje de confirmación
+DO $$
+BEGIN
+    RAISE NOTICE 'Base de datos SCGV inicializada con hardening de seguridad.';
+    RAISE NOTICE 'IMPORTANTE: Cambiar password de scgv_app_user en producción.';
 END $$;

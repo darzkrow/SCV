@@ -1,21 +1,18 @@
-
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
 from django.http import JsonResponse
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-
-def health_check(request):
-    return JsonResponse({
-        "status": "healthy",
-        "service": "scgv-backend",
-        "version": "2.0.0",
-        "timezone": "America/Caracas",
-        "locale": "es-ve"
-    })
+from config.health import comprehensive_health_check, simple_health_check
 
 urlpatterns = [
-    # Health check para orquestadores y Docker
-    path('api/health/', health_check, name='health-check'),
+    # Prometheus metrics endpoint (exempt from auth)
+    re_path(r'^', include('django_prometheus.urls')),
+    
+    # Health checks
+    # Simple health check for load balancers (just DB ping)
+    path('api/health/', simple_health_check, name='health-check-simple'),
+    # Comprehensive health check with all dependencies
+    path('api/health/full/', comprehensive_health_check, name='health-check-full'),
     
     # Django Admin
     path('admin/', admin.site.urls),
@@ -25,8 +22,7 @@ urlpatterns = [
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     
     # Módulos de la API
-    path('api/auth/', include('apps.tenants.urls_auth')),
-    path('api/organizacion/', include('apps.tenants.urls_org')),
+    path('api/', include('apps.tenants.urls')),
     path('api/sedes/<uuid:sede_id>/', include('apps.visitors.urls')),
     path('api/sedes/<uuid:sede_id>/carnets/', include('apps.badges.urls')),
     path('api/sedes/<uuid:sede_id>/estacionamiento/', include('apps.parking.urls')),

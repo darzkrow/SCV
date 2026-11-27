@@ -1,20 +1,24 @@
 from django.urls import path
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import serializers
-from .models import Carnet
+from .views import CarnetViewSet, CarnetsDisponiblesView
 
-class CarnetSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Carnet
-        fields = ['id', 'numero', 'estado', 'activo']
+# CarnetViewSet no usa router estándar porque solo implementamos list, create, partial_update, destroy
+# Definimos las rutas manualmente para tener control total
 
-class CarnetsDisponiblesView(APIView):
-    def get(self, request, sede_id):
-        carnets = Carnet.objects.filter(estado='DISPONIBLE', activo=True).order_by('numero')
-        serializer = CarnetSerializer(carnets, many=True)
-        return Response({"data": serializer.data})
+carnet_list_create = CarnetViewSet.as_view({
+    'get': 'list',
+    'post': 'create',
+})
+
+carnet_detail = CarnetViewSet.as_view({
+    'patch': 'partial_update',
+    'delete': 'destroy',
+})
 
 urlpatterns = [
+    # CRUD carnets
+    path('', carnet_list_create, name='carnet-list-create'),
+    path('<uuid:pk>/', carnet_detail, name='carnet-detail'),
+    
+    # Endpoint existente: carnets disponibles
     path('disponibles/', CarnetsDisponiblesView.as_view(), name='carnets-disponibles'),
 ]

@@ -1,0 +1,328 @@
+import React from 'react';
+import { useAuthStore } from '../../stores/authStore';
+import { Card } from '../../components/ui/Card';
+import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Users, CreditCard, Car, ShieldAlert, ArrowUpRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+
+export const DashboardPage: React.FC = () => {
+  const { user, sedeActiva } = useAuthStore();
+
+  return (
+    <div className="space-y-6">
+      {/* Bienvenida y Contexto */}
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl border shadow-sm"
+        style={{
+          backgroundColor: 'var(--color-surface-card)',
+          borderColor: 'var(--color-border)',
+          borderRadius: 'var(--radius-2xl)',
+          boxShadow: 'var(--shadow-sm)',
+          padding: 'var(--space-6)',
+        }}
+      >
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <h2
+              className="text-xl font-bold"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontSize: 'var(--font-size-xl)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              Bienvenido, {user?.nombre_completo || user?.username}
+            </h2>
+            <Badge variant="info">{user?.rol_global}</Badge>
+          </div>
+          <p
+            className="text-sm"
+            style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
+          >
+            Sede Operativa activa:{' '}
+            <span
+              className="font-semibold"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontWeight: 'var(--font-weight-semibold)',
+              }}
+            >
+              {sedeActiva ? `${sedeActiva.codigo} - ${sedeActiva.nombre}` : 'Sin sede asignada'}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex gap-2">
+          <Link to="/recepcion">
+            <Button variant="primary" leftIcon={<ArrowUpRight className="w-4 h-4" />}>
+              Nuevo Check-in
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Tarjetas de Métricas Rápidas */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="flex items-center gap-4" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
+          <div
+            className="p-3 rounded-xl"
+            style={{
+              backgroundColor: 'var(--color-primary-light)',
+              color: 'var(--color-primary)',
+              borderRadius: 'var(--radius-xl)',
+              padding: 'var(--space-3)',
+            }}
+          >
+            <Users className="w-6 h-6" />
+          </div>
+          <div>
+            <span
+              className="block text-xs font-semibold uppercase tracking-wider"
+              style={{
+                color: 'var(--color-text-tertiary)',
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 'var(--font-weight-semibold)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+              }}
+            >
+              Visitas Hoy
+            </span>
+            <span
+              className="text-2xl font-bold"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontSize: 'var(--font-size-2xl)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              --
+            </span>
+          </div>
+        </Card>
+
+        <Card className="flex items-center gap-4" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
+          <div
+            className="p-3 rounded-xl"
+            style={{
+              backgroundColor: 'var(--color-success-light)',
+              color: 'var(--color-success)',
+              borderRadius: 'var(--radius-xl)',
+              padding: 'var(--space-3)',
+            }}
+          >
+            <CreditCard className="w-6 h-6" />
+          </div>
+          <div>
+            <span
+              className="block text-xs font-semibold uppercase tracking-wider"
+              style={{
+                color: 'var(--color-text-tertiary)',
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 'var(--font-weight-semibold)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+              }}
+            >
+              Carnets Asignados
+            </span>
+            <span
+              className="text-2xl font-bold"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontSize: 'var(--font-size-2xl)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              --
+            </span>
+          </div>
+        </Card>
+
+        <Card className="flex items-center gap-4" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
+          <div
+            className="p-3 rounded-xl"
+            style={{
+              backgroundColor: 'var(--color-warning-light)',
+              color: 'var(--color-warning)',
+              borderRadius: 'var(--radius-xl)',
+              padding: 'var(--space-3)',
+            }}
+          >
+            <Car className="w-6 h-6" />
+          </div>
+          <div>
+            <span
+              className="block text-xs font-semibold uppercase tracking-wider"
+              style={{
+                color: 'var(--color-text-tertiary)',
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 'var(--font-weight-semibold)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+              }}
+            >
+              Vehículos en Sitio
+            </span>
+            <span
+              className="text-2xl font-bold"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontSize: 'var(--font-size-2xl)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              --
+            </span>
+          </div>
+        </Card>
+
+        <Card className="flex items-center gap-4" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
+          <div
+            className="p-3 rounded-xl"
+            style={{
+              backgroundColor: 'var(--color-danger-light)',
+              color: 'var(--color-danger)',
+              borderRadius: 'var(--radius-xl)',
+              padding: 'var(--space-3)',
+            }}
+          >
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div>
+            <span
+              className="block text-xs font-semibold uppercase tracking-wider"
+              style={{
+                color: 'var(--color-text-tertiary)',
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 'var(--font-weight-semibold)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+              }}
+            >
+              Alertas Activas
+            </span>
+            <span
+              className="text-2xl font-bold"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontSize: 'var(--font-size-2xl)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              0
+            </span>
+          </div>
+        </Card>
+      </div>
+
+      {/* Guía Rápida de Operación */}
+      <Card
+        title="Panel de Control y Acceso Rápido"
+        subtitle="Seleccione el módulo operativo correspondiente a su rol"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+          <Link
+            to="/recepcion"
+            className="p-4 rounded-xl border transition-all group"
+            style={{
+              padding: 'var(--space-4)',
+              borderRadius: 'var(--radius-xl)',
+              borderColor: 'var(--color-border)',
+              backgroundColor: 'var(--color-surface)',
+            }}
+          >
+            <h4
+              className="font-bold flex items-center justify-between"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              Recepción y Visitantes
+              <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+            </h4>
+            <p
+              className="text-xs mt-1"
+              style={{
+                color: 'var(--color-text-secondary)',
+                fontSize: 'var(--font-size-xs)',
+                marginTop: 'var(--space-1)',
+              }}
+            >
+              Registro de citas, validación de DNI, captura fotográfica y asignación de credenciales.
+            </p>
+          </Link>
+
+          <Link
+            to="/carnets"
+            className="p-4 rounded-xl border transition-all group"
+            style={{
+              padding: 'var(--space-4)',
+              borderRadius: 'var(--radius-xl)',
+              borderColor: 'var(--color-border)',
+              backgroundColor: 'var(--color-surface)',
+            }}
+          >
+            <h4
+              className="font-bold flex items-center justify-between"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              Gestión de Carnets
+              <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+            </h4>
+            <p
+              className="text-xs mt-1"
+              style={{
+                color: 'var(--color-text-secondary)',
+                fontSize: 'var(--font-size-xs)',
+                marginTop: 'var(--space-1)',
+              }}
+            >
+              Inventario de credenciales por sede, control de disponibilidad y reporte de pérdidas.
+            </p>
+          </Link>
+
+          <Link
+            to="/novedades"
+            className="p-4 rounded-xl border transition-all group"
+            style={{
+              padding: 'var(--space-4)',
+              borderRadius: 'var(--radius-xl)',
+              borderColor: 'var(--color-border)',
+              backgroundColor: 'var(--color-surface)',
+            }}
+          >
+            <h4
+              className="font-bold flex items-center justify-between"
+              style={{
+                color: 'var(--color-text-primary)',
+                fontWeight: 'var(--font-weight-bold)',
+              }}
+            >
+              Libro de Novedades
+              <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+            </h4>
+            <p
+              className="text-xs mt-1"
+              style={{
+                color: 'var(--color-text-secondary)',
+                fontSize: 'var(--font-size-xs)',
+                marginTop: 'var(--space-1)',
+              }}
+            >
+              Bitácora digital inmutable de vigilancia, reporte de incidentes y sellado de turnos.
+            </p>
+          </Link>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+export default DashboardPage;

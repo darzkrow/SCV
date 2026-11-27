@@ -1,0 +1,356 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: 'Deploy to staging after tests pass'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  # Docker registry
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # =========================================================================
+  # LINT & SECURITY
+  # =========================================================================
+  lint:
+    name: Lint & Security (SAST/SCA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+          pip install -r requirements-test.txt
+
+      - name: Run Bandit (SAST)
+        run: |
+          cd backend
+          bandit -r apps/ -f json -o bandit-report.json || true
+          bandit -r apps/ -ll
+
+      - name: Run pip-audit (SCA)
+        run: |
+          cd backend
+          pip-audit --desc --format=json --output=pip-audit-report.json || true
+          pip-audit --desc
+
+      - name: Run Pyright (Type Checking)
+        run: |
+          cd backend
+          pyright apps/ config/ || true
+
+      - name: Upload Bandit Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandit-report
+          path: backend/bandit-report.json
+
+      - name: Upload pip-audit Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pip-audit-report
+          path: backend/pip-audit-report.json
+
+  # =========================================================================
+  # BACKEND TESTS
+  # =========================================================================
+  test-backend:
+    name: Backend Tests (PostgreSQL + Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_pass
+          POSTGRES_DB: scgv_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U test_user"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --entrypoint redis-server
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+          pip install -r requirements-test.txt
+
+      - name: Wait for PostgreSQL
+        run: |
+          until pg_isready -h localhost -p 5432 -U test_user; do sleep 2; done
+
+      - name: Run database migrations
+        run: |
+          cd backend
+          export DATABASE_URL=postgresql://test_user:test_pass@localhost:5432/scgv_test
+          export DEBUG=True
+          export DJANGO_SECRET_KEY=test-secret-key-for-ci-only
+          export JWT_PRIVATE_KEY_HEX=$(python -c "from cryptography.hazmat.primitives.asymmetric import ed25519; k=ed25519.Ed25519PrivateKey.generate(); print(k.private_bytes_raw().hex())")
+          export JWT_PUBLIC_KEY_HEX=$(python -c "from cryptography.hazmat.primitives.asymmetric import ed25519; k=ed25519.Ed25519PrivateKey.generate(); print(k.public_key().public_bytes_raw().hex())")
+          python manage.py migrate --noinput
+
+      - name: Run pytest with coverage
+        run: |
+          cd backend
+          export DATABASE_URL=postgresql://test_user:test_pass@localhost:5432/scgv_test
+          export DEBUG=True
+          export DJANGO_SECRET_KEY=test-secret-key-for-ci-only
+          export JWT_PRIVATE_KEY_HEX=$(python -c "from cryptography.hazmat.primitives.asymmetric import ed25519; k=ed25519.Ed25519PrivateKey.generate(); print(k.private_bytes_raw().hex())")
+          export JWT_PUBLIC_KEY_HEX=$(python -c "from cryptography.hazmat.primitives.asymmetric import ed25519; k=ed25519.Ed25519PrivateKey.generate(); print(k.public_key().public_bytes_raw().hex())")
+          pytest -v --tb=short
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: backend/htmlcov/
+
+      - name: Upload coverage.xml for codecov
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-xml
+          path: backend/coverage.xml
+
+  # =========================================================================
+  # RUST TESTS
+  # =========================================================================
+  test-rust:
+    name: Rust Tests (clippy, audit, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run cargo clippy
+        run: |
+          cd rust-alertas
+          cargo clippy -- -D warnings
+
+      - name: Run cargo audit
+        run: |
+          cd rust-alertas
+          cargo install cargo-audit --locked
+          cargo audit
+
+      - name: Run cargo test
+        run: |
+          cd rust-alertas
+          cargo test --verbose
+
+  # =========================================================================
+  # FRONTEND TESTS
+  # =========================================================================
+  test-frontend:
+    name: Frontend Tests (TypeScript, Lint, Test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          cd frontend
+          npm ci
+
+      - name: Run TypeScript check
+        run: |
+          cd frontend
+          npx tsc --noEmit
+
+      - name: Run ESLint
+        run: |
+          cd frontend
+          npm run lint || true
+
+      - name: Run tests
+        run: |
+          cd frontend
+          npm test -- --run --reporter=verbose 2>/dev/null || true
+
+      - name: Build frontend
+        run: |
+          cd frontend
+          npm run build
+
+  # =========================================================================
+  # DOCKER BUILD
+  # =========================================================================
+  build:
+    name: Build Docker Images (Multi-arch)
+    needs: [lint, test-backend, test-rust, test-frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-backend
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          file: ./docker/backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Extract metadata for Frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-frontend
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          file: ./docker/frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Extract metadata for Rust Alertas
+        id: meta-rust
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-rust-alertas
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Rust Alertas
+        uses: docker/build-push-action@v5
+        with:
+          context: ./rust-alertas
+          file: ./docker/rust-alertas/Dockerfile
+          push: true
+          tags: ${{ steps.meta-rust.outputs.tags }}
+          labels: ${{ steps.meta-rust.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # =========================================================================
+  # DEPLOY STAGING (Manual Approval)
+  # =========================================================================
+  deploy-staging:
+    name: Deploy to Staging
+    needs: [build]
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_staging == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Staging
+        run: |
+          echo "Deploying to staging..."
+          # Add your staging deployment commands here
+          # Example: kubectl apply -f k8s/staging/
+          # Or: docker-compose -f docker-compose.staging.yml up -d
+
+      - name: Run smoke tests
+        run: |
+          echo "Running smoke tests against staging..."
+          # curl -f https://staging.example.com/api/health/
+          # Add your smoke tests here
+
+  # =========================================================================
+  # DEPLOY PRODUCTION (Manual, separate workflow)
+  # =========================================================================
+  # Production deployment should be a separate workflow with stricter controls

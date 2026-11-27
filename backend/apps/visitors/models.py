@@ -2,6 +2,7 @@ import secrets
 from django.db import models
 from django.conf import settings
 from apps.core.models import UUIDModel, TimeStampedModel, SedeModelBase
+from apps.core.validators import venezuelan_dni_validator, e164_phone_validator
 
 def generar_codigo_visita():
     """Genera un código único alfanumérico no secuencial de 8 caracteres (Ej. VIS-8K2A9P)."""
@@ -23,9 +24,17 @@ class Visitante(TimeStampedModel):
 
     organizacion = models.ForeignKey('tenants.Organizacion', on_delete=models.RESTRICT, related_name='visitantes')
     tipo_documento = models.CharField(max_length=2, choices=TIPOS_DOC, default='V', verbose_name='Tipo Documento')
-    dni = models.CharField(max_length=25, verbose_name='DNI / Cédula / Pasaporte')
+    dni = models.CharField(
+        max_length=25, 
+        verbose_name='DNI / Cédula / Pasaporte',
+        validators=[venezuelan_dni_validator],
+    )
     nombre_completo = models.CharField(max_length=150, verbose_name='Nombre Completo')
-    telefono_e164 = models.CharField(max_length=25, verbose_name='Teléfono Internacional E.164')
+    telefono_e164 = models.CharField(
+        max_length=25, 
+        verbose_name='Teléfono Internacional E.164',
+        validators=[e164_phone_validator],
+    )
     foto_storage_path = models.CharField(max_length=255, blank=True, null=True, verbose_name='Ruta de Archivo Cifrado')
     foto_hash_sha256 = models.CharField(max_length=64, blank=True, null=True, verbose_name='Hash de Integridad SHA-256')
     foto_actualizada_en = models.DateTimeField(blank=True, null=True)

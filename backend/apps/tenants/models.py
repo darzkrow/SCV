@@ -182,3 +182,77 @@ class ConfiguracionSede(UUIDModel):
 
     def __str__(self):
         return f"{self.sede.codigo}: {self.clave}"
+
+
+class OrganizacionConfig(UUIDModel):
+    """Configuración white-label a nivel organización (tenant raíz)"""
+    organizacion = models.OneToOneField(
+        Organizacion, on_delete=models.CASCADE, related_name='configuracion_wl'
+    )
+    
+    # === BRANDING ===
+    nombre_corto = models.CharField(max_length=50, help_text="Nombre visible en UI header")
+    nombre_completo = models.CharField(max_length=150, help_text="Razón social legal")
+    logo_url = models.URLField(blank=True, help_text="Logo SVG/PNG transparente, máx 200KB")
+    favicon_url = models.URLField(blank=True)
+    color_primario = models.CharField(max_length=7, default='#1E3A8A', help_text="Hex #RRGGBB")
+    color_secundario = models.CharField(max_length=7, default='#3B82F6')
+    color_acento = models.CharField(max_length=7, default='#10B981')
+    color_fondo = models.CharField(max_length=7, default='#F8FAFC')
+    color_texto = models.CharField(max_length=7, default='#1E293B')
+    fuente_url = models.URLField(blank=True, help_text="Google Fonts o self-hosted")
+    
+    # === DOMINIO PERSONALIZADO ===
+    dominio_personalizado = models.CharField(
+        max_length=100, blank=True, unique=True,
+        help_text="Ej: visitantes.universidad.edu.ve | Requiere DNS CNAME + TLS"
+    )
+    subdominio_default = models.CharField(
+        max_length=50, blank=True,
+        help_text="Subdominio en plataforma principal: cliente.scgv.gob.ve"
+    )
+    
+    # === LEGAL / COMPLIANCE ===
+    pais_codigo_iso = models.CharField(max_length=2, default='VE', help_text="ISO 3166-1 alpha-2")
+    zona_horaria_default = models.CharField(max_length=50, default='America/Caracas')
+    formato_hora_12h = models.BooleanField(default=True)
+    idiomas_soportados = models.JSONField(default=list, help_text="['es-VE', 'en-US', 'pt-BR']")
+    idioma_default = models.CharField(max_length=10, default='es-VE')
+    
+    # Tipos de documento válidos por país
+    tipos_documento_validos = models.JSONField(
+        default=dict, 
+        help_text='{"V": "Venezolano", "E": "Extranjero", "P": "Pasaporte"}'
+    )
+    regex_documento_por_tipo = models.JSONField(
+        default=dict,
+        help_text='{"V": "^V-\\d{7,8}$", "P": "^P-[A-Z0-9]{6,9}$"}'
+    )
+    prefijos_telefono_permitidos = models.JSONField(
+        default=list, help_text='["+58", "+1", "+34"]'
+    )
+    
+    # === RETENCIÓN DE DATOS ===
+    retencion_fotos_dias = models.PositiveIntegerField(default=365)
+    retencion_visitas_dias = models.PositiveIntegerField(default=2555)  # 7 años
+    retencion_auditoria_dias = models.PositiveIntegerField(default=2555)
+    retencion_novedades_dias = models.PositiveIntegerField(default=1095)  # 3 años
+    anonimizar_despues_retencion = models.BooleanField(default=True)
+    
+    # === LÍMITES OPERATIVOS ===
+    max_visitas_dia_por_sede = models.PositiveIntegerField(default=1000)
+    max_carnets_por_sede = models.PositiveIntegerField(default=500)
+    tiempo_gracia_alerta_minutos = models.PositiveIntegerField(default=60)
+    max_intentos_whatsapp = models.PositiveIntegerField(default=3)
+    
+    # === INTEGRACIONES ===
+    webhook_urls = models.JSONField(default=dict, help_text='{"visita_creada": "https://...", "checkin": "https://..."}')
+    api_keys_externas = models.JSONField(default=dict, blank=True)  # Cifradas
+    
+    # === METADATA ===
+    actualizado_en = models.DateTimeField(auto_now=True)
+    actualizado_por = models.ForeignKey('Usuario', on_delete=models.SET_NULL, null=True, related_name='+')
+
+    class Meta:
+        db_table = 'organizacion_config'
+        verbose_name = 'Configuración White-Label Organización'

@@ -2,7 +2,7 @@ from django.db import models
 from apps.core.models import UUIDModel, SedeModelBase
 
 class Auditoria(UUIDModel):
-    """Bitácora inmutable de auditoría forense."""
+    """Bitácora inmutable de auditoría forense con integridad criptográfica."""
     sede = models.ForeignKey('tenants.Sede', on_delete=models.SET_NULL, null=True, blank=True)
     usuario = models.ForeignKey('tenants.Usuario', on_delete=models.SET_NULL, null=True, blank=True)
     username = models.CharField(max_length=50, blank=True)
@@ -15,6 +15,12 @@ class Auditoria(UUIDModel):
     datos_anteriores = models.JSONField(null=True, blank=True)
     datos_nuevos = models.JSONField(null=True, blank=True)
     timestamp = models.DateTimeField(auto_now_add=True, verbose_name='Fecha y Hora')
+    
+    # Nuevos campos para trazabilidad e integridad
+    correlation_id = models.UUIDField(null=True, blank=True, db_index=True, verbose_name='Correlation ID')
+    request_id = models.UUIDField(null=True, blank=True, db_index=True, verbose_name='Request ID')
+    metadata = models.JSONField(null=True, blank=True, verbose_name='Metadatos Adicionales')
+    integrity_hash = models.CharField(max_length=64, blank=True, verbose_name='Hash de Integridad')
 
     class Meta:
         db_table = 'auditoria'
@@ -23,6 +29,10 @@ class Auditoria(UUIDModel):
         indexes = [
             models.Index(fields=['sede', 'timestamp']),
             models.Index(fields=['accion']),
+            models.Index(fields=['correlation_id']),
+            models.Index(fields=['request_id']),
+            models.Index(fields=['username', 'timestamp']),
+            models.Index(fields=['entidad', 'entidad_id']),
         ]
 
     def __str__(self):

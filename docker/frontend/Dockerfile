@@ -34,9 +34,10 @@ COPY docker/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 # Copiar bundle compilado desde builder
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# Permisos para usuario nginx
-RUN chown -R nginx:nginx /usr/share/nginx/html && \
-    chmod -R 755 /usr/share/nginx/html
+# Permisos y directorio cache para nginx
+RUN mkdir -p /var/cache/nginx/client_temp && \
+    chown -R nginx:nginx /usr/share/nginx/html /var/cache/nginx && \
+    chmod -R 755 /usr/share/nginx/html /var/cache/nginx
 
 USER nginx
 

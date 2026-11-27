@@ -1,0 +1,31 @@
+# Test Dependencies for SCGV Backend
+# Install with: pip install -r requirements-test.txt
+
+# Core testing
+pytest>=7.4.0
+pytest-django>=4.5.2
+pytest-cov>=4.1.0
+pytest-mock>=3.11.1
+pytest-asyncio>=0.21.1
+pytest-xdist>=3.3.1  # parallel test execution
+
+# Test factories and data generation
+factory-boy>=3.3.0
+faker>=20.1.0
+
+# Coverage and reporting
+coverage>=7.3.0
+
+# API testing
+requests-mock>=1.11.0
+responses>=0.23.3
+
+# Type checking (optional, for CI)
+pyright>=1.1.300
+
+# Security testing (for CI)
+bandit>=1.7.5
+pip-audit>=2.6.1
+
+# Load testing (k6 is separate binary, not Python)
+# k6 scripts are in tests/load/

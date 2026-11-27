@@ -1,0 +1,407 @@
+# ==============================================================================
+# Prometheus Alerting Rules for SCGV
+# Alertas de seguridad, rendimiento y disponibilidad
+# ==============================================================================
+
+groups:
+  # -----------------------------------------------------------------------------
+  # ALERTAS DE SEGURIDAD
+  # -----------------------------------------------------------------------------
+  - name: scgv_security_alerts
+    interval: 30s
+    rules:
+      # Rate limiting - posibles ataques de fuerza bruta
+      - alert: SCGVHighRateLimitExceeded
+        expr: |
+          sum(rate(django_http_responses_total_by_status{status=~"429"}[5m])) by (path, method) > 10
+        for: 2m
+        labels:
+          severity: warning
+          category: security
+        annotations:
+          summary: "Alta tasa de rate limiting (429) en {{ $labels.path }}"
+          description: |
+            Se detectaron más de 10 requests/seg con código 429 en {{ $labels.path }} ({{ $labels.method }}).
+            Posible ataque de fuerza bruta o escaneo automatizado.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/rate-limit-exceeded"
+
+      # Intentos de login fallidos
+      - alert: SCGVBruteForceLoginAttempts
+        expr: |
+          sum(rate(scgv_audit_events_total{action="LOGIN_FAILED"}[5m])) by (ip_origen) > 5
+        for: 1m
+        labels:
+          severity: critical
+          category: security
+        annotations:
+          summary: "Posible ataque de fuerza bruta desde IP {{ $labels.ip_origen }}"
+          description: |
+            Más de 5 intentos de login fallidos por minuto desde IP {{ $labels.ip_origen }}.
+            Revisar logs de auditoría y considerar bloqueo en WAF/firewall.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/brute-force-login"
+
+      # Patrones de inyección SQL detectados
+      - alert: SCGVSQLInjectionAttempts
+        expr: |
+          sum(rate(scgv_audit_events_total{action="SQL_INJECTION_ATTEMPT"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          category: security
+        annotations:
+          summary: "Intento de inyección SQL detectado"
+          description: |
+            El validador de SQL injection detectó patrones maliciosos en parámetros de entrada.
+            Revisar inmediatamente: posible ataque activo.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/sql-injection"
+
+      # Intentos de XSS detectados
+      - alert: SCGVXSSAttempts
+        expr: |
+          sum(rate(scgv_audit_events_total{action="XSS_ATTEMPT"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          category: security
+        annotations:
+          summary: "Intento de XSS detectado"
+          description: |
+            Se detectaron patrones de Cross-Site Scripting en campos de entrada.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/xss-attempt"
+
+      # Path traversal attempts
+      - alert: SCGVPathTraversalAttempts
+        expr: |
+          sum(rate(scgv_audit_events_total{action="PATH_TRAVERSAL_ATTEMPT"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          category: security
+        annotations:
+          summary: "Intento de Path Traversal detectado"
+          description: |
+            Se detectaron intentos de recorrido de directorios (../, ..\\) en parámetros de archivo.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/path-traversal"
+
+      # XXE attempts
+      - alert: SCGVXXEAttempts
+        expr: |
+          sum(rate(scgv_audit_events_total{action="XXE_ATTEMPT"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          category: security
+        annotations:
+          summary: "Intento de XXE (XML External Entity) detectado"
+          description: |
+            Se detectó intento de inyección de entidades externas XML.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/xxe-attempt"
+
+      # Acceso no autorizado / permiso denegado
+      - alert: SCGVUnauthorizedAccessSpike
+        expr: |
+          sum(rate(scgv_audit_events_total{action=~"UNAUTHORIZED_ACCESS|PERMISSION_DENIED|FORBIDDEN_SEDE"}[5m])) by (username) > 10
+        for: 5m
+        labels:
+          severity: warning
+          category: security
+        annotations:
+          summary: "Pico de accesos no autorizados para usuario {{ $labels.username }}"
+          description: |
+            Usuario {{ $labels.username }} tiene más de 10 accesos denegados por minuto.
+            Posible cuenta comprometida o reconocimiento de privilegios.
+
+      # Exportación de auditoría (exfiltración potencial)
+      - alert: SCGVAuditExportDetected
+        expr: |
+          sum(rate(scgv_audit_events_total{action="AUDIT_EXPORT"}[1h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          category: security
+        annotations:
+          summary: "Exportación de auditoría detectada"
+          description: |
+            Se realizó una exportación de registros de auditoría. Verificar legitimidad.
+
+      # Fallo de integridad de auditoría
+      - alert: SCGVAuditIntegrityFailure
+        expr: |
+          scgv_audit_integrity_check_result{valid="false"} == 1
+        for: 0m
+        labels:
+          severity: critical
+          category: security
+        annotations:
+          summary: "FALLO CRÍTICO: Integridad de auditoría comprometida"
+          description: |
+            La verificación de hash-chain de auditoría falló. Posible manipulación de logs.
+            ACCIÓN INMEDIATA REQUERIDA: Investigar y preservar evidencia forense.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/audit-integrity-failure"
+
+  # -----------------------------------------------------------------------------
+  # ALERTAS DE RENDIMIENTO Y DISPONIBILIDAD
+  # -----------------------------------------------------------------------------
+  - name: scgv_performance_alerts
+    interval: 30s
+    rules:
+      # Alta tasa de errores 5xx
+      - alert: SCGVHighErrorRate5xx
+        expr: |
+          (
+            sum(rate(django_http_responses_total_by_status{status=~"5.."}[5m])) 
+            / 
+            sum(rate(django_http_responses_total_by_status[5m]))
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Tasa de errores 5xx superior al 5%"
+          description: |
+            La tasa de errores 5xx es del {{ $value | humanizePercentage }} en los últimos 5 minutos.
+            Revisar logs de aplicación y salud de dependencias (DB, Redis).
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/high-5xx-rate"
+
+      # Alta latencia (p95 > 2s)
+      - alert: SCGVHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, 
+            sum(rate(django_http_request_duration_seconds_bucket[5m])) by (le, handler)
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+          category: performance
+        annotations:
+          summary: "Latencia P95 superior a 2 segundos en {{ $labels.handler }}"
+          description: |
+            El percentil 95 de latencia para {{ $labels.handler }} es {{ $value }}s.
+            Investigar queries lentas, bloqueos DB, o saturación de recursos.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/high-latency"
+
+      # Circuit breaker abierto (si se implementa)
+      - alert: SCGVOpenCircuitBreaker
+        expr: |
+          scgv_circuit_breaker_state{state="open"} == 1
+        for: 1m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Circuit breaker OPEN para {{ $labels.service }}"
+          description: |
+            El circuit breaker para {{ $labels.service }} está abierto.
+            Las requests están fallando rápido sin intentar el servicio downstream.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/circuit-breaker-open"
+
+      # Base de datos - conexiones agotadas
+      - alert: SCGVPostgresConnectionsHigh
+        expr: |
+          (pg_stat_database_numbackends / pg_settings_max_connections) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          category: database
+        annotations:
+          summary: "Conexiones PostgreSQL al 85% del máximo"
+          description: |
+            Uso de conexiones: {{ $value | humanizePercentage }}.
+            Revisar pool de conexiones Django (CONN_MAX_AGE) y posibles leaks.
+
+      # Base de datos - queries lentas
+      - alert: SCGVPostgresSlowQueries
+        expr: |
+          rate(pg_stat_statements_total_time_seconds_sum[5m]) / rate(pg_stat_statements_calls_sum[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          category: database
+        annotations:
+          summary: "Queries PostgreSQL lentas detectadas (promedio > 5s)"
+          description: |
+            Tiempo promedio de queries supera 5 segundos. Revisar pg_stat_statements.
+
+      # Redis - memoria alta
+      - alert: SCGVRedisMemoryHigh
+        expr: |
+          (redis_memory_used_bytes / redis_memory_max_bytes) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          category: cache
+        annotations:
+          summary: "Memoria Redis al 90% del máximo"
+          description: |
+            Uso de memoria: {{ $value | humanizePercentage }}.
+            Revisar políticas de expiración de cache y tamaños de objetos.
+
+      # Redis - conexiones rechazadas
+      - alert: SCGVRedisRejectedConnections
+        expr: |
+          rate(redis_rejected_connections_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+          category: cache
+        annotations:
+          summary: "Redis rechazando conexiones"
+          description: |
+            Redis ha rechazado conexiones. Posible límite de maxclients alcanzado.
+
+  # -----------------------------------------------------------------------------
+  # ALERTAS DE INFRAESTRUCTURA Y RECURSOS
+  # -----------------------------------------------------------------------------
+  - name: scgv_infrastructure_alerts
+    interval: 60s
+    rules:
+      # Espacio en disco bajo
+      - alert: SCGVDiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.15
+        for: 5m
+        labels:
+          severity: warning
+          category: infrastructure
+        annotations:
+          summary: "Espacio en disco bajo en {{ $labels.instance }} ({{ $value | humanizePercentage }} disponible)"
+          description: |
+            Solo {{ $value | humanizePercentage }} de espacio libre en disco raíz.
+            Limpiar logs antiguos, backups, o expandir volumen.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/disk-space-low"
+
+      # Espacio en disco crítico
+      - alert: SCGVDiskSpaceCritical
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.05
+        for: 1m
+        labels:
+          severity: critical
+          category: infrastructure
+        annotations:
+          summary: "ESPACIO EN DISCO CRÍTICO en {{ $labels.instance }}"
+          description: |
+            Menos del 5% de espacio libre. Riesgo de caída de servicios.
+            ACCIÓN INMEDIATA REQUERIDA.
+
+      # Memoria alta del contenedor
+      - alert: SCGVContainerMemoryHigh
+        expr: |
+          (container_memory_usage_bytes / container_spec_memory_limit_bytes) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          category: infrastructure
+        annotations:
+          summary: "Memoria de contenedor {{ $labels.name }} al {{ $value | humanizePercentage }}"
+          description: |
+            Contenedor {{ $labels.name }} usando más del 85% de memoria asignada.
+            Considerar aumentar límite o investigar memory leak.
+
+      # CPU alta del contenedor
+      - alert: SCGVContainerCPUHigh
+        expr: |
+          (rate(container_cpu_usage_seconds_total[5m]) / container_spec_cpu_quota / container_spec_cpu_period) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+          category: infrastructure
+        annotations:
+          summary: "CPU de contenedor {{ $labels.name }} al {{ $value | humanizePercentage }}"
+          description: |
+            Uso sostenido de CPU alto. Revisar carga de trabajo o escalar horizontalmente.
+
+      # Contenedor reiniciándose (crash loop)
+      - alert: SCGVContainerCrashLooping
+        expr: |
+          rate(container_start_time_seconds[15m]) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Contenedor {{ $labels.name }} reiniciándose frecuentemente"
+          description: |
+            El contenedor se ha reiniciado {{ $value }} veces en 15 minutos.
+            Revisar logs del contenedor y healthcheck.
+
+      # Certificado TLS próximo a expirar
+      - alert: SCGVTLSCertExpiringSoon
+        expr: |
+          ssl_certificate_expiration_timestamp_seconds - time() < 2592000  # 30 días
+        for: 1h
+        labels:
+          severity: warning
+          category: security
+        annotations:
+          summary: "Certificado TLS expira en menos de 30 días para {{ $labels.domain }}"
+          description: |
+            El certificado para {{ $labels.domain }} expira el {{ $value | humanizeTimestamp }}.
+            Renovar certificado antes de la expiración.
+
+  # -----------------------------------------------------------------------------
+  # ALERTAS DE NEGOCIO / APLICACIÓN
+  # -----------------------------------------------------------------------------
+  - name: scgv_business_alerts
+    interval: 60s
+    rules:
+      # Sin visitas activas en horario laboral (anomalía)
+      - alert: SCGVNoActiveVisitsDuringBusinessHours
+        expr: |
+          scgv_active_visits_count == 0
+          and hour() >= 7 and hour() <= 18
+          and day_of_week() >= 1 and day_of_week() <= 5
+        for: 30m
+        labels:
+          severity: info
+          category: business
+        annotations:
+          summary: "Sin visitas activas en horario laboral por 30 minutos"
+          description: |
+            No hay visitas en estado EN_INSTALACIONES durante horario laboral.
+            Verificar si es día festivo, mantenimiento, o problema en check-in.
+
+      # Cola de alertas pendientes muy alta
+      - alert: SCGVHighPendingAlertsQueue
+        expr: |
+          scgv_pending_alerts_count > 100
+        for: 15m
+        labels:
+          severity: warning
+          category: business
+        annotations:
+          summary: "Cola de alertas pendientes superior a 100"
+          description: |
+            Hay {{ $value }} alertas sin resolver. El worker de alertas puede estar caído
+            o la cola crece más rápido de lo que se procesa.
+
+      # Worker de alertas caído
+      - alert: SCGVAlertsWorkerDown
+        expr: |
+          up{job="rust-alertas"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Worker de alertas (rust-alertas) no responde"
+          description: |
+            El microservicio de alertas no responde a healthchecks.
+            Las alertas de WhatsApp/Email no se están enviando.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/alerts-worker-down"
+
+      # Backups fallidos (si se expone métrica)
+      - alert: SCGVBackupFailed
+        expr: |
+          scgv_last_backup_success_timestamp_seconds < time() - 86400  # 24h
+        for: 1h
+        labels:
+          severity: critical
+          category: backup
+        annotations:
+          summary: "Backup exitoso hace más de 24 horas"
+          description: |
+            El último backup exitoso fue hace {{ ($value | humanizeDuration) }}.
+            Verificar script de backup y almacenamiento destino.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/backup-failed"

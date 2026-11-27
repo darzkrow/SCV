@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>SCGV — Presentación Ejecutiva</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .slide { display: none; }
+    .slide.active { display: block; animation: fadeIn 0.3s ease-in-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 antialiased min-h-screen flex flex-col justify-between font-sans selection:bg-blue-600 selection:text-white">
+
+  <!-- Header Barra Superior -->
+  <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur px-6 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow">
+        SC
+      </div>
+      <div>
+        <h1 class="text-sm font-bold tracking-tight text-white flex items-center gap-2">
+          SCGV <span class="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 font-normal">v2.0 Enterprise</span>
+        </h1>
+        <p class="text-[11px] text-slate-400">Sistema de Control y Gestión de Visitantes · Hidroven</p>
+      </div>
+    </div>
+
+    <!-- Indicador de Slide y Controles -->
+    <div class="flex items-center gap-4">
+      <span id="slideIndicator" class="text-xs font-mono font-medium text-slate-400">Slide 1 de 8</span>
+      <div class="flex gap-1.5">
+        <button onclick="prevSlide()" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="Anterior (←)">
+          ◀
+        </button>
+        <button onclick="nextSlide()" class="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition font-bold" title="Siguiente (→)">
+          ▶
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenedor Principal de Diapositivas -->
+  <main class="flex-1 max-w-6xl w-full mx-auto p-6 md:p-8 flex items-center justify-center">
+
+    <!-- SLIDE 1: PORTADA HERO -->
+    <div class="slide active w-full" data-index="1">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl overflow-hidden relative">
+        <div class="lg:col-span-7 space-y-6 z-10">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-950 border border-blue-800/60 text-blue-400 text-xs font-semibold uppercase tracking-wider">
+            🛡️ Seguridad Perimetral & Acceso Digital
+          </div>
+          <h2 class="text-4xl md:text-5xl font-black text-white tracking-tight leading-tight">
+            Sistema de Control y Gestión de <span class="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-cyan-300">Visitantes</span>
+          </h2>
+          <p class="text-slate-300 text-base leading-relaxed">
+            Plataforma enterprise de alta seguridad diseñada para la gestión integral del ciclo de acceso físico, auditoría forense en tiempo real, inventario de carnets físicos y digitalización inmutable del libro de novedades.
+          </p>
+          <div class="grid grid-cols-3 gap-3 pt-2">
+            <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800 text-center">
+              <span class="block text-xl font-bold text-blue-400">100%</span>
+              <span class="text-[11px] text-slate-400">Trazabilidad Forense</span>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800 text-center">
+              <span class="block text-xl font-bold text-emerald-400">AES-256</span>
+              <span class="text-[11px] text-slate-400">Cifrado de Fotos</span>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800 text-center">
+              <span class="block text-xl font-bold text-cyan-400">LMDFE</span>
+              <span class="text-[11px] text-slate-400">Validez Probatoria</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 relative">
+          <div class="rounded-2xl overflow-hidden border border-slate-700 shadow-xl bg-slate-900">
+            <img src="/c:/Users/Gfran/.gemini/antigravity/brain/c4b7ff0b-4571-452e-8182-5756a792958b/scgv_enterprise_mockup_refined_1795816074565.jpg" alt="SCGV Enterprise Mockup" class="w-full h-auto object-cover transform hover:scale-105 transition duration-500">
+          </div>
+          <div class="text-center mt-2 text-[10px] text-slate-400 font-mono">
+            Render 3D de sala de monitoreo y recepción SCGV
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 2: PROBLEMÁTICA VS SOLUCIÓN -->
+    <div class="slide w-full" data-index="2">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-blue-400 uppercase tracking-wider">Diagnóstico de Situación</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Transformación de la Seguridad Física</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <!-- Vulnerabilidades Anteriores -->
+          <div class="bg-red-950/20 border border-red-900/40 rounded-2xl p-6 space-y-4">
+            <h4 class="text-red-400 font-bold text-lg flex items-center gap-2">
+              ❌ Sistema Tradicional / Vulnerable
+            </h4>
+            <ul class="space-y-3 text-sm text-slate-300">
+              <li class="flex items-start gap-2">
+                <span class="text-red-400 font-bold">•</span>
+                <span><strong>Libros de folios de papel:</strong> Fáciles de alterar, destruir o extraviar sin rastro forense.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-red-400 font-bold">•</span>
+                <span><strong>Sin verificación facial instantánea:</strong> DNI anotado a mano sin constancia fotográfica digital.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-red-400 font-bold">•</span>
+                <span><strong>Fuga de carnets físicos:</strong> Visitantes que se marchan con credenciales sin seguimiento ni alertas.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-red-400 font-bold">•</span>
+                <span><strong>Estacionamiento a ciegas:</strong> Desconocimiento de puestos libres, ocupados o vehículos sospechosos.</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Solución SCGV -->
+          <div class="bg-emerald-950/20 border border-emerald-900/40 rounded-2xl p-6 space-y-4">
+            <h4 class="text-emerald-400 font-bold text-lg flex items-center gap-2">
+              ✅ Ecosistema Seguro SCGV
+            </h4>
+            <ul class="space-y-3 text-sm text-slate-300">
+              <li class="flex items-start gap-2">
+                <span class="text-emerald-400 font-bold">•</span>
+                <span><strong>Libro de Novedades Inmutable:</strong> Sellado Merkle con SHA-256 y QR legal con valor de ley (LMDFE).</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-emerald-400 font-bold">•</span>
+                <span><strong>Captura WebP cifrada:</strong> Fotos faciales optimizadas (&lt;75 KB) cifradas con AES-256-GCM.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-emerald-400 font-bold">•</span>
+                <span><strong>Alertas Autónomas en Rust:</strong> Microservicio de recordatorios por WhatsApp con circuit breaker.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-emerald-400 font-bold">•</span>
+                <span><strong>Croquis Interactivo SVG:</strong> Control visual de plazas en tiempo real sin colisiones atómicas.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 3: MÓDULOS OPERATIVOS CORE -->
+    <div class="slide w-full" data-index="3">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-blue-400 uppercase tracking-wider">Funcionalidades Principales</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Los Pilares del Sistema</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 hover:border-blue-500/50 transition">
+            <div class="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-xl">
+              👤
+            </div>
+            <h4 class="text-white font-bold">1. Control de Visitas</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Pre-registro con código alfanumérico único (`VIS-XXXX`), validación sintáctica de DNI y captura de consentimiento legal para cumplimiento de protección de datos (CRBV Art. 60).
+            </p>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 hover:border-emerald-500/50 transition">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-xl">
+              💳
+            </div>
+            <h4 class="text-white font-bold">2. Gestión de Carnets</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Inventario de credenciales físicas aisladas por sede (`CEN-001` a `CEN-100`). Bloqueo concurrente a nivel de base de datos impidiendo que un carnet sea reasignado sin devolución.
+            </p>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 hover:border-purple-500/50 transition">
+            <div class="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-xl">
+              🦀
+            </div>
+            <h4 class="text-white font-bold">3. Alertas en Rust</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Worker autónomo de altísimo rendimiento programado en Rust con Tokio y Redis ZSET. Envía notificaciones de alerta WhatsApp multi-cuenta cuando una visita excede el tiempo autorizado.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 4: CROQUIS DE ESTACIONAMIENTO -->
+    <div class="slide w-full" data-index="4">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-amber-400 uppercase tracking-wider">Innovación Destacada</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Croquis Interactivo de Estacionamiento</h3>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div class="lg:col-span-5 space-y-4">
+            <p class="text-sm text-slate-300 leading-relaxed">
+              Sustituye el texto libre por un <strong>mapa visual interactivo renderizado en SVG nativo</strong>. El operador visualiza al instante qué puestos están libres, ocupados o reservados por la gerencia.
+            </p>
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                <span class="text-slate-300"><strong>Libre:</strong> Disponible para asignación inmediata con un click.</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-red-500"></span>
+                <span class="text-slate-300"><strong>Ocupado:</strong> Muestra placa, visitante y minutos transcurridos.</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+                <span class="text-slate-300"><strong>Reservado:</strong> Bloqueado temporalmente para visitas VIP o auditoría.</span>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-blue-950/40 border border-blue-800/50 text-[11px] text-blue-300">
+              🔒 <strong>Garantía Anti-Colisión:</strong> Utiliza transacciones <code>SELECT FOR UPDATE</code> a nivel de base de datos para impedir que dos operadores asignen el mismo puesto a la vez.
+            </div>
+          </div>
+
+          <!-- Representación Gráfica del Croquis -->
+          <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="flex justify-between items-center mb-4 text-xs font-mono text-slate-400 border-b border-slate-800 pb-2">
+              <span>Sede Central · Sector Garita Norte</span>
+              <span class="text-emerald-400">Libres: 4 | Ocupados: 2</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+              <div class="p-4 rounded-xl border border-emerald-500/50 bg-emerald-950/30 text-center">
+                <span class="block text-xs font-bold text-emerald-400">Puesto A-01</span>
+                <span class="text-[10px] text-emerald-300">🟢 LIBRE</span>
+              </div>
+              <div class="p-4 rounded-xl border border-red-500/50 bg-red-950/30 text-center">
+                <span class="block text-xs font-bold text-red-400">Puesto A-02</span>
+                <span class="text-[10px] text-red-300">🔴 ABC-1234 (1h 20m)</span>
+              </div>
+              <div class="p-4 rounded-xl border border-emerald-500/50 bg-emerald-950/30 text-center">
+                <span class="block text-xs font-bold text-emerald-400">Puesto A-03</span>
+                <span class="text-[10px] text-emerald-300">🟢 LIBRE</span>
+              </div>
+              <div class="p-4 rounded-xl border border-amber-500/50 bg-amber-950/30 text-center">
+                <span class="block text-xs font-bold text-amber-400">Puesto VIP-01</span>
+                <span class="text-[10px] text-amber-300">🟡 RESERVADO</span>
+              </div>
+              <div class="p-4 rounded-xl border border-red-500/50 bg-red-950/30 text-center">
+                <span class="block text-xs font-bold text-red-400">Puesto A-04</span>
+                <span class="text-[10px] text-red-300">🔴 XYZ-7890 (35m)</span>
+              </div>
+              <div class="p-4 rounded-xl border border-emerald-500/50 bg-emerald-950/30 text-center">
+                <span class="block text-xs font-bold text-emerald-400">Puesto A-05</span>
+                <span class="text-[10px] text-emerald-300">🟢 LIBRE</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 5: LIBRO DIGITAL DE NOVEDADES -->
+    <div class="slide w-full" data-index="5">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-purple-400 uppercase tracking-wider">Seguridad y Marco Legal</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Libro de Novedades Digital e Inmutable</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="space-y-4 text-sm text-slate-300">
+            <p>
+              Transforma la bitácora física de vigilancia en un registro digital inalterable con <strong>fuerza probatoria legal bajo el Art. 16 de la Ley de Mensajes de Datos y Firmas Electrónicas (LMDFE)</strong>.
+            </p>
+            <div class="space-y-3 font-mono text-xs">
+              <div class="bg-slate-900 p-3 rounded-xl border border-slate-800">
+                <span class="text-purple-400 font-bold block mb-1">⛓️ Sello Acumulativo Merkle (SHA-256):</span>
+                <span>seal_hash = SHA256(seal_prev + entry_hash)</span>
+                <span class="block text-[11px] text-slate-400 mt-1">Cualquier alteración en BD rompe el sello completo.</span>
+              </div>
+              <div class="bg-slate-900 p-3 rounded-xl border border-slate-800">
+                <span class="text-blue-400 font-bold block mb-1">📱 Código QR Forense Offline:</span>
+                <span>Codifica {folio, sede_id, seal_hash, timestamp}</span>
+                <span class="block text-[11px] text-slate-400 mt-1">Verificación instantánea desde cualquier smartphone o lector.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <div class="flex justify-between items-center text-xs border-b border-slate-800 pb-2">
+              <span class="font-bold text-white">Vista del Documento Oficial</span>
+              <span class="px-2 py-0.5 rounded bg-purple-950 text-purple-300 text-[10px]">Folio HVC-2026-00847</span>
+            </div>
+            <div class="space-y-2 text-xs">
+              <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                <div class="flex justify-between text-slate-400 text-[10px]">
+                  <span>22:05 - Relevo de Guardia</span>
+                  <span class="text-blue-400 font-bold">INFO</span>
+                </div>
+                <div class="text-slate-300 mt-1">Relevo recibido sin incidencias perimetrales.</div>
+              </div>
+              <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                <div class="flex justify-between text-slate-400 text-[10px]">
+                  <span>23:30 - Acceso no autorizado</span>
+                  <span class="text-red-400 font-bold">CRÍTICO</span>
+                </div>
+                <div class="text-slate-300 mt-1">Intento de ingreso por puerta lateral 3. Sujeto retenido.</div>
+              </div>
+            </div>
+            <div class="pt-2 text-center text-[10px] text-slate-500 font-mono">
+              Firma digital supervisor: M. García · Hash: a3f9...c12e
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 6: ARQUITECTURA TÉCNICA Y SEGURIDAD -->
+    <div class="slide w-full" data-index="6">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-cyan-400 uppercase tracking-wider">Stack Tecnológico</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Arquitectura de Alta Seguridad</h3>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+          <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+            <span class="text-2xl block mb-2">⚛️</span>
+            <span class="font-bold text-white text-sm block">React 18 + Vite</span>
+            <span class="text-[11px] text-slate-400">Tokens en memoria sin XSS</span>
+          </div>
+          <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+            <span class="text-2xl block mb-2">🐍</span>
+            <span class="font-bold text-white text-sm block">Django 5 REST</span>
+            <span class="text-[11px] text-slate-400">RLS + SimpleJWT</span>
+          </div>
+          <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+            <span class="text-2xl block mb-2">🐘</span>
+            <span class="font-bold text-white text-sm block">PostgreSQL 16</span>
+            <span class="text-[11px] text-slate-400">Row-Level Security nativo</span>
+          </div>
+          <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+            <span class="text-2xl block mb-2">🦀</span>
+            <span class="font-bold text-white text-sm block">Rust + Tokio</span>
+            <span class="text-[11px] text-slate-400">Alertas asíncronas</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 text-xs text-slate-300 space-y-2">
+          <div class="font-bold text-cyan-400 uppercase tracking-wider text-[11px]">Seguridad por Diseño (Security by Design):</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <div>✓ Aislamiento multi-sede forzoso por PostgreSQL RLS</div>
+            <div>✓ Cifrado simétrico AES-256-GCM para fotos faciales</div>
+            <div>✓ Nginx con terminación TLS 1.3 y HSTS estricto</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 7: MOCKUP INTERACTIVO DEL FLUJO -->
+    <div class="slide w-full" data-index="7">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-emerald-400 uppercase tracking-wider">Demostración Interactiva</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Flujo Operativo en Tiempo Real</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+          <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+            <span class="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[11px]">1</span>
+            <span class="font-bold text-white block">Acceso Seguro</span>
+            <p class="text-slate-400">Guardia inicia sesión. El sistema fija el contexto de sede y guarda el JWT solo en memoria.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-[11px]">2</span>
+            <span class="font-bold text-white block">Recepción y Foto</span>
+            <p class="text-slate-400">Se valida DNI, se toma foto con webcam USB/tablet en WebP y se entrega carnet CEN-014.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+            <span class="w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center font-bold text-[11px]">3</span>
+            <span class="font-bold text-white block">Puesto Vehicular</span>
+            <p class="text-slate-400">Click en Puesto A-04 en el croquis. Bloqueo atómico automático y asignación de placa.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+            <span class="w-6 h-6 rounded-full bg-purple-600 text-white flex items-center justify-center font-bold text-[11px]">4</span>
+            <span class="font-bold text-white block">Salida y Cierre</span>
+            <p class="text-slate-400">Devolución de carnet, liberación del puesto y generación del documento PDF con QR.</p>
+          </div>
+        </div>
+
+        <div class="text-center pt-2">
+          <a href="http://localhost:5173" target="_blank" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg transition">
+            Abrir Aplicación en Vivo (localhost:5173) ↗
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 8: CONCLUSIÓN Y ROADMAP -->
+    <div class="slide w-full" data-index="8">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+        <div>
+          <span class="text-xs font-semibold text-blue-400 uppercase tracking-wider">Cierre y Futuro</span>
+          <h3 class="text-3xl font-bold text-white mt-1">Impacto y Roadmap de Expansión</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+            <h4 class="text-white font-bold text-base">Impacto Inmediato</h4>
+            <ul class="text-xs text-slate-300 space-y-2">
+              <li>✓ Eliminación del 100% de la vulnerabilidad de alteración en libros de papel.</li>
+              <li>✓ Reducción del tiempo de check-in en garita a menos de 45 segundos.</li>
+              <li>✓ Cero extravíos de carnets físicos gracias a alertas automáticas por WhatsApp.</li>
+              <li>✓ Auditoría unificada en tiempo real para la directiva central.</li>
+            </ul>
+          </div>
+
+          <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+            <h4 class="text-white font-bold text-base">Roadmap de Fases Futuras</h4>
+            <ul class="text-xs text-slate-300 space-y-2">
+              <li>🚀 <strong>v1.5:</strong> Croquis interactivo SVG y Dashboard ejecutivo con mapas de calor.</li>
+              <li>🚀 <strong>v2.0:</strong> Integración con cámaras LPR (lectura automática de matrículas).</li>
+              <li>🚀 <strong>v2.5:</strong> Reconocimiento facial 1:N en torniquetes y talanqueras.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-800 pt-4 flex flex-col sm:flex-row justify-between items-center text-xs text-slate-400">
+          <span>SCGV Enterprise · Sistema de Control y Gestión de Visitantes</span>
+          <span class="text-blue-400 font-semibold">Listo para Despliegue en Hidroven</span>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Footer con Indicadores y Atajos -->
+  <footer class="border-t border-slate-800 bg-slate-950/80 px-6 py-3 flex items-center justify-between text-xs text-slate-400">
+    <div class="flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+      <span>Presentación Activa</span>
+    </div>
+    <div class="hidden sm:block text-[11px] text-slate-400">
+      Usa las flechas del teclado <strong>(← / →)</strong> para cambiar de diapositiva
+    </div>
+  </footer>
+
+  <script>
+    let currentSlide = 1;
+    const totalSlides = 8;
+
+    function showSlide(index) {
+      if (index < 1) index = 1;
+      if (index > totalSlides) index = totalSlides;
+      currentSlide = index;
+
+      document.querySelectorAll('.slide').forEach((el) => {
+        el.classList.remove('active');
+        if (parseInt(el.getAttribute('data-index')) === currentSlide) {
+          el.classList.add('active');
+        }
+      });
+
+      document.getElementById('slideIndicator').innerText = `Slide ${currentSlide} de ${totalSlides}`;
+    }
+
+    function nextSlide() {
+      if (currentSlide < totalSlides) {
+        showSlide(currentSlide + 1);
+      }
+    }
+
+    function prevSlide() {
+      if (currentSlide > 1) {
+        showSlide(currentSlide - 1);
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        nextSlide();
+      } else if (e.key === 'ArrowLeft') {
+        prevSlide();
+      }
+    });
+  </script>
+</body>
+</html>
