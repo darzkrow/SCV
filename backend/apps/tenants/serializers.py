@@ -1,3 +1,4 @@
+from typing import Any
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import Organizacion, Sede, Departamento, Usuario, UsuarioSede
@@ -8,8 +9,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     Retorna el par de tokens (access, refresh) junto con la lista de sedes
     autorizadas para el usuario y su rol específico en cada una.
     """
-    def validate(self, attrs):
-        data = super().validate(attrs)
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        data: dict[str, Any] = super().validate(attrs)
         user = self.user
         if user is None:
             return data
