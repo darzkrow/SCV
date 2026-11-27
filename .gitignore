@@ -1,54 +1,112 @@
 # ==============================================================================
-# .gitignore para SCGV (Sistema de Control y Gestión de Visitantes)
+# .gitignore - Sistema de Control y Gestión de Visitantes (SCGV) - Hidroven
+# Reglas estrictas para evitar subir dependencias, secretos y archivos temporales
 # ==============================================================================
 
-# Entornos Virtuales y Dependencias Python
-venv/
+# --- SECRETOS, CREDENCIALES Y VARIABLES DE ENTORNO ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.pfx
+docker/nginx/certs/*.pem
+docker/nginx/certs/*.crt
+docker/nginx/certs/*.key
+
+# --- PYTHON Y ENTORNOS VIRTUALES ---
 .venv/
+venv/
 env/
+ENV/
+env.bak/
+venv.bak/
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
-.pytest_cache/
-.coverage
-htmlcov/
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+pip-wheel-metadata/
 
-# Django
+# --- DJANGO ---
 *.log
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
-/backend/staticfiles/
-/backend/media/fotos/*
-!/backend/media/fotos/.gitkeep
+*.sqlite3
+backend/staticfiles/
+backend/static_root/
+backend/media/fotos/*
+!backend/media/fotos/.gitkeep
+backend/media/*
+!backend/media/.gitkeep
+!backend/media/fotos/
 
-# Node / React Frontend
+# --- TESTING Y LINTERS (PYTHON) ---
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+.mypy_cache/
+.pytype/
+.ruff_cache/
+.pyre/
+
+# --- NODE Y FRONTEND REACT ---
 node_modules/
+frontend/node_modules/
 frontend/dist/
+frontend/build/
 frontend/.vite/
+frontend/*.tsbuildinfo
+*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Rust
+# --- RUST ---
 target/
 rust-alertas/target/
 **/*.rs.bk
-Cargo.lock
+*.pdb
 
-# Docker & Entorno
-.env
-!.env.example
-docker/nginx/certs/*.pem
-docker/nginx/certs/*.crt
-docker/nginx/certs/*.key
-
-# IDEs y Editores
+# --- IDES, EDITORES Y SISTEMA OPERATIVO ---
+.vscode/*
+!.vscode/settings.json
 .idea/
-.vscode/
+*.sublime-project
+*.sublime-workspace
 *.swp
 *.swo
+*~
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+ehthumbs_vista.db
 Thumbs.db
+desktop.ini
+
+# --- DOCKER ---
+.docker/
