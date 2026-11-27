@@ -1,7 +1,7 @@
-import uuid
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, BaseUserManager
 from apps.core.models import UUIDModel, TimeStampedModel
+
 
 class Organizacion(TimeStampedModel):
     """Tenant raíz: Representa a la institución titular (ej. Hidroven)."""
@@ -9,13 +9,14 @@ class Organizacion(TimeStampedModel):
     rif = models.CharField(max_length=20, unique=True, verbose_name='RIF / Identificador Fiscal')
     activa = models.BooleanField(default=True, verbose_name='Activa')
 
-    class Meta:
+    class Meta(TimeStampedModel.Meta):
         db_table = 'organizacion'
         verbose_name = 'Organización'
         verbose_name_plural = 'Organizaciones'
 
     def __str__(self):
         return f"{self.nombre} ({self.rif})"
+
 
 class Sede(TimeStampedModel):
     """Tenant operativo: Unidad física de aislamiento y control de acceso."""
@@ -28,7 +29,7 @@ class Sede(TimeStampedModel):
     timezone = models.CharField(max_length=50, default='America/Caracas', verbose_name='Zona Horaria')
     activa = models.BooleanField(default=True, verbose_name='Activa')
 
-    class Meta:
+    class Meta(TimeStampedModel.Meta):
         db_table = 'sede'
         verbose_name = 'Sede'
         verbose_name_plural = 'Sedes'
@@ -39,6 +40,7 @@ class Sede(TimeStampedModel):
     def __str__(self):
         return f"{self.codigo} - {self.nombre}"
 
+
 class Departamento(UUIDModel):
     """Catálogo estanco de departamentos por sede física."""
     sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='departamentos')
@@ -46,7 +48,7 @@ class Departamento(UUIDModel):
     nombre = models.CharField(max_length=100, verbose_name='Nombre del Departamento')
     activo = models.BooleanField(default=True, verbose_name='Activo')
 
-    class Meta:
+    class Meta(UUIDModel.Meta):
         db_table = 'departamento'
         verbose_name = 'Departamento'
         verbose_name_plural = 'Departamentos'
@@ -56,6 +58,7 @@ class Departamento(UUIDModel):
 
     def __str__(self):
         return f"{self.nombre} ({self.sede.codigo})"
+
 
 class UsuarioManager(BaseUserManager):
     def create_user(self, username, email, password=None, **extra_fields):
@@ -75,6 +78,7 @@ class UsuarioManager(BaseUserManager):
         extra_fields.setdefault('rol_global', 'super_admin')
         return self.create_user(username, email, password, **extra_fields)
 
+
 class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
     """Usuario del sistema con soporte para roles multi-sede."""
     ROLES_GLOBALES = [
@@ -83,11 +87,22 @@ class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
         ('por_sede', 'Operador por Sede'),
     ]
 
-    organizacion = models.ForeignKey(Organizacion, on_delete=models.RESTRICT, related_name='usuarios', null=True, blank=True)
+    organizacion = models.ForeignKey(
+        Organizacion,
+        on_delete=models.RESTRICT,
+        related_name='usuarios',
+        null=True,
+        blank=True
+    )
     username = models.CharField(max_length=50, unique=True, verbose_name='Usuario')
     email = models.EmailField(max_length=150, unique=True, verbose_name='Correo Electrónico')
     nombre_completo = models.CharField(max_length=150, blank=True, verbose_name='Nombre Completo')
-    rol_global = models.CharField(max_length=20, choices=ROLES_GLOBALES, default='por_sede', verbose_name='Rol Global')
+    rol_global = models.CharField(
+        max_length=20,
+        choices=ROLES_GLOBALES,
+        default='por_sede',
+        verbose_name='Rol Global'
+    )
     is_active = models.BooleanField(default=True, verbose_name='Activo')
     is_staff = models.BooleanField(default=False, verbose_name='Acceso Staff')
     creado_en = models.DateTimeField(auto_now_add=True)
@@ -114,13 +129,14 @@ class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
     USERNAME_FIELD = 'username'
     REQUIRED_FIELDS = ['email']
 
-    class Meta:
+    class Meta(UUIDModel.Meta):
         db_table = 'usuario'
         verbose_name = 'Usuario'
         verbose_name_plural = 'Usuarios'
 
     def __str__(self):
         return f"{self.username} ({self.get_rol_global_display()})"
+
 
 class UsuarioSede(UUIDModel):
     """Asignación de roles específicos por cada sede física autorizada."""
@@ -136,7 +152,7 @@ class UsuarioSede(UUIDModel):
     sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='operadores')
     rol = models.CharField(max_length=20, choices=ROLES_SEDE, verbose_name='Rol en Sede')
 
-    class Meta:
+    class Meta(UUIDModel.Meta):
         db_table = 'usuario_sede'
         verbose_name = 'Rol de Usuario en Sede'
         verbose_name_plural = 'Roles de Usuario en Sedes'
@@ -147,6 +163,7 @@ class UsuarioSede(UUIDModel):
     def __str__(self):
         return f"{self.usuario.username} -> {self.sede.codigo} [{self.get_rol_display()}]"
 
+
 class ConfiguracionSede(UUIDModel):
     """Configuraciones parametrizables específicas de cada sede."""
     sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='configuraciones')
@@ -155,7 +172,7 @@ class ConfiguracionSede(UUIDModel):
     descripcion = models.TextField(blank=True, verbose_name='Descripción')
     actualizado_en = models.DateTimeField(auto_now=True)
 
-    class Meta:
+    class Meta(UUIDModel.Meta):
         db_table = 'configuracion_sede'
         verbose_name = 'Configuración de Sede'
         verbose_name_plural = 'Configuraciones de Sede'

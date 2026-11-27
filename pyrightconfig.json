@@ -1,0 +1,9 @@
+{
+  "venvPath": ".",
+  "venv": ".venv",
+  "extraPaths": ["backend"],
+  "include": ["backend"],
+  "reportIncompatibleVariableOverride": "none",
+  "reportAttributeAccessIssue": "none",
+  "reportArgumentType": "none"
+}

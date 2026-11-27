@@ -11,6 +11,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
         data = super().validate(attrs)
         user = self.user
+        if user is None:
+            return data
 
         sedes_data = []
         for us in user.sedes_asignadas.select_related('sede').filter(sede__activa=True):
