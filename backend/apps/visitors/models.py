@@ -1,0 +1,100 @@
+import secrets
+from django.db import models
+from django.conf import settings
+from apps.core.models import UUIDModel, TimeStampedModel, SedeModelBase
+
+def generar_codigo_visita():
+    """Genera un código único alfanumérico no secuencial de 8 caracteres (Ej. VIS-8K2A9P)."""
+    token = secrets.token_hex(4).upper()
+    return f"VIS-{token}"
+
+class Visitante(TimeStampedModel):
+    """
+    Ficha Maestra Global del Visitante a nivel de Organización.
+    Permite el reconocimiento de visitantes recurrentes en cualquier sede.
+    """
+    TIPOS_DOC = [
+        ('V', 'Venezolano'),
+        ('E', 'Extranjero'),
+        ('J', 'Jurídico'),
+        ('G', 'Gubernamental'),
+        ('P', 'Pasaporte'),
+    ]
+
+    organizacion = models.ForeignKey('tenants.Organizacion', on_delete=models.RESTRICT, related_name='visitantes')
+    tipo_documento = models.CharField(max_length=2, choices=TIPOS_DOC, default='V', verbose_name='Tipo Documento')
+    dni = models.CharField(max_length=25, verbose_name='DNI / Cédula / Pasaporte')
+    nombre_completo = models.CharField(max_length=150, verbose_name='Nombre Completo')
+    telefono_e164 = models.CharField(max_length=25, verbose_name='Teléfono Internacional E.164')
+    foto_storage_path = models.CharField(max_length=255, blank=True, null=True, verbose_name='Ruta de Archivo Cifrado')
+    foto_hash_sha256 = models.CharField(max_length=64, blank=True, null=True, verbose_name='Hash de Integridad SHA-256')
+    foto_actualizada_en = models.DateTimeField(blank=True, null=True)
+    consentimiento_datos = models.BooleanField(default=False, verbose_name='Consentimiento para Notificaciones y Datos')
+    consentimiento_fecha = models.DateTimeField(blank=True, null=True)
+    consentimiento_ip = models.GenericIPAddressField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'visitante'
+        verbose_name = 'Visitante'
+        verbose_name_plural = 'Visitantes'
+        constraints = [
+            models.UniqueConstraint(fields=['organizacion', 'dni'], name='uq_visitante_org_dni')
+        ]
+        indexes = [
+            models.Index(fields=['organizacion', 'dni']),
+            models.Index(fields=['telefono_e164']),
+        ]
+
+    def __str__(self):
+        return f"{self.tipo_documento}-{self.dni}: {self.nombre_completo}"
+
+class Visita(SedeModelBase):
+    """
+    Registro operativo de una visita acotada estrictamente a una sede física.
+    Aislada por Row-Level Security (RLS) en base de datos.
+    """
+    ESTADOS = [
+        ('PRE_REGISTRADO', 'Pre-Registrado / Cita Pendiente'),
+        ('EN_INSTALACIONES', 'En Instalaciones (Dentro)'),
+        ('FINALIZADA', 'Finalizada / Salida Registrada'),
+        ('CANCELADA', 'Cancelada'),
+        ('EXPIRADA', 'Expirada sin Asistencia'),
+    ]
+
+    TIPOS_INGRESO = [
+        ('PEATONAL', 'Peatonal'),
+        ('VEHICULAR', 'Vehicular'),
+        ('ACOMPAÑADO', 'Acompañado'),
+    ]
+
+    codigo_visita = models.CharField(max_length=16, default=generar_codigo_visita, unique=True, verbose_name='Código de Visita')
+    visitante = models.ForeignKey(Visitante, on_delete=models.RESTRICT, related_name='visitas', verbose_name='Visitante')
+    departamento = models.ForeignKey('tenants.Departamento', on_delete=models.RESTRICT, related_name='visitas_recibidas')
+    anfitrion_nombre = models.CharField(max_length=120, verbose_name='Funcionario Anfitrión')
+    fecha_cita = models.DateField(verbose_name='Fecha de Cita')
+    hora_cita_estimada = models.TimeField(blank=True, null=True, verbose_name='Hora Estimada')
+    hora_entrada = models.DateTimeField(blank=True, null=True, verbose_name='Hora Real de Entrada')
+    hora_salida = models.DateTimeField(blank=True, null=True, verbose_name='Hora Real de Salida')
+    estado = models.CharField(max_length=20, choices=ESTADOS, default='PRE_REGISTRADO', verbose_name='Estado')
+    tipo_ingreso = models.CharField(max_length=15, choices=TIPOS_INGRESO, default='PEATONAL', verbose_name='Tipo de Ingreso')
+    numero_acompanantes = models.PositiveSmallIntegerField(default=0, verbose_name='Número de Acompañantes')
+    carnet = models.ForeignKey('badges.Carnet', on_delete=models.RESTRICT, null=True, blank=True, related_name='visitas')
+    hora_asignacion_carnet = models.DateTimeField(blank=True, null=True)
+    hora_devolucion_carnet = models.DateTimeField(blank=True, null=True)
+    observaciones_recepcion = models.TextField(blank=True, verbose_name='Observaciones de Recepción')
+    observaciones_seguridad = models.TextField(blank=True, verbose_name='Notas de Seguridad')
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas_creadas')
+    cerrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas_cerradas')
+
+    class Meta(SedeModelBase.Meta):
+        db_table = 'visita'
+        verbose_name = 'Visita'
+        verbose_name_plural = 'Visitas'
+        indexes = [
+            models.Index(fields=['sede', 'estado']),
+            models.Index(fields=['sede', 'fecha_cita']),
+            models.Index(fields=['codigo_visita']),
+        ]
+
+    def __str__(self):
+        return f"{self.codigo_visita} - {self.visitante.nombre_completo} ({self.get_estado_display()})"

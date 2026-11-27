@@ -1,0 +1,150 @@
+import uuid
+from django.db import models
+from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, BaseUserManager
+from apps.core.models import UUIDModel, TimeStampedModel
+
+class Organizacion(TimeStampedModel):
+    """Tenant raíz: Representa a la institución titular (ej. Hidroven)."""
+    nombre = models.CharField(max_length=150, verbose_name='Nombre de la Organización')
+    rif = models.CharField(max_length=20, unique=True, verbose_name='RIF / Identificador Fiscal')
+    activa = models.BooleanField(default=True, verbose_name='Activa')
+
+    class Meta:
+        db_table = 'organizacion'
+        verbose_name = 'Organización'
+        verbose_name_plural = 'Organizaciones'
+
+    def __str__(self):
+        return f"{self.nombre} ({self.rif})"
+
+class Sede(TimeStampedModel):
+    """Tenant operativo: Unidad física de aislamiento y control de acceso."""
+    organizacion = models.ForeignKey(Organizacion, on_delete=models.RESTRICT, related_name='sedes')
+    codigo = models.CharField(max_length=10, verbose_name='Código Mnemónico (Ej. CEN, MAR)')
+    nombre = models.CharField(max_length=120, verbose_name='Nombre de la Sede')
+    direccion = models.TextField(verbose_name='Dirección Física')
+    ciudad = models.CharField(max_length=80, verbose_name='Ciudad')
+    estado = models.CharField(max_length=80, verbose_name='Estado / Región')
+    timezone = models.CharField(max_length=50, default='America/Caracas', verbose_name='Zona Horaria')
+    activa = models.BooleanField(default=True, verbose_name='Activa')
+
+    class Meta:
+        db_table = 'sede'
+        verbose_name = 'Sede'
+        verbose_name_plural = 'Sedes'
+        constraints = [
+            models.UniqueConstraint(fields=['organizacion', 'codigo'], name='uq_sede_org_codigo')
+        ]
+
+    def __str__(self):
+        return f"{self.codigo} - {self.nombre}"
+
+class Departamento(UUIDModel):
+    """Catálogo estanco de departamentos por sede física."""
+    sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='departamentos')
+    codigo = models.CharField(max_length=20, verbose_name='Código Interno')
+    nombre = models.CharField(max_length=100, verbose_name='Nombre del Departamento')
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+
+    class Meta:
+        db_table = 'departamento'
+        verbose_name = 'Departamento'
+        verbose_name_plural = 'Departamentos'
+        constraints = [
+            models.UniqueConstraint(fields=['sede', 'codigo'], name='uq_dep_sede_codigo')
+        ]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.sede.codigo})"
+
+class UsuarioManager(BaseUserManager):
+    def create_user(self, username, email, password=None, **extra_fields):
+        if not username:
+            raise ValueError('El nombre de usuario es obligatorio.')
+        if not email:
+            raise ValueError('El correo electrónico es obligatorio.')
+        email = self.normalize_email(email)
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, username, email, password=None, **extra_fields):
+        extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
+        extra_fields.setdefault('rol_global', 'super_admin')
+        return self.create_user(username, email, password, **extra_fields)
+
+class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
+    """Usuario del sistema con soporte para roles multi-sede."""
+    ROLES_GLOBALES = [
+        ('super_admin', 'Super Administrador Global'),
+        ('auditor_global', 'Auditor Global'),
+        ('por_sede', 'Operador por Sede'),
+    ]
+
+    organizacion = models.ForeignKey(Organizacion, on_delete=models.RESTRICT, related_name='usuarios', null=True, blank=True)
+    username = models.CharField(max_length=50, unique=True, verbose_name='Usuario')
+    email = models.EmailField(max_length=150, unique=True, verbose_name='Correo Electrónico')
+    nombre_completo = models.CharField(max_length=150, blank=True, verbose_name='Nombre Completo')
+    rol_global = models.CharField(max_length=20, choices=ROLES_GLOBALES, default='por_sede', verbose_name='Rol Global')
+    is_active = models.BooleanField(default=True, verbose_name='Activo')
+    is_staff = models.BooleanField(default=False, verbose_name='Acceso Staff')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    objects = UsuarioManager()
+
+    USERNAME_FIELD = 'username'
+    REQUIRED_FIELDS = ['email']
+
+    class Meta:
+        db_table = 'usuario'
+        verbose_name = 'Usuario'
+        verbose_name_plural = 'Usuarios'
+
+    def __str__(self):
+        return f"{self.username} ({self.get_rol_global_display()})"
+
+class UsuarioSede(UUIDModel):
+    """Asignación de roles específicos por cada sede física autorizada."""
+    ROLES_SEDE = [
+        ('admin_sede', 'Administrador de Sede'),
+        ('recepcion', 'Recepción / Mostrador'),
+        ('seguridad', 'Seguridad y Vigilancia'),
+        ('auditor_local', 'Auditor Local'),
+        ('anfitrion', 'Anfitrión de Departamento'),
+    ]
+
+    usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='sedes_asignadas')
+    sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='operadores')
+    rol = models.CharField(max_length=20, choices=ROLES_SEDE, verbose_name='Rol en Sede')
+
+    class Meta:
+        db_table = 'usuario_sede'
+        verbose_name = 'Rol de Usuario en Sede'
+        verbose_name_plural = 'Roles de Usuario en Sedes'
+        constraints = [
+            models.UniqueConstraint(fields=['usuario', 'sede'], name='uq_usuario_sede')
+        ]
+
+    def __str__(self):
+        return f"{self.usuario.username} -> {self.sede.codigo} [{self.get_rol_display()}]"
+
+class ConfiguracionSede(UUIDModel):
+    """Configuraciones parametrizables específicas de cada sede."""
+    sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='configuraciones')
+    clave = models.CharField(max_length=60, verbose_name='Clave de Configuración')
+    valor = models.JSONField(verbose_name='Valor JSON')
+    descripcion = models.TextField(blank=True, verbose_name='Descripción')
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'configuracion_sede'
+        verbose_name = 'Configuración de Sede'
+        verbose_name_plural = 'Configuraciones de Sede'
+        constraints = [
+            models.UniqueConstraint(fields=['sede', 'clave'], name='uq_config_sede_clave')
+        ]
+
+    def __str__(self):
+        return f"{self.sede.codigo}: {self.clave}"

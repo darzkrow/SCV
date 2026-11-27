@@ -1,0 +1,39 @@
+# ==============================================================================
+# Sistema de Control y Gestión de Visitantes (SCGV) - Hidroven
+# Docker Compose para Desarrollo Local (Hot-Reload)
+# Uso: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# ==============================================================================
+version: "3.9"
+
+services:
+  postgres:
+    ports:
+      - "5432:5432" # Expuesto solo en dev para inspección con pgAdmin / DBeaver
+
+  redis:
+    ports:
+      - "6379:6379" # Expuesto solo en dev para redis-cli local
+
+  backend:
+    build:
+      target: development
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    volumes:
+      - ./backend:/app
+      - fotos_cifradas:/app/media/fotos
+    ports:
+      - "8000:8000"
+    environment:
+      DEBUG: "True"
+
+  frontend:
+    build:
+      target: development
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: "http://localhost:8000/api"
