@@ -92,6 +92,23 @@ class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
     is_staff = models.BooleanField(default=False, verbose_name='Acceso Staff')
     creado_en = models.DateTimeField(auto_now_add=True)
 
+    groups = models.ManyToManyField(
+        'auth.Group',
+        verbose_name='Grupos',
+        blank=True,
+        help_text='Los grupos a los que pertenece este usuario.',
+        related_name="usuario_set",
+        related_query_name="usuario",
+    )
+    user_permissions = models.ManyToManyField(
+        'auth.Permission',
+        verbose_name='Permisos de usuario',
+        blank=True,
+        help_text='Permisos específicos para este usuario.',
+        related_name="usuario_set",
+        related_query_name="usuario",
+    )
+
     objects = UsuarioManager()
 
     USERNAME_FIELD = 'username'

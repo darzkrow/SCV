@@ -133,7 +133,6 @@ USE_I18N = True
 USE_TZ = True
 
 # Formato estricto de hora en 12 horas con AM / PM
-USE_L10N = False
 TIME_FORMAT = 'h:i A'                      # Ej: 02:30 PM
 DATETIME_FORMAT = 'd/m/Y h:i A'            # Ej: 27/11/2026 02:30 PM
 SHORT_DATETIME_FORMAT = 'd/m/Y h:i A'

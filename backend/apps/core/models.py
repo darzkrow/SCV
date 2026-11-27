@@ -37,5 +37,5 @@ class SedeModelBase(TimeStampedModel):
     class Meta:
         abstract = True
         indexes = [
-            models.Index(fields=['sede', 'creado_en']),
+            models.Index(fields=['sede', 'creado_en'], name='%(app_label)s_%(class)s_idx'),
         ]
