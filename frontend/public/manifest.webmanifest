@@ -1,0 +1,27 @@
+{
+  "name": "Sistema de Control y Gestión de Visitantes",
+  "short_name": "SCGV",
+  "description": "Control de acceso perimetral, visitantes y libro de novedades",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e3a8a",
+  "orientation": "any",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "productivity", "security"],
+  "lang": "es-VE",
+  "dir": "ltr"
+}

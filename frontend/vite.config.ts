@@ -1,16 +1,102 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['favicon.ico', 'robots.txt', 'apple-touch-icon.png'],
+      manifest: {
+        name: 'Sistema de Control y Gestión de Visitantes',
+        short_name: 'SCGV',
+        description: 'Control de acceso perimetral, visitantes y libro de novedades',
+        start_url: '/dashboard',
+        display: 'standalone',
+        background_color: '#0f172a',
+        theme_color: '#1e3a8a',
+        orientation: 'any',
+        scope: '/',
+        icons: [
+          {
+            src: '/icons/icon-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+          },
+          {
+            src: '/icons/icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+        ],
+        categories: ['business', 'productivity', 'security'],
+        lang: 'es-VE',
+        dir: 'ltr',
+      },
+      workbox: {
+        navigateFallback: '/index.html',
+        navigateFallbackAllowlist: [/^(?!\/__).*/],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'api-cache',
+              expiration: {
+                maxEntries: 200,
+                maxAgeSeconds: 60 * 60 * 24, // 24 hours
+              },
+              networkTimeoutSeconds: 10,
+              plugins: [
+                {
+                  cacheKeyWillBeUsed: async ({ request }) => {
+                    return `${request.url}?t=${Date.now()}`;
+                  },
+                },
+              ],
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/icons/') || url.pathname.match(/\.(png|jpg|jpeg|svg|webp|woff2?)$/),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'static-assets',
+              expiration: {
+                maxEntries: 100,
+                maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.match(/\.(woff2?)$/),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'fonts',
+              expiration: {
+                maxEntries: 30,
+                maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
+              },
+            },
+          },
+        ],
+      },
+      devOptions: {
+        enabled: false,
+      },
+    }),
+  ],
   server: {
     host: '0.0.0.0',
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: 'https://localhost',
         changeOrigin: true,
-      }
-    }
-  }
+        secure: false,
+      },
+    },
+  },
 });

@@ -1,0 +1,133 @@
+[
+  {
+    "model": "tenants.organizacion",
+    "pk": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "fields": {
+      "nombre": "Presidencia Hidroven",
+      "rif": "J-12345678-9",
+      "activa": true
+    }
+  },
+  {
+    "model": "tenants.sede",
+    "pk": "11111111-1111-1111-1111-111111111111",
+    "fields": {
+      "organizacion": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "codigo": "HV-CEN",
+      "nombre": "Planta Central",
+      "direccion": "Av. Central 101",
+      "ciudad": "Caracas",
+      "estado": "Distrito Capital",
+      "timezone": "America/Caracas",
+      "activa": true
+    }
+  },
+  {
+    "model": "tenants.sede",
+    "pk": "22222222-2222-2222-2222-222222222222",
+    "fields": {
+      "organizacion": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "codigo": "HV-EST",
+      "nombre": "Estación Norte",
+      "direccion": "Calle Norte 50",
+      "ciudad": "Maracaibo",
+      "estado": "Zulia",
+      "timezone": "America/Caracas",
+      "activa": true
+    }
+  },
+  {
+    "model": "tenants.sede",
+    "pk": "33333333-3333-3333-3333-333333333333",
+    "fields": {
+      "organizacion": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "codigo": "HV-LARA",
+      "nombre": "Sede Lara",
+      "direccion": "Calle Libertador 200",
+      "ciudad": "Barquisimeto",
+      "estado": "Lara",
+      "timezone": "America/Caracas",
+      "activa": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "44444444-4444-4444-4444-444444444444",
+    "fields": {
+      "sede": "11111111-1111-1111-1111-111111111111",
+      "codigo": "ING-MT",
+      "nombre": "Ingeniería y Mantenimiento",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "55555555-5555-5555-5555-555555555555",
+    "fields": {
+      "sede": "11111111-1111-1111-1111-111111111111",
+      "codigo": "RRHH",
+      "nombre": "Recursos Humanos",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "66666666-6666-6666-6666-666666666666",
+    "fields": {
+      "sede": "22222222-2222-2222-2222-222222222222",
+      "codigo": "SEC",
+      "nombre": "Seguridad",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "77777777-7777-7777-7777-777777777777",
+    "fields": {
+      "sede": "33333333-3333-3333-3333-333333333333",
+      "codigo": "RRHH-LARA",
+      "nombre": "Recursos Humanos Lara",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "88888888-8888-8888-8888-888888888888",
+    "fields": {
+      "sede": "33333333-3333-3333-3333-333333333333",
+      "codigo": "SEC-LARA",
+      "nombre": "Seguridad Lara",
+      "activo": true
+    }
+  },
+  {
+    "model": "auth.user",
+    "pk": "99999999-9999-9999-9999-999999999999",
+    "fields": {
+      "username": "guardia1",
+      "email": "guardia1@example.com",
+      "is_active": true,
+      "first_name": "Carlos",
+      "last_name": "Gómez",
+      "password": "pbkdf2_sha256$260000$dummyhash$dummyhashvalue",
+      "rol_global": "guardia",
+      "sedes_asignadas": ["11111111-1111-1111-1111-111111111111"]
+    }
+  },
+  {
+    "model": "auth.user",
+    "pk": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "fields": {
+      "username": "admin",
+      "email": "admin@example.com",
+      "is_active": true,
+      "first_name": "Admin",
+      "last_name": "User",
+      "password": "pbkdf2_sha256$260000$dummyhash$dummyhashvalue",
+      "rol_global": "admin",
+      "is_staff": true,
+      "is_superuser": true,
+      "sedes_asignadas": []
+    }
+  }
+]

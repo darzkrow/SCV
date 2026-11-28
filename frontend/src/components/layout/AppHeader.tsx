@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemeTokens, useBranding } from '../../contexts/ThemeContext';
 import { Clock, Building2, LogOut, User as UserIcon } from 'lucide-react';
+import { OfflineIndicator } from '../ui/OfflineIndicator';
 
 export const AppHeader: React.FC = () => {
   const { user, sedes, sedeActiva, setSedeActiva, logout } = useAuthStore();
@@ -149,6 +150,11 @@ export const AppHeader: React.FC = () => {
               {currentTime || '--:--:--'}
             </span>
           </div>
+        </div>
+
+        {/* Indicador de Estado de Red (PWA Offline) */}
+        <div className="hidden md:block">
+          <OfflineIndicator showPendingCount={true} />
         </div>
 
         {/* Perfil & Logout */}
