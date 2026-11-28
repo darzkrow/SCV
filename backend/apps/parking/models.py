@@ -1,7 +1,58 @@
 from django.db import models
 from apps.core.models import SedeModelBase
 
-class Estacionamiento(SedeModelBase):
+
+
+class ZonaEstacionamiento(models.Model):
+    """Zona o sector del estacionamiento dentro de una sede."""
+    sede = models.ForeignKey('tenants.Sede', on_delete=models.CASCADE, related_name='zonas_estacionamiento')
+    nombre = models.CharField(max_length=50, verbose_name='Nombre de la zona')
+    descripcion = models.TextField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'zona_estacionamiento'
+        verbose_name = 'Zona de Estacionamiento'
+        verbose_name_plural = 'Zonas de Estacionamiento'
+        unique_together = ('sede', 'nombre')
+
+    def __str__(self):
+        return f"{self.sede.nombre} - {self.nombre}"
+
+class PuestoEstacionamiento(models.Model):
+    """Puesto físico dentro de una zona de estacionamiento."""
+    zona = models.ForeignKey(ZonaEstacionamiento, on_delete=models.CASCADE, related_name='puestos')
+    numero = models.CharField(max_length=20, verbose_name='Número de puesto')
+    nivel = models.CharField(max_length=20, blank=True, verbose_name='Nivel / Piso')
+    estado_actual = models.CharField(max_length=15, choices=[('DISPONIBLE', 'Disponible'), ('OCUPADO', 'Ocupado')], default='DISPONIBLE')
+
+    class Meta:
+        db_table = 'puesto_estacionamiento'
+        verbose_name = 'Puesto de Estacionamiento'
+        verbose_name_plural = 'Puestos de Estacionamiento'
+        unique_together = ('zona', 'numero')
+
+    def __str__(self):
+        return f"{self.zona} - {self.numero}"
+
+class ReservaPuesto(models.Model):
+    """Reserva de un puesto de estacionamiento para una visita."""
+    visita = models.ForeignKey('visitors.Visita', on_delete=models.CASCADE, related_name='reservas_estacionamiento')
+    puesto = models.ForeignKey(PuestoEstacionamiento, on_delete=models.PROTECT, related_name='reservas')
+    fecha_reserva = models.DateTimeField(auto_now_add=True)
+    hora_inicio = models.DateTimeField()
+    hora_fin = models.DateTimeField(blank=True, null=True)
+    estado = models.CharField(max_length=15, choices=[('OCUPADO', 'Ocupado'), ('LIBERADO', 'Liberado')], default='OCUPADO')
+
+    class Meta:
+        db_table = 'reserva_puesto'
+        verbose_name = 'Reserva de Puesto'
+        verbose_name_plural = 'Reservas de Puesto'
+        constraints = [
+            models.UniqueConstraint(fields=['puesto', 'estado'], condition=models.Q(estado='OCUPADO'), name='unique_ocupado_por_puesto')
+        ]
+
+    def __str__(self):
+        return f"Reserva {self.puesto} para visita {self.visita.id}"
     """Registro y auditoría de ocupación de puestos de estacionamiento."""
     ESTADOS = [
         ('OCUPADO', 'Vehículo en Instalaciones'),

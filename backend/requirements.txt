@@ -14,7 +14,12 @@ drf-spectacular>=0.27.2
 gunicorn>=22.0.0
 python-magic>=0.4.27
 defusedxml>=0.7.1
-
+celery>=5.4
+django-celery-beat>=2.6.0
 # Observability
 django-prometheus>=2.4.1
 python-json-logger>=2.0.7
+pytest>=7.4,<9
+pytest-django>=4.8,<5
+pytest>=7.4,<9
+pytest-django>=4.8,<5

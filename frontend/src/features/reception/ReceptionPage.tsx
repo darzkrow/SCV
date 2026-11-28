@@ -64,15 +64,25 @@ interface CitaPrevia {
 // TODO: Load citas from backend API
 const CITAS_INICIALES: CitaPrevia[] = [];
 
-// TODO: Load visitantes historicos from backend API
-const VISITANTES_HISTORICOS = [];
+// Define type for historical visitors (without appointment data)
+interface VisitanteHistorico {
+  dni: string;
+  tipo_documento: 'V' | 'E' | 'J' | 'G' | 'P';
+  visitante_nombre: string;
+  telefono: string;
+  foto_url?: string;
+}
 
+// TODO: Load visitantes historicos from backend API
+const VISITANTES_HISTORICOS: VisitanteHistorico[] = [
+  // Example historic visitor – remove when API is ready
   {
     dni: '19876543',
-    tipo_documento: 'V' as const,
+    tipo_documento: 'V',
     visitante_nombre: 'Elena Beatriz Márquez',
     telefono: '+58 414 4445566',
-    foto_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+    foto_url:
+      'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
   },
 ];
 
