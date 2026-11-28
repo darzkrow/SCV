@@ -2,7 +2,6 @@ from django.db import models
 from apps.core.models import SedeModelBase
 
 
-
 class ZonaEstacionamiento(models.Model):
     """Zona o sector del estacionamiento dentro de una sede."""
     sede = models.ForeignKey('tenants.Sede', on_delete=models.CASCADE, related_name='zonas_estacionamiento')
@@ -14,9 +13,14 @@ class ZonaEstacionamiento(models.Model):
         verbose_name = 'Zona de Estacionamiento'
         verbose_name_plural = 'Zonas de Estacionamiento'
         unique_together = ('sede', 'nombre')
+        indexes = [
+            models.Index(fields=['sede']),
+            models.Index(fields=['nombre']),
+        ]
 
     def __str__(self):
         return f"{self.sede.nombre} - {self.nombre}"
+
 
 class PuestoEstacionamiento(models.Model):
     """Puesto físico dentro de una zona de estacionamiento."""
@@ -30,9 +34,14 @@ class PuestoEstacionamiento(models.Model):
         verbose_name = 'Puesto de Estacionamiento'
         verbose_name_plural = 'Puestos de Estacionamiento'
         unique_together = ('zona', 'numero')
+        indexes = [
+            models.Index(fields=['zona']),
+            models.Index(fields=['estado_actual']),
+        ]
 
     def __str__(self):
         return f"{self.zona} - {self.numero}"
+
 
 class ReservaPuesto(models.Model):
     """Reserva de un puesto de estacionamiento para una visita."""
@@ -50,9 +59,17 @@ class ReservaPuesto(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['puesto', 'estado'], condition=models.Q(estado='OCUPADO'), name='unique_ocupado_por_puesto')
         ]
+        indexes = [
+            models.Index(fields=['puesto']),
+            models.Index(fields=['estado']),
+            models.Index(fields=['hora_inicio']),
+        ]
 
     def __str__(self):
         return f"Reserva {self.puesto} para visita {self.visita.id}"
+
+
+class Estacionamiento(SedeModelBase):
     """Registro y auditoría de ocupación de puestos de estacionamiento."""
     ESTADOS = [
         ('OCUPADO', 'Vehículo en Instalaciones'),

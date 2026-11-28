@@ -15,6 +15,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 dotenv.load_dotenv(BASE_DIR.parent / '.env')
 
 # SEGURIDAD CRÍTICA
+DEBUG = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
+
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
     if DEBUG:
@@ -23,8 +25,6 @@ if not SECRET_KEY:
         raise RuntimeError("DJANGO_SECRET_KEY es obligatorio en producción. Genera con: python -c \"import secrets; print(secrets.token_urlsafe(50))\"")
 elif len(SECRET_KEY) < 50 and not DEBUG:
     raise RuntimeError("DJANGO_SECRET_KEY debe tener al menos 50 caracteres en producción.")
-
-DEBUG = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get('ALLOWED_HOSTS', '').split(',') if host.strip()]
 if not ALLOWED_HOSTS and not DEBUG:
@@ -81,7 +81,8 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'django_filters',
-
+    'django_celery_beat',
+    'django_celery_results',
     
     # Módulos del Dominio SCGV
     'apps.core.apps.CoreConfig',
@@ -91,6 +92,8 @@ INSTALLED_APPS = [
     'apps.parking.apps.ParkingConfig',
     'apps.alerts.apps.AlertsConfig',
     'apps.audit.apps.AuditConfig',
+    'apps.branding.apps.BrandingConfig',
+    'apps.novedades.apps.NovedadesConfig',
 ]
 
 MIDDLEWARE = [
@@ -103,6 +106,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'backend.middleware.audit_middleware.AuditMiddleware',
     # Request ID middleware for correlation
     'apps.core.middleware.RequestIdMiddleware',
     # Middleware de Sede Activa y Aislamiento RLS
@@ -588,3 +592,47 @@ if not DEBUG:
         for handler_name in LOGGING['root']['handlers']:
             if handler_name in LOGGING['handlers']:
                 LOGGING['handlers'][handler_name]['formatter'] = 'json'
+
+# ==============================================================================
+# CELERY CONFIGURATION
+# ==============================================================================
+
+# Celery Broker & Result Backend
+CELERY_BROKER_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = 'django-db'
+CELERY_RESULT_EXTENDED = True
+CELERY_RESULT_EXPIRES = 3600  # 1 hora
+
+# Serialization
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_ACCEPT_CONTENT = ['json']
+
+# Timezone
+CELERY_TIMEZONE = 'America/Caracas'
+CELERY_ENABLE_UTC = True
+
+# Task Execution
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_TIME_LIMIT = 300  # 5 minutos límite duro
+CELERY_TASK_SOFT_TIME_LIMIT = 240  # 4 minutos límite suave
+
+# Worker
+CELERY_WORKER_PREFETCH_MULTIPLIER = 4
+CELERY_WORKER_MAX_TASKS_PER_CHILD = 1000
+CELERY_WORKER_DISABLE_RATE_LIMITS = False
+CELERY_WORKER_SEND_TASK_EVENTS = True
+CELERY_TASK_SEND_SENT_EVENT = True
+
+# Beat Scheduler (django-celery-beat)
+CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
+
+# Monitoring
+CELERY_TASK_IGNORE_RESULT = False
+CELERY_TASK_STORE_ERRORS_EVEN_IF_IGNORED = True
+
+# Broker Connection
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BROKER_CONNECTION_MAX_RETRIES = 10

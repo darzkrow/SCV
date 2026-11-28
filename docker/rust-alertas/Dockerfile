@@ -10,10 +10,10 @@ WORKDIR /usr/src/rust-alertas
 
 # Instalar dependencias de build con versiones fijadas
 RUN apk add --no-cache \
-    musl-dev=1.2.5-r0 \
-    pkgconfig=2.1.0-r0 \
-    openssl-dev=3.1.4-r0 \
-    openssl-libs-static=3.1.4-r0
+    musl-dev \
+    pkgconfig \
+    openssl-dev \
+    openssl-libs-static
 
 # Crear esqueleto para cachear dependencias de Cargo
 COPY rust-alertas/Cargo.toml rust-alertas/Cargo.lock ./
@@ -31,9 +31,9 @@ WORKDIR /app
 
 # Instalar solo lo estrictamente necesario
 RUN apk add --no-cache \
-    ca-certificates=20241121-r1 \
-    tzdata=2025b-r0 \
-    curl=8.12.1-r0 \
+    ca-certificates \
+    tzdata \
+    curl \
     && rm -rf /var/cache/apk/* /tmp/*
 
 # Crear usuario sin privilegios con shell nologin

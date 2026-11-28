@@ -1,11 +1,18 @@
-from django.urls import path
-from rest_framework.views import APIView
-from rest_framework.response import Response
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import (
+    EstacionamientoViewSet,
+    EstacionamientosActivosView,
+)
 
-class EstacionamientosActivosView(APIView):
-    def get(self, request, sede_id):
-        return Response({"data": []})
+# Router para ViewSets
+router = DefaultRouter()
+router.register(r'', EstacionamientoViewSet, basename='parking-estacionamiento')
 
 urlpatterns = [
-    path('activos/', EstacionamientosActivosView.as_view(), name='estacionamientos-activos'),
+    # Rutas del router (estacionamiento CRUD)
+    path('', include(router.urls)),
+    
+    # Vehículos activos en estacionamiento (dashboard)
+    path('activos/', EstacionamientosActivosView.as_view(), name='parking-activos'),
 ]

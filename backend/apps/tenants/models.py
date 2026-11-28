@@ -256,3 +256,27 @@ class OrganizacionConfig(UUIDModel):
     class Meta:
         db_table = 'organizacion_config'
         verbose_name = 'Configuración White-Label Organización'
+
+
+class AreaSede(UUIDModel):
+    """
+    Áreas o zonas físicas dentro de una sede (ej. Garita Principal, Sector Norte, etc.).
+    Usado para ubicar novedades, incidentes, estacionamiento, etc.
+    """
+    sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='areas')
+    nombre = models.CharField(max_length=100, verbose_name='Nombre del Área')
+    codigo = models.CharField(max_length=20, verbose_name='Código Interno')
+    descripcion = models.TextField(blank=True, verbose_name='Descripción')
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+    
+    class Meta(UUIDModel.Meta):
+        db_table = 'area_sede'
+        verbose_name = 'Área de Sede'
+        verbose_name_plural = 'Áreas de Sede'
+        constraints = [
+            models.UniqueConstraint(fields=['sede', 'codigo'], name='uq_area_sede_codigo')
+        ]
+        ordering = ['nombre']
+    
+    def __str__(self):
+        return f"{self.nombre} ({self.sede.codigo})"

@@ -1,11 +1,11 @@
-from django.urls import path
-from rest_framework.views import APIView
-from rest_framework.response import Response
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import AuditoriaViewSet, IncidenteViewSet
 
-class AuditoriaListView(APIView):
-    def get(self, request, sede_id):
-        return Response({"data": []})
+router = DefaultRouter()
+router.register(r'', AuditoriaViewSet, basename='auditoria')
+router.register(r'incidentes', IncidenteViewSet, basename='incidentes')
 
 urlpatterns = [
-    path('', AuditoriaListView.as_view(), name='auditoria-list'),
+    path('', include(router.urls)),
 ]

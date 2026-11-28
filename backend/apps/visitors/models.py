@@ -107,3 +107,31 @@ class Visita(SedeModelBase):
 
     def __str__(self):
         return f"{self.codigo_visita} - {self.visitante.nombre_completo} ({self.get_estado_display()})"
+
+
+class Vehiculo(UUIDModel):
+    """
+    Vehículo independiente para vinculación con visitas y novedades.
+    Permite gestión de flota y trazabilidad vehicular independiente.
+    """
+    organizacion = models.ForeignKey('tenants.Organizacion', on_delete=models.RESTRICT, related_name='vehiculos')
+    placa = models.CharField(max_length=20, verbose_name='Placa / Matrícula')
+    marca_modelo = models.CharField(max_length=80, blank=True, verbose_name='Marca y Modelo')
+    color = models.CharField(max_length=40, blank=True, verbose_name='Color')
+    tipo = models.CharField(max_length=30, blank=True, verbose_name='Tipo (Auto, Moto, Camión, etc.)')
+    propietario = models.CharField(max_length=150, blank=True, verbose_name='Propietario / Conductor Habitual')
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+    
+    class Meta(UUIDModel.Meta):
+        db_table = 'vehiculo'
+        verbose_name = 'Vehículo'
+        verbose_name_plural = 'Vehículos'
+        constraints = [
+            models.UniqueConstraint(fields=['organizacion', 'placa'], name='uq_vehiculo_org_placa')
+        ]
+        indexes = [
+            models.Index(fields=['organizacion', 'placa']),
+        ]
+    
+    def __str__(self):
+        return f"{self.placa} - {self.marca_modelo or 'Sin modelo'}"

@@ -1,0 +1,77 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Libro de Novedades - {{ turno.numero_folio }}</title>
+</head>
+<body>
+    <div class="header">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                {% if branding.urlLogoPrincipal %}
+                    <img src="{{ branding.urlLogoPrincipal }}" alt="Logo" style="height: 60px;">
+                {% else %}
+                    <h1 style="margin: 0; color: {{ branding.colorPrimary }};">{{ branding.nombreSistema }} · {{ branding.nombreCorto }}</h1>
+                {% endif %}
+            </div>
+            <div style="text-align: right; font-size: 10pt;">
+                <strong>Folio:</strong> {{ turno.numero_folio }}<br>
+                <strong>Sede:</strong> {{ branding.sedeNombre }} ({{ branding.sedeCodigo }})<br>
+                <strong>Turno:</strong> {{ turno.get_turno_display }}<br>
+                <strong>Fecha:</strong> {{ turno.fecha|date:"d/m/Y" }}<br>
+                <strong>Guardia:</strong> {{ turno.guardia_relevo.get_full_name|default:turno.guardia_relevo.username }}
+            </div>
+        </div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 5%;">N°</th>
+                <th style="width: 12%;">Hora</th>
+                <th style="width: 18%;">Tipo</th>
+                <th style="width: 12%;">Severidad</th>
+                <th style="width: 12%;">Guardia</th>
+                <th style="width: 41%;">Descripción</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for entrada in entradas %}
+            <tr class="severidad-{{ entrada.severidad }}">
+                <td>{{ entrada.numero_entrada }}</td>
+                <td>{{ entrada.created_at|time:"H:i" }}</td>
+                <td>{{ entrada.get_tipo_display }}</td>
+                <td><strong>{{ entrada.get_severidad_display }}</strong></td>
+                <td>{{ entrada.guardia.get_full_name|default:entrada.guardia.username }}</td>
+                <td>{{ entrada.descripcion }}{% if entrada.acciones_tomadas %} — <em>Acciones:</em> {{ entrada.acciones_tomadas }}{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="footer">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+            <div>
+                <strong>Cierre de Turno:</strong><br>
+                Supervisor: {{ turno.supervisor_cierre.get_full_name|default:turno.supervisor_cierre.username|default:"Pendiente" }}<br>
+                Fecha/Hora: {{ turno.hora_fin|date:"d/m/Y H:i"|default:"No cerrado" }}
+            </div>
+            <div class="qr-container">
+                <img src="data:image/png;base64,{{ qr_base64 }}" alt="QR Validación">
+                <br><small>Escanee para validar integridad</small>
+            </div>
+            <div style="text-align: right;">
+                <strong>Hash de Integridad (SHA-256):</strong><br>
+                <code style="font-size: 8pt; word-break: break-all;">{{ seal_hash }}</code><br>
+                <small>Validar en: {{ validate_url }}</small>
+            </div>
+        </div>
+        <hr style="margin: 15px 0; border-color: #ddd;">
+        <p style="text-align: center; font-size: 9pt; color: #666; margin: 0;">
+            {{ leyenda_legal }}<br>
+            Documento generado: {{ fecha_generacion|date:"d/m/Y H:i" }} · Sistema {{ branding.nombreSistema }} v1.0
+        </p>
+    </div>
+</body>
+</html>

@@ -17,6 +17,26 @@ class TimeStampedModel(UUIDModel):
     class Meta:
         abstract = True
 
+
+class Perfil(models.Model):
+    """Perfil extendido del usuario."""
+    user = models.OneToOneField(
+        'tenants.Usuario',
+        on_delete=models.CASCADE,
+        related_name='perfil',
+        verbose_name='Usuario'
+    )
+    telefono = models.CharField(max_length=20, blank=True, null=True)
+    direccion = models.CharField(max_length=255, blank=True, null=True)
+
+    class Meta:
+        verbose_name = 'Perfil de Usuario'
+        verbose_name_plural = 'Perfiles de Usuario'
+
+    def __str__(self):
+        return f"Perfil de {self.user.username}"
+
+
 class SedeModelBase(TimeStampedModel):
     """
     Modelo abstracto para todas las entidades operativas de una sede.

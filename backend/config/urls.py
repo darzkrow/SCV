@@ -28,4 +28,6 @@ urlpatterns = [
     path('api/sedes/<uuid:sede_id>/estacionamiento/', include('apps.parking.urls')),
     path('api/sedes/<uuid:sede_id>/alertas/', include('apps.alerts.urls')),
     path('api/sedes/<uuid:sede_id>/auditoria/', include('apps.audit.urls')),
+    path('api/sedes/<uuid:sede_id>/novedades/', include('apps.novedades.urls')),
+    path('api/branding/', include('apps.branding.urls')),
 ]

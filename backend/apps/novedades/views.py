@@ -1,0 +1,571 @@
+"""
+Vistas para el Libro Digital de Novedades.
+API completa: turnos, entradas, adjuntos, PDF, QR, estadísticas.
+"""
+import logging
+from django.db import transaction, models
+from django.db.models import Count, Q
+from django.utils import timezone
+from django.http import FileResponse, Http404
+from rest_framework.views import APIView
+from rest_framework.viewsets import ViewSet
+from rest_framework.response import Response
+from rest_framework import status
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from rest_framework.decorators import action
+
+from .models import TurnoGuardia, EntradaNovedad, AdjuntoNovedad
+from .serializers import (
+    TurnoGuardiaSerializer, TurnoGuardiaListSerializer, TurnoAbrirSerializer,
+    TurnoCerrarSerializer, EntradaNovedadSerializer, EntradaNovedadListSerializer,
+    EntradaNovedadCreateSerializer, AdjuntoNovedadSerializer, AdjuntoUploadSerializer,
+    TurnoCerrarSerializer, QRValidateSerializer, PDFGenerateSerializer, StatsSerializer,
+)
+from .filters import TurnoGuardiaFilter, EntradaNovedadFilter
+from .permissions import (
+    HasNovedadesRole, CanCreateNovedad, CanCloseTurno, CanGeneratePDF,
+    CanViewEstadisticas, IsPublicQRValidation, NovedadesPermissionMixin
+)
+from .services import (
+    TurnoService, FeErratasService, HashService, PDFService, NotificationService
+)
+
+logger = logging.getLogger('scgv.novedades.views')
+
+
+# ==============================================================================
+# VIEWSETS PRINCIPALES
+# ==============================================================================
+
+class TurnoGuardiaViewSet(NovedadesPermissionMixin, ViewSet):
+    """
+    ViewSet para gestión de turnos de guardia.
+    
+    Endpoints:
+    - GET    /api/sedes/{sede_id}/novedades/turnos/           -> list (con filtros)
+    - POST   /api/sedes/{sede_id}/novedades/turnos/           -> abrir turno
+    - GET    /api/sedes/{sede_id}/novedades/turnos/{id}/      -> retrieve
+    - POST   /api/sedes/{sede_id}/novedades/turnos/{id}/cerrar/ -> cerrar turno
+    - GET    /api/sedes/{sede_id}/novedades/turnos/{id}/pdf/  -> generar PDF
+    - GET    /api/sedes/{sede_id}/novedades/turnos/activo/    -> turno activo actual
+    - GET    /api/sedes/{sede_id}/novedades/turnos/stats/     -> estadísticas
+    """
+    
+    filterset_class = TurnoGuardiaFilter
+    
+    def get_queryset(self, request, sede_id):
+        return TurnoGuardia.objects.filter(sede_id=sede_id).select_related(
+            'guardia_relevo', 'supervisor_cierre'
+        ).prefetch_related('entradas__guardia').order_by('-fecha', '-hora_inicio')
+    
+    def list(self, request, sede_id=None):
+        """Lista turnos con filtros y paginación."""
+        queryset = self.get_queryset(request, sede_id)
+        
+        # Aplicar filtros
+        filterset = TurnoGuardiaFilter(request.query_params, queryset=queryset)
+        if not filterset.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Filtros inválidos.", "details": filterset.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        queryset = filterset.qs
+        
+        # Paginación
+        page = int(request.query_params.get('page', 1))
+        page_size = min(int(request.query_params.get('page_size', 20)), 100)
+        start = (page - 1) * page_size
+        end = start + page_size
+        
+        total = queryset.count()
+        items = queryset[start:end]
+        
+        serializer = TurnoGuardiaListSerializer(items, many=True)
+        return Response({
+            "data": serializer.data,
+            "pagination": {
+                "page": page, "page_size": page_size,
+                "total": total, "total_pages": (total + page_size - 1) // page_size,
+            }
+        })
+    
+    def create(self, request, sede_id=None):
+        """Abre un nuevo turno de guardia."""
+        serializer = TurnoAbrirSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        data = serializer.validated_data
+        guardia_id = data['guardia_id']
+        turno = data.get('turno')
+        fecha = data.get('fecha')
+        observaciones = data.get('observaciones', '')
+        
+        try:
+            nuevo_turno = TurnoService.abrir_turno(
+                sede_id=sede_id,
+                guardia_id=guardia_id,
+                turno=turno,
+                fecha=fecha,
+                observaciones=observaciones
+            )
+        except ConflictError as e:
+            return Response({
+                "error": {"code": "CONFLICT", "message": str(e), "details": []}
+            }, status=status.HTTP_409_CONFLICT)
+        except ValueError as e:
+            return Response({
+                "error": {"code": "INVALID_DATA", "message": str(e), "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.exception(f"Error abriendo turno: {e}")
+            return Response({
+                "error": {"code": "INTERNAL_ERROR", "message": "Error interno al abrir turno.", "details": []}
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+        serializer = TurnoGuardiaSerializer(nuevo_turno)
+        return Response({"data": serializer.data}, status=status.HTTP_201_CREATED)
+    
+    def retrieve(self, request, sede_id=None, pk=None):
+        """Obtiene detalle de un turno con sus entradas."""
+        try:
+            turno = TurnoGuardia.objects.select_related(
+                'guardia_relevo', 'supervisor_cierre'
+            ).prefetch_related(
+                'entradas__guardia', 'entradas__adjuntos', 'entradas__ubicacion'
+            ).get(id=pk, sede_id=sede_id)
+        except TurnoGuardia.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Turno no encontrado."}}, status=404)
+        
+        serializer = TurnoGuardiaSerializer(turno)
+        return Response({"data": serializer.data})
+    
+    @action(detail=True, methods=['post'], url_path='cerrar')
+    def cerrar(self, request, sede_id=None, pk=None):
+        """Cierra un turno (calcula seal_hash y firma)."""
+        serializer = TurnoCerrarSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            turno = TurnoService.cerrar_turno(
+                turno_id=pk,
+                supervisor_id=serializer.validated_data['supervisor_id'],
+                observaciones=serializer.validated_data.get('observaciones', '')
+            )
+        except ValueError as e:
+            return Response({"error": {"code": "INVALID_STATE", "message": str(e)}}, status=400)
+        except Exception as e:
+            logger.exception(f"Error cerrando turno: {e}")
+            return Response({"error": {"code": "INTERNAL_ERROR", "message": "Error interno."}}, status=500)
+        
+        serializer = TurnoGuardiaSerializer(turno)
+        return Response({"data": serializer.data})
+    
+    @action(detail=True, methods=['get'], url_path='pdf')
+    def pdf(self, request, sede_id=None, pk=None):
+        """Genera y descarga PDF oficial del turno."""
+        try:
+            turno = TurnoGuardia.objects.get(id=pk, sede_id=sede_id)
+        except TurnoGuardia.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Turno no encontrado."}}, status=404)
+        
+        if not turno.is_closed:
+            return Response({"error": {"code": "INVALID_STATE", "message": "Solo turnos cerrados pueden generar PDF."}}, status=400)
+        
+        try:
+            pdf_bytes, hmac_hash = PDFService.generate_pdf_with_hmac_metadata(turno)
+        except ValueError as e:
+            return Response({"error": {"code": "INVALID_STATE", "message": str(e)}}, status=400)
+        except Exception as e:
+            logger.exception(f"Error generando PDF: {e}")
+            return Response({"error": {"code": "INTERNAL_ERROR", "message": "Error generando PDF."}}, status=500)
+        
+        from django.http import HttpResponse
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        filename = f"libro_novedades_{turno.numero_folio}_{timezone.now().strftime('%Y%m%d')}.pdf"
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['X-PDF-HMAC'] = hmac_hash
+        return response
+    
+    @action(detail=False, methods=['get'], url_path='activo')
+    def activo(self, request, sede_id=None):
+        """Obtiene el turno activo actual de la sede."""
+        turno = TurnoService.get_turno_activo(sede_id)
+        if not turno:
+            return Response({"data": None, "message": "No hay turno activo en esta sede."})
+        
+        serializer = TurnoGuardiaSerializer(turno)
+        return Response({"data": serializer.data})
+    
+    @action(detail=False, methods=['get'], url_path='stats')
+    def stats(self, request, sede_id=None):
+        """Estadísticas del libro de novedades por sede."""
+        # Parámetros de fecha
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        
+        queryset = TurnoGuardia.objects.filter(sede_id=sede_id)
+        if fecha_inicio:
+            queryset = queryset.filter(fecha__gte=fecha_inicio)
+        if fecha_fin:
+            queryset = queryset.filter(fecha__lte=fecha_fin)
+        
+        # Agregaciones
+        stats = queryset.aggregate(
+            total_turnos=Count('id'),
+            turnos_abiertos=Count('id', filter=Q(is_closed=False)),
+            turnos_cerrados=Count('id', filter=Q(is_closed=True)),
+        )
+        
+        # Entradas agregadas
+        from apps.novedades.models import EntradaNovedad
+        entradas_qs = EntradaNovedad.objects.filter(turno__sede_id=sede_id)
+        if fecha_inicio:
+            entradas_qs = entradas_qs.filter(created_at__date__gte=fecha_inicio)
+        if fecha_fin:
+            entradas_qs = entradas_qs.filter(created_at__date__lte=fecha_fin)
+        
+        stats['total_entradas'] = entradas_qs.count()
+        
+        # Por tipo
+        stats['entradas_por_tipo'] = dict(
+            entradas_qs.values('tipo').annotate(c=Count('id')).values_list('tipo', 'c')
+        )
+        
+        # Por severidad
+        stats['entradas_por_severidad'] = dict(
+            entradas_qs.values('severidad').annotate(c=Count('id')).values_list('severidad', 'c')
+        )
+        
+        # Por guardia
+        stats['entradas_por_guardia'] = dict(
+            entradas_qs.values('guardia__username').annotate(c=Count('id')).values_list('guardia__username', 'c')
+        )
+        
+        # Turnos sin cerrar
+        turnos_abiertos = TurnoGuardia.objects.filter(sede_id=sede_id, is_closed=False).values(
+            'id', 'numero_folio', 'fecha', 'turno', 'guardia_relevo__username'
+        )
+        stats['turnos_sin_cerrar'] = list(turnos_abiertos)
+        
+        serializer = StatsSerializer(stats)
+        return Response({"data": serializer.data})
+
+
+class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
+    """
+    ViewSet para gestión de entradas de novedad.
+    
+    Endpoints:
+    - GET    /api/sedes/{sede_id}/novedades/entradas/           -> list (con filtros)
+    - POST   /api/sedes/{sede_id}/novedades/entradas/           -> crear entrada
+    - GET    /api/sedes/{sede_id}/novedades/entradas/{id}/      -> retrieve
+    - PATCH  /api/sedes/{sede_id}/novedades/entradas/{id}/      -> Fe de Erratas (partial_update)
+    - POST   /api/sedes/{sede_id}/novedades/entradas/{id}/adjuntos/ -> subir adjuntos
+    """
+    
+    filterset_class = EntradaNovedadFilter
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    
+    def get_queryset(self, request, sede_id):
+        return EntradaNovedad.objects.filter(
+            turno__sede_id=sede_id
+        ).select_related(
+            'turno', 'guardia', 'ubicacion', 'visita_ref', 'vehiculo_ref', 'alerta_ref', 'corrige_a'
+        ).prefetch_related('adjuntos').order_by('turno', 'numero_entrada')
+    
+    def list(self, request, sede_id=None):
+        """Lista entradas con filtros avanzados y paginación."""
+        queryset = self.get_queryset(request, sede_id)
+        
+        filterset = EntradaNovedadFilter(request.query_params, queryset=queryset)
+        if not filterset.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Filtros inválidos.", "details": filterset.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        queryset = filterset.qs
+        
+        page = int(request.query_params.get('page', 1))
+        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        start = (page - 1) * page_size
+        end = start + page_size
+        
+        total = queryset.count()
+        items = queryset[start:end]
+        
+        serializer = EntradaNovedadListSerializer(items, many=True)
+        return Response({
+            "data": serializer.data,
+            "pagination": {
+                "page": page, "page_size": page_size,
+                "total": total, "total_pages": (total + page_size - 1) // page_size,
+            }
+        })
+    
+    def create(self, request, sede_id=None):
+        """Crea nueva entrada de novedad (inmutable tras confirmar)."""
+        serializer = EntradaNovedadCreateSerializer(data=request.data, context={'request': request})
+        if not serializer.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Obtener turno activo
+        turno = TurnoService.get_turno_activo(sede_id)
+        if not turno:
+            return Response({
+                "error": {"code": "NO_ACTIVE_TURNO", "message": "No hay turno activo en esta sede."}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if turno.is_closed:
+            return Response({
+                "error": {"code": "TURNO_CLOSED", "message": "El turno actual está cerrado."}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Calcular número de entrada secuencial
+        ultimo = turno.entradas.aggregate(max_num=models.Max('numero_entrada'))['max_num'] or 0
+        numero_entrada = ultimo + 1
+        
+        try:
+            with transaction.atomic():
+                # Crear entrada
+                entrada = EntradaNovedad.objects.create(
+                    turno=turno,
+                    numero_entrada=numero_entrada,
+                    guardia=request.user,
+                    **serializer.validated_data
+                )
+                
+                # Calcular y guardar entry_hash
+                entrada.entry_hash = entrada.compute_hash()
+                entrada.is_locked = True
+                entrada.save(update_fields=['entry_hash', 'is_locked'])
+                
+                # Procesar adjuntos
+                adjuntos_files = serializer.validated_data.get('adjuntos', [])
+                for f in adjuntos_files:
+                    from apps.core.services.image_service import sanitizar_y_cifrar_foto
+                    import hashlib
+                    
+                    storage_path, file_hash = sanitizar_y_cifrar_foto(f, str(entrada.id))
+                    
+                    AdjuntoNovedad.objects.create(
+                        entrada=entrada,
+                        archivo=storage_path,
+                        mime_type=f.content_type,
+                        tamano_bytes=f.size,
+                        checksum=hashlib.sha256(f.read()).hexdigest()
+                    )
+                
+                logger.info(f"Entrada creada: turno {turno.numero_folio} # {entrada.numero_entrada} por {request.user.username}")
+                
+        except Exception as e:
+            logger.exception(f"Error creando entrada: {e}")
+            return Response({"error": {"code": "INTERNAL_ERROR", "message": "Error interno."}}, status=500)
+        
+        serializer = EntradaNovedadSerializer(entrada)
+        return Response({"data": serializer.data}, status=status.HTTP_201_CREATED)
+    
+    def retrieve(self, request, sede_id=None, pk=None):
+        """Obtiene detalle de una entrada."""
+        try:
+            entrada = self.get_queryset(request, sede_id).get(id=pk)
+        except EntradaNovedad.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Entrada no encontrada."}}, status=404)
+        
+        serializer = EntradaNovedadSerializer(entrada)
+        return Response({"data": serializer.data})
+    
+    def partial_update(self, request, sede_id=None, pk=None):
+        """
+        Fe de Erratas: solo permite agregar corrección vinculada a entrada original.
+        La entrada original NO se modifica (inmutable).
+        """
+        try:
+            entrada_original = self.get_queryset(request, sede_id).get(id=pk)
+        except EntradaNovedad.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Entrada no encontrada."}}, status=404)
+        
+        if not entrada_original.is_locked:
+            return Response({"error": {"code": "NOT_LOCKED", "message": "Solo se puede corregir entradas confirmadas."}}, status=400)
+        
+        if entrada_original.tipo == 'fe_erratas':
+            return Response({"error": {"code": "INVALID_TYPE", "message": "No se puede corregir una Fe de Erratas."}}, status=400)
+        
+        # Datos para Fe de Erratas
+        descripcion = request.data.get('descripcion')
+        motivo = request.data.get('motivo', '')
+        
+        if not descripcion:
+            return Response({"error": {"code": "MISSING_DESCRIPCION", "message": "Descripción de corrección requerida."}}, status=400)
+        
+        try:
+            fe_erratas = FeErratasService.crear_fe_erratas(
+                entrada_original=entrada_original,
+                guardia_id=request.user.id,
+                descripcion_corregida=descripcion,
+                motivo=motivo
+            )
+            
+            # Notificar
+            NotificationService.notificar_fe_erratas(fe_erratas, request.user)
+            
+        except ValueError as e:
+            return Response({"error": {"code": "INVALID_DATA", "message": str(e)}}, status=400)
+        except Exception as e:
+            logger.exception(f"Error creando Fe de Erratas: {e}")
+            return Response({"error": {"code": "INTERNAL_ERROR", "message": "Error interno."}}, status=500)
+        
+        serializer = EntradaNovedadSerializer(fe_erratas)
+        return Response({"data": serializer.data}, status=status.HTTP_201_CREATED)
+    
+    @action(detail=True, methods=['post'], url_path='adjuntos', parser_classes=[MultiPartParser, FormParser])
+    def upload_adjuntos(self, request, sede_id=None, pk=None):
+        """Sube adjuntos a una entrada existente."""
+        try:
+            entrada = self.get_queryset(request, sede_id).get(id=pk)
+        except EntradaNovedad.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Entrada no encontrada."}}, status=404)
+        
+        if entrada.adjuntos.count() >= 3:
+            return Response({"error": {"code": "MAX_ADJUNTOS", "message": "Máximo 3 adjuntos por entrada."}}, status=400)
+        
+        serializer = AdjuntoUploadSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"error": {"code": "VALIDATION_ERROR", "details": serializer.errors}}, status=400)
+        
+        files = serializer.validated_data['archivos']
+        adjuntos_creados = []
+        
+        for f in files:
+            from apps.core.services.image_service import sanitizar_y_cifrar_foto
+            import hashlib
+            
+            storage_path, file_hash = sanitizar_y_cifrar_foto(f, str(entrada.id))
+            
+            adjunto = AdjuntoNovedad.objects.create(
+                entrada=entrada,
+                archivo=storage_path,
+                mime_type=f.content_type,
+                tamano_bytes=f.size,
+                checksum=hashlib.sha256(f.read()).hexdigest()
+            )
+            adjuntos_creados.append(adjunto)
+        
+        serializer = AdjuntoNovedadSerializer(adjuntos_creados, many=True)
+        return Response({"data": serializer.data}, status=status.HTTP_201_CREATED)
+
+
+# ==============================================================================
+# ENDPOINTS ESPECIALES: QR, VALIDACIÓN, ESTADÍSTICAS
+# ==============================================================================
+
+class QRValidateView(APIView):
+    """
+    GET /api/sedes/{sede_id}/novedades/validate/{folio}/
+    
+    Endpoint PÚBLICO para validación offline de QR.
+    Verifica JWT Ed25519 y compara seal_hash.
+    """
+    authentication_classes = []
+    permission_classes = [IsPublicQRValidation]
+    
+    def get(self, request, sede_id=None, folio=None):
+        # Buscar turno por folio
+        try:
+            turno = TurnoGuardia.objects.get(sede_id=sede_id, numero_folio=folio)
+        except TurnoGuardia.DoesNotExist:
+            return Response({"valid": False, "error": "FOLIO_NOT_FOUND"}, status=404)
+        
+        if not turno.is_closed:
+            return Response({"valid": False, "error": "TURNO_NOT_CLOSED"}, status=400)
+        
+        # Obtener JWT del query param o header
+        qr_token = request.query_params.get('token') or request.headers.get('X-QR-Token')
+        
+        if not qr_token:
+            return Response({"valid": False, "error": "MISSING_TOKEN"}, status=400)
+        
+        # Verificar JWT
+        result = HashService.verify_qr_offline(qr_token)
+        
+        if not result['valid']:
+            return Response({
+                "valid": False, 
+                "error": result['error'],
+                "folio": folio,
+                "seal_hash": turno.seal_hash,
+            }, status=400)
+        
+        # Comparar seal_hash
+        payload = result['payload']
+        seal_match = hmac.compare_digest(payload.get('seal', ''), turno.seal_hash)
+        
+        return Response({
+            "valid": seal_match,
+            "folio": folio,
+            "seal_hash": turno.seal_hash,
+            "payload_seal": payload.get('seal'),
+            "match": seal_match,
+            "timestamp": payload.get('exp'),
+        })
+
+
+class ValidarQRPublicoView(APIView):
+    """
+    GET /api/novedades/validate/{folio}/
+    
+    Endpoint público global (sin sede_id en URL) para validación QR.
+    """
+    authentication_classes = []
+    permission_classes = [IsPublicQRValidation]
+    
+    def get(self, request, folio=None):
+        qr_token = request.query_params.get('token') or request.headers.get('X-QR-Token')
+        
+        if not qr_token:
+            return Response({"valid": False, "error": "MISSING_TOKEN"}, status=400)
+        
+        result = HashService.verify_qr_offline(qr_token)
+        
+        if not result['valid']:
+            return Response({"valid": False, "error": result['error']}, status=400)
+        
+        payload = result['payload']
+        sede_id = payload.get('sede_id')
+        folio_payload = payload.get('folio')
+        
+        # Verificar folio coincide
+        if folio_payload != folio:
+            return Response({"valid": False, "error": "FOLIO_MISMATCH"}, status=400)
+        
+        # Buscar turno en BD
+        try:
+            turno = TurnoGuardia.objects.get(sede_id=sede_id, numero_folio=folio)
+        except TurnoGuardia.DoesNotExist:
+            return Response({"valid": False, "error": "FOLIO_NOT_FOUND"}, status=404)
+        
+        if not turno.is_closed:
+            return Response({"valid": False, "error": "TURNO_NOT_CLOSED"}, status=400)
+        
+        seal_match = hmac.compare_digest(payload.get('seal', ''), turno.seal_hash)
+        
+        return Response({
+            "valid": seal_match,
+            "folio": folio,
+            "sede_id": sede_id,
+            "seal_hash": turno.seal_hash,
+            "match": seal_match,
+            "timestamp": payload.get('exp'),
+        })
+
+
+# Importar módulos necesarios
+import hmac
+from django.db import models

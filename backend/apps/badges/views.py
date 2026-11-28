@@ -11,8 +11,9 @@ from rest_framework import status
 
 from .models import Carnet
 from .serializers import CarnetSerializer, CarnetLoteSerializer
-from apps.audit.models import Auditoria
 from apps.visitors.models import Visita
+from apps.core.services import get_redis_client
+from apps.core.audit import log_audit, AuditAction, AuditEntity
 from apps.core.metrics import update_carnets_disponibles
 
 logger = logging.getLogger('scgv.badges')
@@ -27,35 +28,8 @@ def get_client_ip(request):
     return request.META.get('REMOTE_ADDR')
 
 
-def registrar_auditoria(request, accion, entidad, entidad_id, datos_anteriores=None, datos_nuevos=None):
-    """Registra una entrada en la bitácora de auditoría."""
-    user = request.user if request.user.is_authenticated else None
-    username = user.username if user else 'anonymous'
-    rol = ''
-    if user and hasattr(user, 'sedes_asignadas'):
-        sede_id = getattr(request, 'sede_id', None)
-        if sede_id:
-            usuario_sede = user.sedes_asignadas.filter(sede_id=sede_id).first()
-            if usuario_sede:
-                rol = usuario_sede.rol
-    elif user:
-        rol = user.rol_global
-
-    Auditoria.objects.create(
-        sede_id=getattr(request, 'sede_id', None),
-        usuario=user,
-        username=username,
-        rol=rol,
-        accion=accion,
-        entidad=entidad,
-        entidad_id=str(entidad_id),
-        ip_origen=get_client_ip(request),
-        user_agent=request.META.get('HTTP_USER_AGENT', ''),
-        datos_anteriores=datos_anteriores,
-        datos_nuevos=datos_nuevos,
-    )
-
-
+from apps.core.audit import log_audit, AuditAction, AuditEntity
+from rest_framework.viewsets import ViewSet
 class CarnetViewSet(ViewSet):
     """
     ViewSet para CRUD de Carnets por sede.
@@ -129,10 +103,10 @@ class CarnetViewSet(ViewSet):
                 )
                 
                 # Auditoría
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='CREATE',
-                    entidad='Carnet',
+                    action=AuditAction.CARNET_CREATE,
+                    entidad=AuditEntity.CARNET,
                     entidad_id=carnet.id,
                     datos_nuevos={
                         'numero': carnet.numero,
@@ -204,10 +178,10 @@ class CarnetViewSet(ViewSet):
                 Carnet.objects.bulk_create(carnets)
                 
                 # Auditoría (un registro por lote)
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='CREATE_BATCH',
-                    entidad='Carnet',
+                    action=AuditAction.CARNET_CREATE,
+                    entidad=AuditEntity.CARNET,
                     entidad_id=f"batch-{inicio}-{inicio+cantidad-1}",
                     datos_nuevos={
                         'cantidad': cantidad,
@@ -281,10 +255,10 @@ class CarnetViewSet(ViewSet):
                 carnet.save(update_fields=list(datos_entrada.keys()) + ['actualizado_en'])
                 
                 # Auditoría
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='UPDATE',
-                    entidad='Carnet',
+                    action=AuditAction.CARNET_UPDATE,
+                    entidad=AuditEntity.CARNET,
                     entidad_id=carnet.id,
                     datos_anteriores=datos_anteriores,
                     datos_nuevos={
@@ -345,10 +319,10 @@ class CarnetViewSet(ViewSet):
                 carnet.delete()
                 
                 # Auditoría
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='DELETE',
-                    entidad='Carnet',
+                    action=AuditAction.CARNET_REVOKE,
+                    entidad=AuditEntity.CARNET,
                     entidad_id=pk,
                     datos_anteriores=datos_anteriores,
                 )

@@ -22,9 +22,13 @@ from .serializers import (
 )
 from apps.badges.models import Carnet
 from apps.parking.models import Estacionamiento
-from apps.audit.models import Auditoria, Incidente
+from apps.audit.models import Incidente
 from apps.tenants.models import Departamento, Sede, ConfiguracionSede
-from apps.core.services.image_service import sanitizar_y_cifrar_foto, descifrar_foto, verificar_integridad_foto
+from apps.core.services import (
+    sanitizar_y_cifrar_foto, descifrar_foto, verificar_integridad_foto,
+    redis_zadd, redis_zrem, redis_zrange, redis_zcard
+)
+from apps.core.audit import AuditAction, AuditEntity, log_audit
 from apps.core.metrics import (
     record_checkin, update_active_visitas, update_alertas_programadas, update_carnets_disponibles,
     get_alertas_programadas_count
@@ -32,24 +36,6 @@ from apps.core.metrics import (
 
 logger = logging.getLogger('scgv.visitors')
 perf_logger = logging.getLogger('scgv.performance')
-
-# Redis client cache (opcional, se inicializa bajo demanda)
-_redis_client = None
-
-
-def get_redis_client():
-    """Obtiene cliente Redis configurado."""
-    global _redis_client
-    if _redis_client is None:
-        try:
-            import redis
-            from django.conf import settings
-            redis_url = getattr(settings, 'REDIS_URL', 'redis://localhost:6379/0')
-            _redis_client = redis.from_url(redis_url, decode_responses=True)
-        except Exception as e:
-            logger.error(f"Error inicializando cliente Redis: {e}")
-            return None
-    return _redis_client
 
 
 def get_client_ip(request):
@@ -60,33 +46,73 @@ def get_client_ip(request):
     return request.META.get('REMOTE_ADDR')
 
 
-def registrar_auditoria(request, accion, entidad, entidad_id, datos_anteriores=None, datos_nuevos=None):
-    """Registra una entrada en la bitácora de auditoría."""
-    user = request.user if request.user.is_authenticated else None
-    username = user.username if user else 'anonymous'
-    rol = ''
-    if user and hasattr(user, 'sedes_asignadas'):
-        sede_id = getattr(request, 'sede_id', None)
-        if sede_id:
-            usuario_sede = user.sedes_asignadas.filter(sede_id=sede_id).first()
-            if usuario_sede:
-                rol = usuario_sede.rol
-    elif user:
-        rol = user.rol_global
+def programar_alerta_carnet(visita, carnet):
+    """
+    Programa una alerta en Redis ZSET para recordatorio de devolución de carnet.
+    Score = timestamp de expiración (now + tiempo_gracia).
+    """
+    try:
+        # Obtener tiempo de gracia de configuración de sede (default 30 min)
+        tiempo_gracia_minutos = 30
+        try:
+            config = ConfiguracionSede.objects.filter(
+                sede_id=visita.sede_id, clave='TIEMPO_GRACIA_CARNET_MINUTOS'
+            ).first()
+            if config and isinstance(config.valor, dict) and 'minutos' in config.valor:
+                tiempo_gracia_minutos = int(config.valor['minutos'])
+            elif config and isinstance(config.valor, (int, str)):
+                tiempo_gracia_minutos = int(config.valor)
+        except Exception:
+            pass
+        
+        expiracion = timezone.now() + timezone.timedelta(minutes=tiempo_gracia_minutos)
+        score = expiracion.timestamp()
+        
+        # Payload para la alerta
+        payload = json.dumps({
+            'visita_id': str(visita.id),
+            'carnet_id': str(carnet.id),
+            'carnet_numero': carnet.numero,
+            'visitante_nombre': visita.visitante.nombre_completo,
+            'visitante_telefono': visita.visitante.telefono_e164,
+            'sede_id': str(visita.sede_id),
+            'tipo': 'CARNET_NO_DEVUELTO',
+        })
+        
+        # ZADD con score = timestamp de expiración
+        key = f"alertas:carnets:{visita.sede_id}"
+        redis_zadd(key, {payload: score})
+        
+        # Métricas: actualizar alertas programadas
+        update_alertas_programadas(str(visita.sede_id), redis_zcard(key))
+        
+        logger.info(f"Alerta programada para visita {visita.codigo_visita}, carnet {carnet.numero}, expira en {tiempo_gracia_minutos} min")
+        
+    except Exception as e:
+        logger.error(f"Error programando alerta de carnet: {e}")
 
-    Auditoria.objects.create(
-        sede_id=getattr(request, 'sede_id', None),
-        usuario=user,
-        username=username,
-        rol=rol,
-        accion=accion,
-        entidad=entidad,
-        entidad_id=str(entidad_id),
-        ip_origen=get_client_ip(request),
-        user_agent=request.META.get('HTTP_USER_AGENT', ''),
-        datos_anteriores=datos_anteriores,
-        datos_nuevos=datos_nuevos,
-    )
+
+def cancelar_alerta_carnet(visita):
+    """Cancela la alerta de carnet en Redis ZSET."""
+    try:
+        key = f"alertas:carnets:{visita.sede_id}"
+        # Buscar y remover la alerta asociada a esta visita
+        miembros = redis_zrange(key, 0, -1)
+        for miembro in miembros:
+            try:
+                data = json.loads(miembro)
+                if data.get('visita_id') == str(visita.id):
+                    redis_zrem(key, miembro)
+                    logger.info(f"Alerta cancelada para visita {visita.codigo_visita}")
+                    break
+            except Exception:
+                continue
+        
+        # Métricas: actualizar alertas programadas
+        update_alertas_programadas(str(visita.sede_id), redis_zcard(key))
+                
+    except Exception as e:
+        logger.error(f"Error cancelando alerta de carnet: {e}")
 
 
 def programar_alerta_carnet(visita, carnet):
@@ -256,10 +282,10 @@ class PreRegistroView(APIView):
                 )
                 
                 # Auditoría
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='PRE_REGISTRO',
-                    entidad='Visita',
+                    action=AuditAction.PRE_REGISTRO_CREATE,
+                    entidad=AuditEntity.VISITA,
                     entidad_id=visita.id,
                     datos_nuevos={
                         'codigo_visita': visita.codigo_visita,
@@ -404,10 +430,10 @@ class CheckInView(APIView):
                 programar_alerta_carnet(visita, carnet)
                 
                 # Auditoría
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='CHECK_IN',
-                    entidad='Visita',
+                    action=AuditAction.CHECK_IN,
+                    entidad=AuditEntity.VISITA,
                     entidad_id=visita.id,
                     datos_anteriores=datos_anteriores_visita,
                     datos_nuevos={
@@ -418,10 +444,10 @@ class CheckInView(APIView):
                     }
                 )
                 
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='CHECK_IN',
-                    entidad='Visitante',
+                    action=AuditAction.CHECK_IN,
+                    entidad=AuditEntity.VISITANTE,
                     entidad_id=visitante.id,
                     datos_anteriores=datos_anteriores_visitante,
                     datos_nuevos={
@@ -587,10 +613,10 @@ class CheckOutView(APIView):
                     pass
                 
                 # Auditoría
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='CHECK_OUT',
-                    entidad='Visita',
+                    action=AuditAction.CHECK_OUT,
+                    entidad=AuditEntity.VISITA,
                     entidad_id=visita.id,
                     datos_anteriores=datos_anteriores_visita,
                     datos_nuevos={
@@ -602,10 +628,10 @@ class CheckOutView(APIView):
                     }
                 )
                 
-                registrar_auditoria(
+                log_audit(
                     request,
-                    accion='CHECK_OUT',
-                    entidad='Carnet',
+                    action=AuditAction.CHECK_OUT,
+                    entidad=AuditEntity.CARNET,
                     entidad_id=carnet.id,
                     datos_anteriores=datos_anteriores_carnet,
                     datos_nuevos={
@@ -705,10 +731,10 @@ class FotoVisitanteView(APIView):
                 }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
             
             # Auditoría: VIEW_SENSITIVE
-            registrar_auditoria(
+            log_audit(
                 request,
-                accion='VIEW_SENSITIVE',
-                entidad='Visitante',
+                action=AuditAction.VISITANTE_VIEW_SENSITIVE,
+                entidad=AuditEntity.VISITANTE,
                 entidad_id=visitante.id,
                 datos_nuevos={'campo': 'foto', 'accion': 'descarga/visualizacion'}
             )
