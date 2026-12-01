@@ -1,17 +1,17 @@
 import { create } from 'zustand';
-import { Usuario, Sede } from '../types';
+import { Usuario, Sede, SedeAsignada } from '../types';
 
 interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   user: Usuario | null;
-  sedes: Sede[];
+  sedes: SedeAsignada[];
   sedeActiva: Sede | null;
   isAuthenticated: boolean;
   isLoading: boolean;
 
   // Acciones
-  setAuth: (access: string, refresh: string, user: Usuario, sedes: Sede[]) => void;
+  setAuth: (access: string, refresh: string, user: Usuario, sedes: SedeAsignada[]) => void;
   setAccessToken: (access: string) => void;
   setSedeActiva: (sede: Sede) => void;
   logout: () => void;
@@ -30,6 +30,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setAuth: (access, refresh, user, sedes) => {
     // Si la sede activa previa sigue siendo válida, mantenerla; de lo contrario, usar la primera
     const prevSede = get().sedeActiva;
+    // API returns sedes with id, codigo, nombre, rol directly (not nested in sede object)
     const defaultSede = sedes.find(s => s.id === prevSede?.id) || sedes[0] || null;
 
     set({

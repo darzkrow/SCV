@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// Allow proxy target to be configured via env for local vs Docker dev
+const API_TARGET = process.env.VITE_API_PROXY_TARGET || 'http://localhost:8000';
+
 export default defineConfig({
   plugins: [
     react(),
@@ -93,7 +96,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'https://localhost',
+        target: API_TARGET,
         changeOrigin: true,
         secure: false,
       },

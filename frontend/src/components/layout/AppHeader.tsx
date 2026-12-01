@@ -6,6 +6,8 @@ import { OfflineIndicator } from '../ui/OfflineIndicator';
 
 export const AppHeader: React.FC = () => {
   const { user, sedes, sedeActiva, setSedeActiva, logout } = useAuthStore();
+  // Las sedes ya vienen con la estructura {id, codigo, nombre, rol} directamente
+  const sedesList = sedes;
   const tokens = useThemeTokens();
   const branding = useBranding();
   const [currentTime, setCurrentTime] = useState<string>('');
@@ -89,7 +91,7 @@ export const AppHeader: React.FC = () => {
       {/* Controles: Sede, Hora y Usuario */}
       <div className="flex items-center gap-4 sm:gap-6">
         {/* Selector de Sede Activa */}
-        {sedes.length > 1 ? (
+        {sedesList.length > 1 ? (
           <div
             className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs"
             style={{
@@ -103,7 +105,7 @@ export const AppHeader: React.FC = () => {
             <select
               value={sedeActiva?.id || ''}
               onChange={(e) => {
-                const s = sedes.find((item) => item.id === e.target.value);
+                const s = sedesList.find((item) => item.id === e.target.value);
                 if (s) setSedeActiva(s);
               }}
               className="bg-transparent font-medium outline-none cursor-pointer"
@@ -112,14 +114,14 @@ export const AppHeader: React.FC = () => {
                 fontSize: 'var(--font-size-xs)',
               }}
             >
-              {sedes.map((s) => (
+              {sedesList.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.codigo} - {s.nombre}
                 </option>
               ))}
             </select>
           </div>
-        ) : sedeActiva ? (
+        ) : sedesList.length === 1 && sedeActiva ? (
           <div
             className="hidden md:flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg border"
             style={{

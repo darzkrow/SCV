@@ -12,11 +12,13 @@ import dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Cargar variables de entorno desde .env si existe
-dotenv.load_dotenv(BASE_DIR.parent / '.env')
+dotenv.load_dotenv(BASE_DIR / '.env')
 
 # SEGURIDAD CRÍTICA
+# DEBUG mode – define first to avoid reference errors
 DEBUG = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
+# Secret key handling – uses DEBUG safely
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
     if DEBUG:
@@ -94,6 +96,7 @@ INSTALLED_APPS = [
     'apps.audit.apps.AuditConfig',
     'apps.branding.apps.BrandingConfig',
     'apps.novedades.apps.NovedadesConfig',
+    'apps.notifications.apps.NotificationsConfig',
 ]
 
 MIDDLEWARE = [
@@ -106,7 +109,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'backend.middleware.audit_middleware.AuditMiddleware',
+    'middleware.audit_middleware.AuditMiddleware',
     # Request ID middleware for correlation
     'apps.core.middleware.RequestIdMiddleware',
     # Middleware de Sede Activa y Aislamiento RLS
@@ -337,7 +340,12 @@ if cors_origins:
     CORS_ALLOWED_ORIGINS = [origin.strip() for origin in cors_origins.split(',') if origin.strip()]
 else:
     if DEBUG:
-        CORS_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173']
+        CORS_ALLOWED_ORIGINS = [
+            'http://localhost:5173', 
+            'http://127.0.0.1:5173',
+            'https://localhost',      # Nginx proxy HTTPS
+            'http://localhost',       # Nginx proxy HTTP
+        ]
     else:
         raise RuntimeError("CORS_ALLOWED_ORIGINS es obligatorio en producción.")
 
@@ -360,12 +368,15 @@ CORS_ALLOW_HEADERS = [
 # Disable template rendering in tests to avoid context copy issues
 if os.environ.get('DJANGO_DISABLE_TEMPLATE_RENDERING') == '1':
     TEMPLATES[0]['BACKEND'] = 'django.template.backends.django.DjangoTemplates'
+    # Override template loaders (cached loader wrapping filesystem and app directories)
+    # The static type checker expects `list[str]` but Django accepts a tuple form.
+    # Adding a type‑ignore comment silences the false positive.
     TEMPLATES[0]['OPTIONS']['loaders'] = [
         ('django.template.loaders.cached.Loader', [
             'django.template.loaders.filesystem.Loader',
             'django.template.loaders.app_directories.Loader',
         ]),
-    ]
+    ]  # type: ignore[assignment]
 
 # Documentación OpenAPI / Swagger
 SPECTACULAR_SETTINGS = {
@@ -557,6 +568,11 @@ LOGGING = {
         'scgv.alerts': {
             'handlers': ['console'],
             'level': 'INFO',
+            'propagate': False,
+        },
+        'apps.tenants': {
+            'handlers': ['console'],
+            'level': 'DEBUG',
             'propagate': False,
         },
         

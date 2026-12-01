@@ -14,7 +14,7 @@ from rest_framework import status
 from rest_framework.parsers import JSONParser
 
 from .models import Estacionamiento
-from .serializers import EstacionamientoSerializer
+from .serializers import EstacionamientoSerializer, EstacionamientoCreateSerializer, EstacionamientoLiberarSerializer
 from apps.visitors.models import Visita
 from apps.badges.models import Carnet
 from apps.core.audit import log_audit, AuditAction, AuditEntity
@@ -51,6 +51,10 @@ class EstacionamientoViewSet(ViewSet):
         if placa:
             queryset = queryset.filter(placa__icontains=placa.upper())
         
+        zona = request.query_params.get('zona')
+        if zona:
+            queryset = queryset.filter(zona=zona)
+        
         serializer = EstacionamientoSerializer(queryset, many=True)
         return Response({"data": serializer.data})
     
@@ -59,7 +63,7 @@ class EstacionamientoViewSet(ViewSet):
         Crea un registro de estacionamiento (check-in vehicular).
         Requiere: visita_id, placa, zona, plaza_numero, opcional: marca_modelo, color, nivel.
         """
-        serializer = EstacionamientoSerializer(data=request.data)
+        serializer = EstacionamientoCreateSerializer(data=request.data, context={'sede_id': sede_id})
         if not serializer.is_valid():
             return Response({
                 "error": {
@@ -73,61 +77,11 @@ class EstacionamientoViewSet(ViewSet):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         data = serializer.validated_data
-        visita_id = data.pop('visita_id', None)
-        carnet_id = data.pop('carnet_id', None)
-        
-        if not visita_id:
-            return Response({
-                "error": {"code": "MISSING_VISITA", "message": "Se requiere visita_id.", "details": []}
-            }, status=status.HTTP_400_BAD_REQUEST)
+        visita = data['visita']
+        carnet = data['carnet']
         
         try:
             with transaction.atomic():
-                # Validar visita
-                visita = Visita.objects.select_related('carnet').get(id=visita_id, sede_id=sede_id)
-                
-                if visita.estado != 'EN_INSTALACIONES':
-                    return Response({
-                        "error": {
-                            "code": "INVALID_STATE",
-                            "message": f"La visita debe estar EN_INSTALACIONES. Estado actual: {visita.get_estado_display()}",
-                            "details": []
-                        }
-                    }, status=status.HTTP_400_BAD_REQUEST)
-                
-                if visita.tipo_ingreso != 'VEHICULAR':
-                    return Response({
-                        "error": {
-                            "code": "NOT_VEHICULAR",
-                            "message": "La visita no es de tipo vehicular.",
-                            "details": []
-                        }
-                    }, status=status.HTTP_400_BAD_REQUEST)
-                
-                # Validar/obtener carnet
-                if carnet_id:
-                    carnet = Carnet.objects.get(id=carnet_id, sede_id=sede_id, estado='DISPONIBLE', activo=True)
-                else:
-                    carnet = visita.carnet
-                    if not carnet or carnet.estado != 'DISPONIBLE':
-                        return Response({
-                            "error": {
-                                "code": "NO_CARNET",
-                                "message": "No hay carnet disponible para esta visita.",
-                                "details": []
-                            }
-                        }, status=status.HTTP_400_BAD_REQUEST)
-                
-                # Verificar que no exista ya un estacionamiento para esta visita
-                if hasattr(visita, 'estacionamiento') and visita.estacionamiento.estado == 'OCUPADO':
-                    return Response({
-                        "error": {
-                            "code": "ALREADY_PARKED",
-                            "message": "Esta visita ya tiene un estacionamiento activo.",
-                            "details": []
-                        }
-                    }, status=status.HTTP_400_BAD_REQUEST)
-                
                 # Normalizar placa
                 placa = data['placa'].upper().replace(' ', '').replace('-', '')
                 
@@ -171,14 +125,6 @@ class EstacionamientoViewSet(ViewSet):
                 response_serializer = EstacionamientoSerializer(estacionamiento)
                 return Response({"data": response_serializer.data}, status=status.HTTP_201_CREATED)
                 
-        except Visita.DoesNotExist:
-            return Response({
-                "error": {"code": "NOT_FOUND", "message": "Visita no encontrada en esta sede.", "details": []}
-            }, status=status.HTTP_404_NOT_FOUND)
-        except Carnet.DoesNotExist:
-            return Response({
-                "error": {"code": "CARNET_NOT_AVAILABLE", "message": "Carnet no disponible.", "details": []}
-            }, status=status.HTTP_409_CONFLICT)
         except Exception as e:
             logger.exception(f"Error creando estacionamiento: {e}")
             return Response({
@@ -363,6 +309,9 @@ class EstacionamientosActivosView(APIView):
     """
     
     def get(self, request, sede_id):
+        import logging
+        logger = logging.getLogger(__name__)
+        
         from django.utils import timezone
         
         now = timezone.now()
@@ -370,33 +319,44 @@ class EstacionamientosActivosView(APIView):
             sede_id=sede_id, estado='OCUPADO'
         ).select_related('visita', 'visita__visitante', 'visita__carnet').order_by('hora_ingreso')
         
+        logger.info(f"EstacionamientosActivosView: sede_id={sede_id}, queryset count={queryset.count()}")
+        
         items = []
         for est in queryset:
-            tiempo_transcurrido = now - est.hora_ingreso
-            horas = int(tiempo_transcurrido.total_seconds() // 3600)
-            minutos = int((tiempo_transcurrido.total_seconds() % 3600) // 60)
-            tiempo_str = f"{horas}h {minutos}m" if horas > 0 else f"{minutos}m"
-            
-            items.append({
-                'id': str(est.id),
-                'placa': est.placa,
-                'marca_modelo': est.marca_modelo,
-                'color': est.color,
-                'zona': est.zona,
-                'nivel': est.nivel,
-                'plaza_numero': est.plaza_numero,
-                'hora_ingreso': est.hora_ingreso.isoformat(),
-                'tiempo_transcurrido': tiempo_str,
-                'tiempo_minutos': int(tiempo_transcurrido.total_seconds() // 60),
-                'visita': {
-                    'id': str(est.visita.id),
-                    'codigo': est.visita.codigo_visita,
-                    'visitante_nombre': est.visita.visitante.nombre_completo,
-                    'visitante_dni': est.visita.visitante.dni,
-                    'carnet': est.visita.carnet.numero if est.visita.carnet else None,
-                }
-            })
+            try:
+                tiempo_transcurrido = now - est.hora_ingreso
+                horas = int(tiempo_transcurrido.total_seconds() // 3600)
+                minutos = int((tiempo_transcurrido.total_seconds() % 3600) // 60)
+                tiempo_str = f"{horas}h {minutos}m" if horas > 0 else f"{minutos}m"
+                
+                visita = est.visita
+                visitante = getattr(visita, 'visitante', None) if visita else None
+                carnet = getattr(visita, 'carnet', None) if visita else None
+                
+                items.append({
+                    'id': str(est.id),
+                    'placa': est.placa,
+                    'marca_modelo': est.marca_modelo,
+                    'color': est.color,
+                    'zona': est.zona,
+                    'nivel': est.nivel,
+                    'plaza_numero': est.plaza_numero,
+                    'hora_ingreso': est.hora_ingreso.isoformat(),
+                    'tiempo_transcurrido': tiempo_str,
+                    'tiempo_minutos': int(tiempo_transcurrido.total_seconds() // 60),
+                    'visita': {
+                        'id': str(visita.id) if visita else None,
+                        'codigo': visita.codigo_visita if visita else None,
+                        'visitante_nombre': getattr(visitante, 'nombre_completo', None) if visitante else None,
+                        'visitante_dni': getattr(visitante, 'dni', None) if visitante else None,
+                        'carnet': getattr(carnet, 'numero', None) if carnet else None,
+                    }
+                })
+            except Exception as e:
+                logger.exception(f"Error processing estacionamiento {est.id}: {e}")
+                raise
         
+        logger.info(f"EstacionamientosActivosView: returning {len(items)} items")
         return Response({"data": items, "total": len(items)})
 
 
