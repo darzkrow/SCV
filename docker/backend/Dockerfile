@@ -4,13 +4,14 @@
 # ==============================================================================
 
 # --- Etapa 1: Builder de dependencias ---
-FROM python:3.12-slim as builder
+FROM python:3.12-slim AS builder
 
 WORKDIR /install
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
+    libmagic1 \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -19,11 +20,12 @@ RUN pip install --no-cache-dir --prefix=/install/package -r /install/requirement
     && pip install --no-cache-dir --prefix=/install/package gunicorn
 
 # --- Etapa 2: Entorno de Desarrollo (Hot-Reload) ---
-FROM python:3.12-slim as development
+FROM python:3.12-slim AS development
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
+    libmagic1 \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -35,13 +37,14 @@ EXPOSE 8000
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 
 # --- Etapa 3: Producción Segura (Hardened) ---
-FROM python:3.12-slim as production
+FROM python:3.12-slim AS production
 
 WORKDIR /app
 
 # Instalar solo librerías compartidas de runtime + herramientas de seguridad
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
+    libmagic1 \
     curl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
