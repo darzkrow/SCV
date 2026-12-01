@@ -10,12 +10,12 @@ import { Badge } from '../../components/ui/Badge';
 import { Lock, User, ShieldCheck, Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react';
 import { LoginResponse } from '../../types';
 
-// Credenciales de demostración por rol
+// Credenciales de demostración por rol (coinciden con create_test_users.py)
 const DEMO_CREDENTIALS = [
   { 
     role: 'Super Admin', 
-    username: 'admin', 
-    password: 'Admin123*', 
+    username: 'superadmin', 
+    password: 'SuperAdmin123!', 
     icon: '🛡️',
     color: 'var(--color-primary)',
     description: 'Acceso total al sistema',
@@ -23,48 +23,66 @@ const DEMO_CREDENTIALS = [
   },
   { 
     role: 'Admin Sede', 
-    username: 'admin_sede', 
-    password: 'AdminSede123*', 
+    username: 'admin_cen', 
+    password: 'Admin123!', 
     icon: '🏢',
     color: 'var(--color-success)',
-    description: 'Administra una sede específica',
+    description: 'Administra sedes HV-CEN y HV-EST',
     roles: ['admin_sede']
   },
   { 
     role: 'Recepción', 
-    username: 'recepcion', 
-    password: 'Recepcion123*', 
+    username: 'recepcion_cen', 
+    password: 'Recepcion123!', 
     icon: '📋',
     color: 'var(--color-info)',
-    description: 'Check-in/out de visitantes',
+    description: 'Check-in/out de visitantes (Planta Central)',
     roles: ['recepcion']
   },
   { 
     role: 'Seguridad', 
-    username: 'seguridad', 
-    password: 'Seguridad123*', 
+    username: 'seguridad_cen', 
+    password: 'Seguridad123!', 
     icon: '🔒',
     color: 'var(--color-warning)',
-    description: 'Control vehicular y incidentes',
+    description: 'Control vehicular y incidentes (Planta Central)',
     roles: ['seguridad']
   },
   { 
     role: 'Auditor Local', 
-    username: 'auditor', 
-    password: 'Auditor123*', 
+    username: 'auditor_cen', 
+    password: 'Auditor123!', 
     icon: '📊',
     color: 'var(--color-accent)',
-    description: 'Revisa auditoría y novedades',
-    roles: ['auditor_local']
+    description: 'Revisa auditoría y novedades (Planta Central)',
+    roles: ['auditor']
   },
   { 
     role: 'Anfitrión', 
-    username: 'anfitrion', 
-    password: 'Anfitrion123*', 
+    username: 'anfitrion_cen', 
+    password: 'Anfitrion123!', 
     icon: '👤',
     color: 'var(--color-secondary)',
-    description: 'Gestiona sus visitantes',
+    description: 'Gestiona sus visitantes (Planta Central)',
     roles: ['anfitrion']
+  },
+  { 
+    role: 'Seguridad Norte', 
+    username: 'seguridad_norte', 
+    password: 'Seguridad123!', 
+    icon: '🔒',
+    color: 'var(--color-warning)',
+    description: 'Control vehicular y incidentes (Estación Norte)',
+    roles: ['seguridad']
+  },
+  { 
+    role: 'Recepción Norte', 
+    username: 'recepcion_norte', 
+    password: 'Recepcion123!', 
+    icon: '📋',
+    color: 'var(--color-info)',
+    description: 'Check-in/out de visitantes (Estación Norte)',
+    roles: ['recepcion']
   },
 ];
 
@@ -341,7 +359,7 @@ export const LoginPage: React.FC = () => {
                       ))}
                     </div>
                     <p className="text-[10px] text-center" style={{ color: 'var(--color-text-tertiary)' }}>
-                      Contraseña para todos: <strong>Admin123*</strong> (excepto admin: Admin123*)
+                      Contraseñas: <strong>SuperAdmin123!</strong> (superadmin), <strong>Admin123!</strong> (admin_cen), <strong>Recepcion123!</strong> (recepcion_cen/norte), <strong>Seguridad123!</strong> (seguridad_cen/norte), <strong>Auditor123!</strong> (auditor_cen), <strong>Anfitrion123!</strong> (anfitrion_cen)
                     </p>
                   </div>
                 ) : (
