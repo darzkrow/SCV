@@ -454,6 +454,7 @@ class OutboxSyncView(APIView):
             for k, v in visita_fields.items():
                 setattr(pre_reg_visita, k, v)
             pre_reg_visita.save()
+            visita_obj = pre_reg_visita
         else:
             visita_kwargs = dict(
                 sede=sede,
@@ -464,7 +465,10 @@ class OutboxSyncView(APIView):
             )
             if payload.get('visita_id'):
                 visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
-            Visita.objects.create(**visita_kwargs)
+            visita_obj = Visita.objects.create(**visita_kwargs)
+
+        from apps.notifications.webpush import notificar_llegada_en_sede
+        notificar_llegada_en_sede(visita_obj)
 
         # Foto opcional enviada desde Garita (base64 data URL o base64 puro)
         foto_b64 = payload.get('foto_base64')

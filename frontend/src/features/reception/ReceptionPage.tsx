@@ -82,6 +82,11 @@ interface VisitaRow {
   parentesco?: string;
   observaciones_recepcion?: string;
   estado: 'EN_INSTALACIONES' | 'FINALIZADA';
+  notificacion_acuse?: {
+    estado_acuse: 'PENDIENTE' | 'EN_CAMINO' | 'ESPERA' | 'ATENDIDO';
+    nota_acuse?: string;
+    acuse_por_nombre?: string;
+  } | null;
 }
 
 function formatHoraVisitaSegura(raw?: string | null): string {
@@ -297,6 +302,7 @@ export const ReceptionPage: React.FC = () => {
           parentesco: v.parentesco || undefined,
           observaciones_recepcion: v.observaciones_recepcion || undefined,
           estado: v.estado,
+          notificacion_acuse: v.notificacion_acuse || null,
         }));
       setVisitas(visitasMapeadas);
     } catch (err) {
@@ -767,11 +773,29 @@ export const ReceptionPage: React.FC = () => {
       </div>
     )},
     { key: 'estado', header: 'Estado', accessor: (row: VisitaRow) => (
-      row.estado === 'EN_INSTALACIONES' ? (
-        <Badge variant="success">En Sitio</Badge>
-      ) : (
-        <Badge variant="neutral">Finalizada</Badge>
-      )
+      <div className="space-y-1">
+        {row.estado === 'EN_INSTALACIONES' ? (
+          <Badge variant="success">En Sitio</Badge>
+        ) : (
+          <Badge variant="neutral">Finalizada</Badge>
+        )}
+        {row.estado === 'EN_INSTALACIONES' && row.notificacion_acuse && (
+          <div className="text-[10px] font-semibold">
+            {row.notificacion_acuse.estado_acuse === 'EN_CAMINO' && (
+              <span className="text-sky-700">🚶 En camino{row.notificacion_acuse.acuse_por_nombre ? ` (${row.notificacion_acuse.acuse_por_nombre})` : ''}</span>
+            )}
+            {row.notificacion_acuse.estado_acuse === 'ATENDIDO' && (
+              <span className="text-emerald-700">✓ Atendido</span>
+            )}
+            {row.notificacion_acuse.estado_acuse === 'ESPERA' && (
+              <span className="text-amber-700">⏱ Espera{row.notificacion_acuse.nota_acuse ? `: ${row.notificacion_acuse.nota_acuse}` : ''}</span>
+            )}
+            {row.notificacion_acuse.estado_acuse === 'PENDIENTE' && (
+              <span className="text-slate-500">🔔 Notificado</span>
+            )}
+          </div>
+        )}
+      </div>
     )},
   ];
 

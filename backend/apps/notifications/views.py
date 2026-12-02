@@ -129,3 +129,98 @@ class PushUnsubscribeView(APIView):
             return Response({"error": {"code": "VALIDATION_ERROR", "message": "endpoint requerido."}}, status=400)
         updated = PushSuscripcion.objects.filter(endpoint=endpoint, usuario=request.user).update(activa=False)
         return Response({"data": {"desactivadas": updated}})
+
+
+class NotificacionVisitaListView(APIView):
+    """GET /api/sedes/{sede_id}/notificaciones/llegadas/ -> Lista notificaciones recientes de llegada en sede."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver', 'notificaciones.ver']}
+
+    def get(self, request, sede_id=None):
+        from .models import NotificacionVisita
+        qs = (
+            NotificacionVisita.objects.filter(sede_id=sede_id)
+            .select_related('visita', 'visita__visitante', 'sede_unidad', 'departamento', 'acuse_por')
+            .order_by('-creado_en')[:30]
+        )
+        items = []
+        pending_count = 0
+        for n in qs:
+            if n.estado_acuse == 'PENDIENTE':
+                pending_count += 1
+            items.append({
+                'id': str(n.id),
+                'visita_id': str(n.visita_id),
+                'codigo_visita': n.visita.codigo_visita if n.visita else '',
+                'visitante_nombre': n.visita.visitante.nombre_completo if n.visita and n.visita.visitante else '',
+                'anfitrion_nombre': n.visita.anfitrion_nombre if n.visita else '',
+                'destino_nombre': (
+                    (n.sede_unidad.nombre if n.sede_unidad else '')
+                    or (n.departamento.nombre if n.departamento else '')
+                ),
+                'titulo': n.titulo,
+                'mensaje': n.mensaje,
+                'estado_acuse': n.estado_acuse,
+                'nota_acuse': n.nota_acuse,
+                'acuse_por_nombre': (n.acuse_por.nombre_completo or n.acuse_por.username) if n.acuse_por else '',
+                'acuse_en': n.acuse_en.isoformat() if n.acuse_en else None,
+                'leida': n.leida,
+                'creado_en': n.creado_en.isoformat(),
+            })
+        return Response({
+            'data': {
+                'items': items,
+                'pending_count': pending_count,
+            }
+        })
+
+
+class NotificacionVisitaAcuseView(APIView):
+    """POST /api/sedes/{sede_id}/notificaciones/llegadas/{notif_id}/acuse/ -> Registra acuse hacia Recepción."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.ver', 'notificaciones.ver', 'notificaciones.enviar']}
+
+    def post(self, request, sede_id=None, notif_id=None):
+        from django.utils import timezone
+        from .models import NotificacionVisita
+        from .webpush import send_webpush_to_sede
+
+        notif = NotificacionVisita.objects.filter(id=notif_id, sede_id=sede_id).select_related('visita', 'visita__visitante').first()
+        if not notif:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Notificación no encontrada."}}, status=404)
+
+        estado_acuse = (request.data.get('estado_acuse') or 'EN_CAMINO').upper()
+        if estado_acuse not in ('EN_CAMINO', 'ESPERA', 'ATENDIDO'):
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "estado_acuse inválido."}}, status=400)
+
+        nota = (request.data.get('nota_acuse') or '').strip()[:255]
+        notif.estado_acuse = estado_acuse
+        notif.nota_acuse = nota
+        notif.acuse_por = request.user
+        notif.acuse_en = timezone.now()
+        notif.leida = True
+        notif.save(update_fields=['estado_acuse', 'nota_acuse', 'acuse_por', 'acuse_en', 'leida', 'actualizado_en'])
+
+        quien = request.user.nombre_completo or request.user.username
+        visitante_nom = notif.visita.visitante.nombre_completo if notif.visita and notif.visita.visitante else 'Visitante'
+        send_webpush_to_sede(
+            str(sede_id),
+            f"acuse:{notif.id}:{estado_acuse}",
+            {
+                'type': 'ACUSE_RECEPCION',
+                'title': f"Acuse de {quien}: {notif.get_estado_acuse_display()}",
+                'body': f"{visitante_nom}" + (f" — {nota}" if nota else ''),
+                'visita_id': str(notif.visita_id),
+            },
+            only_garita=False,
+        )
+
+        return Response({
+            'data': {
+                'id': str(notif.id),
+                'estado_acuse': notif.estado_acuse,
+                'nota_acuse': notif.nota_acuse,
+                'acuse_por_nombre': quien,
+                'acuse_en': notif.acuse_en.isoformat(),
+            }
+        })

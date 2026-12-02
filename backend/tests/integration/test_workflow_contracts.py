@@ -284,3 +284,44 @@ class TestWorkflowContracts:
             resp_api = fn(req_api)
             assert resp_api.status_code == code
             assert resp_api['Content-Type'].startswith('application/json')
+
+    def test_notificacion_llegada_automatica_y_acuse(self, db, organizacion, sede):
+        from apps.notifications.models import NotificacionVisita
+        rec = _make_user(organizacion, sede, 'recepcion')
+        anf = _make_user(organizacion, sede, 'anfitrion')
+        c_rec = _client_for(rec, sede.id)
+        c_anf = _client_for(anf, sede.id)
+
+        dept = Departamento.objects.create(sede=sede, nombre='Talento Humano', activo=True)
+        carnet = Carnet.objects.create(sede=sede, numero='N-001', estado='DISPONIBLE')
+        vis = Visitante.objects.create(
+            organizacion=organizacion, dni='V-17654321', nombre_completo='Visitante Notif', telefono_e164='+584147654321'
+        )
+        visita = Visita.objects.create(
+            sede=sede, departamento=dept, visitante=vis,
+            estado='PRE_REGISTRADO', anfitrion_nombre='Analista TH',
+            fecha_cita=timezone.localdate(),
+        )
+
+        r_in = c_rec.post(
+            f'/api/sedes/{sede.id}/visitas/{visita.id}/check-in/',
+            {'carnet_id': str(carnet.id)},
+            format='multipart',
+        )
+        assert r_in.status_code == 200, r_in.content
+
+        r_list = c_anf.get(f'/api/sedes/{sede.id}/notificaciones/llegadas/')
+        assert r_list.status_code == 200, r_list.content
+        items = r_list.json()['data']['items']
+        assert len(items) == 1
+        assert items[0]['estado_acuse'] == 'PENDIENTE'
+
+        r_acuse = c_anf.post(
+            f'/api/sedes/{sede.id}/notificaciones/llegadas/{items[0]["id"]}/acuse/',
+            {'estado_acuse': 'EN_CAMINO', 'nota_acuse': 'Subiendo a recepción'},
+            format='json',
+        )
+        assert r_acuse.status_code == 200, r_acuse.content
+        notif = NotificacionVisita.objects.get(id=items[0]['id'])
+        assert notif.estado_acuse == 'EN_CAMINO'
+        assert notif.nota_acuse == 'Subiendo a recepción'

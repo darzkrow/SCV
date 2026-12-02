@@ -5,6 +5,7 @@ import { Clock, Building2, LogOut, User as UserIcon, Palette, HelpCircle } from 
 import { OfflineIndicator } from '../ui/OfflineIndicator';
 import { AppearancePanelModal } from '../theme/AppearancePanelModal';
 import { HelpCenterModal } from '../help/HelpCenterModal';
+import { NotificationsBell } from './NotificationsBell';
 
 export const AppHeader: React.FC = () => {
   const { user, sedes, sedeActiva, setSedeActiva, logout } = useAuthStore();
@@ -192,6 +193,8 @@ export const AppHeader: React.FC = () => {
               </span>
             </div>
           </div>
+
+          <NotificationsBell />
 
           <button
             type="button"

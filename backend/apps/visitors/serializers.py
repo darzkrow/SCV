@@ -370,6 +370,7 @@ class VisitaListSerializer(serializers.ModelSerializer):
     placa = serializers.SerializerMethodField()
     vehiculo_marca_modelo = serializers.SerializerMethodField()
     vehiculo_color = serializers.SerializerMethodField()
+    notificacion_acuse = serializers.SerializerMethodField()
 
     class Meta:
         model = Visita
@@ -382,7 +383,7 @@ class VisitaListSerializer(serializers.ModelSerializer):
             'fecha_cita', 'hora_cita_estimada',
             'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'rol_vehiculo', 'numero_acompanantes',
             'carnet_numero', 'puesto_codigo', 'placa', 'vehiculo_marca_modelo', 'vehiculo_color',
-            'observaciones_recepcion', 'creado_en'
+            'observaciones_recepcion', 'creado_en', 'notificacion_acuse'
         ]
 
     def get_puesto_codigo(self, obj):
@@ -403,6 +404,16 @@ class VisitaListSerializer(serializers.ModelSerializer):
 
     def get_tiene_foto(self, obj):
         return bool(getattr(obj.visitante, 'foto_storage_path', None))
+
+    def get_notificacion_acuse(self, obj):
+        notif = obj.notificaciones.order_by('-creado_en').first()
+        if not notif:
+            return None
+        return {
+            'estado_acuse': notif.estado_acuse,
+            'nota_acuse': notif.nota_acuse,
+            'acuse_por_nombre': (notif.acuse_por.nombre_completo or notif.acuse_por.username) if notif.acuse_por else '',
+        }
 
 
 class EstacionamientoSerializer(serializers.ModelSerializer):

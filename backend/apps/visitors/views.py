@@ -473,6 +473,8 @@ class CheckInView(APIView):
                 
                 # Respuesta
                 visita.refresh_from_db()
+                from apps.notifications.webpush import notificar_llegada_en_sede
+                notificar_llegada_en_sede(visita)
                 response_serializer = VisitaSerializer(visita)
                 return Response({"data": response_serializer.data}, status=status.HTTP_200_OK)
                 

@@ -81,3 +81,49 @@ def send_webpush_to_sede(sede_id: str, event_id: str, payload: dict, only_garita
 def send_webpush_to_unidad(sede_unidad_id: str, event_id: str, payload: dict) -> dict:
     qs = PushSuscripcion.objects.filter(sede_unidad_id=sede_unidad_id, activa=True)
     return _dispatch_to_subscriptions(list(qs), event_id, payload)
+
+
+def notificar_llegada_en_sede(visita) -> None:
+    """
+    Crea (de forma idempotente) la notificación in-app de llegada en sede
+    y dispara Web Push automático hacia la unidad/sede destino.
+    """
+    from apps.notifications.models import NotificacionVisita
+
+    try:
+        visitante_nombre = visita.visitante.nombre_completo if visita.visitante else 'Visitante'
+        destino = (
+            (visita.sede_unidad.nombre if visita.sede_unidad else '')
+            or (visita.departamento.nombre if visita.departamento else '')
+            or 'Sede'
+        )
+        anfitrion = (visita.anfitrion_nombre or '').strip() or 'Área destino'
+        motivo = visita.get_motivo_categoria_display() if hasattr(visita, 'get_motivo_categoria_display') else visita.motivo_categoria
+        titulo = f"Visitante en Recepción: {visitante_nombre}"
+        mensaje = f"Para: {anfitrion} ({destino}) · Motivo: {motivo} · Código: {visita.codigo_visita}"
+
+        notif, created = NotificacionVisita.objects.get_or_create(
+            sede_id=visita.sede_id,
+            visita_id=visita.id,
+            defaults={
+                'sede_unidad_id': visita.sede_unidad_id,
+                'departamento_id': visita.departamento_id,
+                'titulo': titulo[:160],
+                'mensaje': mensaje,
+            },
+        )
+        if not created:
+            return
+
+        payload = {
+            'type': 'VISITA_EN_SEDE',
+            'title': notif.titulo,
+            'body': notif.mensaje,
+            'visita_id': str(visita.id),
+            'notificacion_id': str(notif.id),
+        }
+        if visita.sede_unidad_id:
+            send_webpush_to_unidad(str(visita.sede_unidad_id), f"llegada-unidad:{visita.id}", payload)
+        send_webpush_to_sede(str(visita.sede_id), f"llegada-sede:{visita.id}", payload, only_garita=False)
+    except Exception as exc:
+        logger.warning("No se pudo despachar notificación de llegada para visita %s: %s", visita.id, exc)
