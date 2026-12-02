@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
+import { PaginationBar } from '../../components/ui/PaginationBar';
 import {
   Users,
   Search,
@@ -272,17 +273,18 @@ export const RolesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-          {pagination.total_pages > 1 && (
-            <div className="flex items-center justify-between p-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-              <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                Pagina {pagination.page} de {pagination.total_pages} ({pagination.total} usuarios)
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" leftIcon={<ChevronLeft className="w-4 h-4" />} onClick={() => fetchUsuarios(pagination.page - 1)} disabled={pagination.page <= 1}>Anterior</Button>
-                <Button variant="outline" size="sm" rightIcon={<ChevronRight className="w-4 h-4" />} onClick={() => fetchUsuarios(pagination.page + 1)} disabled={pagination.page >= pagination.total_pages}>Siguiente</Button>
-              </div>
-            </div>
-          )}
+          <div className="p-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.total_pages}
+              totalItems={pagination.total}
+              pageSize={pagination.page_size}
+              pageSizeOptions={[10, 20, 50]}
+              onPageChange={(nextPage) => fetchUsuarios(nextPage)}
+              onPageSizeChange={(nextSize) => setPagination(prev => ({ ...prev, page: 1, page_size: nextSize }))}
+              itemLabel="usuarios"
+            />
+          </div>
         </Card>
 
         {/* Modal Crear Rol */}

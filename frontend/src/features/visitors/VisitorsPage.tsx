@@ -515,31 +515,16 @@ export const VisitorsPage: React.FC = () => {
         </div>
       </Card>
 
-      {pagination.total_pages > 1 && (
-        <div className="flex items-center justify-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<ChevronLeft className="w-4 h-4" />}
-            onClick={() => fetchVisitantes(pagination.page - 1)}
-            disabled={pagination.page <= 1}
-          >
-            Anterior
-          </Button>
-          <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            Página {pagination.page} de {pagination.total_pages} ({pagination.total} visitantes)
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            rightIcon={<ChevronRight className="w-4 h-4" />}
-            onClick={() => fetchVisitantes(pagination.page + 1)}
-            disabled={pagination.page >= pagination.total_pages}
-          >
-            Siguiente
-          </Button>
-        </div>
-      )}
+      <PaginationBar
+        page={pagination.page}
+        totalPages={pagination.total_pages}
+        totalItems={pagination.total}
+        pageSize={pagination.page_size}
+        pageSizeOptions={[10, 20, 50, 100]}
+        onPageChange={(nextPage) => fetchVisitantes(nextPage)}
+        onPageSizeChange={(nextSize) => setPagination(prev => ({ ...prev, page: 1, page_size: nextSize }))}
+        itemLabel="visitantes"
+      />
         </>
       )}
 
