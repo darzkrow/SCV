@@ -19,6 +19,7 @@ import {
   Calendar,
   Users,
   Trash2,
+  MapPin,
 } from 'lucide-react';
 import {
   listTurnos,
@@ -37,9 +38,13 @@ import {
   listGuardiasSistema,
   createCronograma,
   deleteCronograma,
+  listPuestosVigilancia,
+  createPuestoVigilancia,
+  deletePuestoVigilancia,
   type CronogramaGuardiaItem,
   type EnTurnoResponse,
   type GuardiaSistema,
+  type PuestoVigilancia,
   type TurnoCodigo,
 } from '../../api/novedades';
 import type { TurnoGuardia, EntradaNovedad } from '../../types';
@@ -90,8 +95,14 @@ export const NovedadesPage: React.FC = () => {
   const [cronoNombre, setCronoNombre] = useState('');
   const [cronoDni, setCronoDni] = useState('');
   const [cronoTelefono, setCronoTelefono] = useState('');
+  const [cronoPuestoAreaId, setCronoPuestoAreaId] = useState('');
   const [cronoPuesto, setCronoPuesto] = useState('Garita Principal');
   const [cronoObs, setCronoObs] = useState('');
+  const [puestos, setPuestos] = useState<PuestoVigilancia[]>([]);
+  const [filtroPuesto, setFiltroPuesto] = useState('');
+  const [isPuestosModalOpen, setIsPuestosModalOpen] = useState(false);
+  const [nuevoPuestoNombre, setNuevoPuestoNombre] = useState('');
+  const [nuevoPuestoDesc, setNuevoPuestoDesc] = useState('');
 
   const showError = (err: any, fallback: string) => {
     const errData = err?.response?.data?.error;
@@ -164,14 +175,20 @@ export const NovedadesPage: React.FC = () => {
     if (!sedeId) return;
     setCronogramaLoading(true);
     try {
-      const [enTurnoData, listData, guardiasData] = await Promise.all([
+      const [enTurnoData, listData, guardiasData, puestosData] = await Promise.all([
         getEnTurno(sedeId),
         listCronograma(sedeId, fechaFilter ? { fecha: fechaFilter } : undefined),
         listGuardiasSistema(sedeId),
+        listPuestosVigilancia(sedeId),
       ]);
       setEnTurno(enTurnoData);
       setCronograma(listData);
       setGuardiasSistema(guardiasData);
+      setPuestos(puestosData);
+      if (puestosData.length > 0 && !cronoPuestoAreaId) {
+        setCronoPuestoAreaId(puestosData[0].id);
+        setCronoPuesto(puestosData[0].nombre);
+      }
     } catch (err) {
       console.error('Error cargando cronograma de guardia:', err);
     } finally {
@@ -216,6 +233,7 @@ export const NovedadesPage: React.FC = () => {
         guardia_nombre: nombreFinal,
         guardia_dni: cronoDni.trim(),
         guardia_telefono: cronoTelefono.trim(),
+        puesto_area: cronoPuestoAreaId && cronoPuestoAreaId !== '__CUSTOM__' ? cronoPuestoAreaId : null,
         puesto: cronoPuesto.trim() || 'Garita Principal',
         observaciones: cronoObs.trim(),
       });
@@ -249,6 +267,46 @@ export const NovedadesPage: React.FC = () => {
       await fetchCronogramaData(cronoFiltroFecha || undefined);
     } catch (err) {
       showError(err, 'No se pudo eliminar la asignación.');
+    }
+  };
+
+  const handleCrearPuesto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sedeId || !nuevoPuestoNombre.trim()) return;
+    setIsSubmitting(true);
+    try {
+      const created = await createPuestoVigilancia(sedeId, {
+        nombre: nuevoPuestoNombre.trim(),
+        descripcion: nuevoPuestoDesc.trim(),
+      });
+      setNuevoPuestoNombre('');
+      setNuevoPuestoDesc('');
+      setCronoPuestoAreaId(created.id);
+      setCronoPuesto(created.nombre);
+      showSuccess(`Puesto "${created.nombre}" agregado a la sede.`);
+      await fetchCronogramaData(cronoFiltroFecha || undefined);
+    } catch (err) {
+      showError(err, 'No se pudo crear el puesto de vigilancia.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleEliminarPuesto = async (id: string, nombre: string) => {
+    if (!sedeId) return;
+    const ok = await swalConfirm(
+      '¿Desactivar puesto?',
+      `Se quitará "${nombre}" de la lista de puestos activos.`,
+      'Sí, desactivar',
+      'warning'
+    );
+    if (!ok) return;
+    try {
+      await deletePuestoVigilancia(sedeId, id);
+      showSuccess(`Puesto "${nombre}" desactivado.`);
+      await fetchCronogramaData(cronoFiltroFecha || undefined);
+    } catch (err) {
+      showError(err, 'No se pudo desactivar el puesto.');
     }
   };
 
@@ -684,7 +742,86 @@ export const NovedadesPage: React.FC = () => {
                   </Badge>
                 )}
               </div>
-              {enTurno && enTurno.en_turno_ahora.length > 0 ? (
+              {enTurno?.puestos_cobertura && enTurno.puestos_cobertura.length > 0 ? (
+                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {enTurno.puestos_cobertura.map((p) => {
+                    const g = p.guardia_actual;
+                    return (
+                      <div
+                        key={p.id}
+                        className="p-2.5 rounded-xl border text-xs flex flex-col justify-between gap-1.5"
+                        style={{
+                          backgroundColor: 'var(--color-surface)',
+                          borderColor: g ? 'var(--color-border)' : '#fcd34d',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <span className="font-bold flex items-center gap-1" style={{ color: 'var(--color-text-primary)' }}>
+                            <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--color-primary)' }} />
+                            {p.nombre}
+                          </span>
+                          <Badge variant={g ? 'success' : 'warning'} size="sm">
+                            {g ? 'Cubierto' : 'Sin asignar'}
+                          </Badge>
+                        </div>
+
+                        {g ? (
+                          <div className="space-y-1">
+                            <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                              {g.guardia_nombre}
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <a
+                                href={`tel:${g.guardia_telefono}`}
+                                className="inline-flex items-center gap-1 font-mono font-semibold hover:underline"
+                                style={{ color: 'var(--color-primary)' }}
+                              >
+                                <Phone className="w-3 h-3" /> {g.guardia_telefono}
+                              </a>
+                              {canCreateNovedad && currentTurno && !currentTurno.is_closed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setUbicacion(p.nombre);
+                                    setReportaModo('vigilante');
+                                    setReportadoPorNombre(g.guardia_nombre);
+                                    setReportadoPorDni(g.guardia_dni || '');
+                                    setIsModalOpen(true);
+                                  }}
+                                  className="px-2 py-0.5 rounded-md font-semibold text-[11px] border hover:opacity-80"
+                                  style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                                >
+                                  + Novedad
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                              Sin guardia en este turno
+                            </span>
+                            {canCreateNovedad && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCronoPuestoAreaId(p.id);
+                                  setCronoPuesto(p.nombre);
+                                  setIsCronogramaModalOpen(true);
+                                }}
+                                className="px-2 py-0.5 rounded-md font-semibold text-[11px] border hover:opacity-80"
+                                style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                              >
+                                + Asignar
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : enTurno && enTurno.en_turno_ahora.length > 0 ? (
                 <div className="mt-1.5 flex flex-wrap gap-3">
                   {enTurno.en_turno_ahora.map((g) => (
                     <div
@@ -775,14 +912,24 @@ export const NovedadesPage: React.FC = () => {
                 </Button>
               )}
               {canCreateNovedad && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<Plus className="w-4 h-4" />}
-                  onClick={() => setIsCronogramaModalOpen(true)}
-                >
-                  Asignar Guardia
-                </Button>
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<MapPin className="w-4 h-4" />}
+                    onClick={() => setIsPuestosModalOpen(true)}
+                  >
+                    Puestos ({puestos.length})
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="w-4 h-4" />}
+                    onClick={() => setIsCronogramaModalOpen(true)}
+                  >
+                    Asignar Guardia
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -892,12 +1039,52 @@ export const NovedadesPage: React.FC = () => {
       )}
 
       <div className="space-y-4">
+        {puestos.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold mr-1" style={{ color: 'var(--color-text-secondary)' }}>
+              Filtrar por puesto:
+            </span>
+            <button
+              type="button"
+              onClick={() => setFiltroPuesto('')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                !filtroPuesto ? 'bg-blue-600 text-white border-blue-600' : ''
+              }`}
+              style={filtroPuesto ? { borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' } : undefined}
+            >
+              Todos ({entradas.length})
+            </button>
+            {puestos.map((p) => {
+              const count = entradas.filter(
+                (e) => (e.ubicacion_nombre || '').toLowerCase() === p.nombre.toLowerCase()
+              ).length;
+              const active = filtroPuesto === p.nombre;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setFiltroPuesto(active ? '' : p.nombre)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    active ? 'bg-blue-600 text-white border-blue-600' : ''
+                  }`}
+                  style={!active ? { borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' } : undefined}
+                >
+                  {p.nombre} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
         {loading ? renderLoading() : entradas.length === 0 ? renderEmpty() : (
           <DataTable
             columns={entradaColumns}
-            data={entradas}
+            data={
+              filtroPuesto
+                ? entradas.filter((e) => (e.ubicacion_nombre || '').toLowerCase() === filtroPuesto.toLowerCase())
+                : entradas
+            }
             keyAccessor="id"
-            emptyMessage="No hay novedades asentadas en este turno."
+            emptyMessage="No hay novedades asentadas para este filtro."
           />
         )}
       </div>
@@ -1022,7 +1209,10 @@ export const NovedadesPage: React.FC = () => {
               required
             />
             <div className="flex flex-wrap gap-1.5">
-              {['Garita Principal', 'Portón Vehicular', 'Lobby', 'Perímetro', 'Estacionamiento'].map((u) => (
+              {(puestos.length > 0
+                ? puestos.map((p) => p.nombre)
+                : ['Garita Principal', 'Portón Vehicular', 'Recepción / Lobby', 'Sótano', 'Estacionamiento']
+              ).map((u) => (
                 <button
                   key={u}
                   type="button"
@@ -1259,13 +1449,34 @@ export const NovedadesPage: React.FC = () => {
               onChange={(e) => setCronoTelefono(e.target.value)}
               required
             />
-            <Input
-              label="Puesto / Garita"
-              placeholder="Ej: Garita Principal"
-              value={cronoPuesto}
-              onChange={(e) => setCronoPuesto(e.target.value)}
+            <Select
+              label="Puesto / Punto de Vigilancia"
+              value={cronoPuestoAreaId || '__CUSTOM__'}
+              onChange={(val) => {
+                setCronoPuestoAreaId(val);
+                if (val === '__CUSTOM__') {
+                  setCronoPuesto('');
+                } else {
+                  const found = puestos.find((p) => p.id === val);
+                  if (found) setCronoPuesto(found.nombre);
+                }
+              }}
+              options={[
+                ...puestos.map((p) => ({ value: p.id, label: p.nombre })),
+                { value: '__CUSTOM__', label: '+ Otro puesto (escribir manual)' },
+              ]}
             />
           </div>
+
+          {(!puestos.length || cronoPuestoAreaId === '__CUSTOM__') && (
+            <Input
+              label="Nombre del Puesto / Garita"
+              placeholder="Ej: Sótano / Garita 1 Estacionamiento"
+              value={cronoPuesto}
+              onChange={(e) => setCronoPuesto(e.target.value)}
+              required
+            />
+          )}
 
           <Input
             label="Observaciones (Opcional)"
@@ -1283,6 +1494,74 @@ export const NovedadesPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={isPuestosModalOpen}
+        onClose={() => setIsPuestosModalOpen(false)}
+        title="Puestos y Puntos de Vigilancia de la Sede"
+        size="md"
+      >
+        <div className="space-y-4">
+          <form onSubmit={handleCrearPuesto} className="space-y-3 p-3 rounded-xl border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Input
+                label="Nombre del Puesto / Punto"
+                placeholder="Ej: Sótano / Garita 1 Estacionamiento"
+                value={nuevoPuestoNombre}
+                onChange={(e) => setNuevoPuestoNombre(e.target.value)}
+                required
+              />
+              <Input
+                label="Referencia / Ubicación (Opcional)"
+                placeholder="Ej: Nivel -1, acceso vehicular"
+                value={nuevoPuestoDesc}
+                onChange={(e) => setNuevoPuestoDesc(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" leftIcon={<Plus className="w-4 h-4" />} isLoading={isSubmitting}>
+                Agregar Puesto
+              </Button>
+            </div>
+          </form>
+
+          <div className="space-y-2 max-h-64 overflow-y-auto">
+            {puestos.length === 0 ? (
+              <p className="text-xs text-center py-4" style={{ color: 'var(--color-text-tertiary)' }}>
+                No hay puestos registrados en esta sede.
+              </p>
+            ) : (
+              puestos.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs"
+                  style={{ borderColor: 'var(--color-border)' }}
+                >
+                  <div>
+                    <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--color-text-primary)' }}>
+                      <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
+                      {p.nombre}
+                    </div>
+                    {p.descripcion && (
+                      <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                        {p.descripcion}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleEliminarPuesto(p.id, p.nombre)}
+                    className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 transition-colors"
+                    title="Desactivar puesto"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       </Modal>
 
       {/* Modal Detalle del Asiento + Imprimir PDF */}

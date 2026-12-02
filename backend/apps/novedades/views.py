@@ -645,7 +645,7 @@ class CronogramaGuardiaViewSet(ViewSet):
     permission_classes = [HasNovedadesRole]
 
     def list(self, request, sede_id=None):
-        qs = CronogramaGuardia.objects.filter(sede_id=sede_id, activo=True).select_related('guardia_usuario')
+        qs = CronogramaGuardia.objects.filter(sede_id=sede_id, activo=True).select_related('guardia_usuario', 'puesto_area')
         fecha = request.query_params.get('fecha')
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
@@ -704,21 +704,130 @@ class CronogramaGuardiaViewSet(ViewSet):
 
         asignados_ahora = CronogramaGuardia.objects.filter(
             sede_id=sede_id, fecha=hoy, turno=turno_actual, activo=True
-        ).select_related('guardia_usuario')
+        ).select_related('guardia_usuario', 'puesto_area')
 
         programados_hoy = CronogramaGuardia.objects.filter(
             sede_id=sede_id, fecha=hoy, activo=True
-        ).select_related('guardia_usuario').order_by('turno', 'puesto')
+        ).select_related('guardia_usuario', 'puesto_area').order_by('turno', 'puesto')
+
+        from apps.tenants.models import AreaSede
+        areas = AreaSede.objects.filter(sede_id=sede_id, activo=True).order_by('nombre')
+        ahora_list = list(asignados_ahora)
+        puestos_cobertura = []
+        for area in areas:
+            match = next(
+                (
+                    g for g in ahora_list
+                    if g.puesto_area_id == area.id
+                    or (g.puesto or '').strip().lower() == area.nombre.strip().lower()
+                ),
+                None,
+            )
+            puestos_cobertura.append({
+                "id": str(area.id),
+                "nombre": area.nombre,
+                "codigo": area.codigo,
+                "descripcion": area.descripcion,
+                "guardia_actual": CronogramaGuardiaSerializer(match).data if match else None,
+            })
 
         return Response({
             "data": {
                 "fecha": hoy.isoformat(),
                 "turno_actual": turno_actual,
                 "turno_actual_display": dict(TurnoGuardia.TURNOS).get(turno_actual, turno_actual),
-                "en_turno_ahora": CronogramaGuardiaSerializer(asignados_ahora, many=True).data,
+                "en_turno_ahora": CronogramaGuardiaSerializer(ahora_list, many=True).data,
                 "programados_hoy": CronogramaGuardiaSerializer(programados_hoy, many=True).data,
+                "puestos_cobertura": puestos_cobertura,
             }
         })
+
+    @action(detail=False, methods=['get', 'post', 'delete'], url_path='puestos')
+    def puestos(self, request, sede_id=None):
+        """
+        Catálogo de puestos/puntos de vigilancia de la sede (AreaSede).
+        GET    /api/sedes/{sede_id}/novedades/cronograma/puestos/
+        POST   /api/sedes/{sede_id}/novedades/cronograma/puestos/  { nombre, descripcion? }
+        DELETE /api/sedes/{sede_id}/novedades/cronograma/puestos/?id=<uuid>
+        """
+        from apps.tenants.models import AreaSede
+        import re
+
+        if request.method == 'GET':
+            areas = AreaSede.objects.filter(sede_id=sede_id, activo=True).order_by('nombre')
+            return Response({
+                "data": [
+                    {
+                        "id": str(a.id),
+                        "nombre": a.nombre,
+                        "codigo": a.codigo,
+                        "descripcion": a.descripcion,
+                    }
+                    for a in areas
+                ]
+            })
+
+        if request.method == 'POST':
+            nombre = ' '.join((request.data.get('nombre') or '').split())
+            descripcion = (request.data.get('descripcion') or '').strip()
+            if not nombre:
+                return Response(
+                    {"error": {"code": "VALIDATION_ERROR", "message": "El nombre del puesto es obligatorio."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            existing = AreaSede.objects.filter(sede_id=sede_id, nombre__iexact=nombre).first()
+            if existing:
+                if not existing.activo:
+                    existing.activo = True
+                    existing.descripcion = descripcion or existing.descripcion
+                    existing.save(update_fields=['activo', 'descripcion'])
+                return Response({
+                    "data": {
+                        "id": str(existing.id),
+                        "nombre": existing.nombre,
+                        "codigo": existing.codigo,
+                        "descripcion": existing.descripcion,
+                    }
+                }, status=status.HTTP_200_OK)
+
+            base_code = re.sub(r'[^A-Z0-9]+', '_', nombre.upper()).strip('_')[:15] or 'PUESTO'
+            codigo = base_code
+            idx = 1
+            while AreaSede.objects.filter(sede_id=sede_id, codigo=codigo).exists():
+                idx += 1
+                codigo = f"{base_code[:12]}_{idx}"
+            area = AreaSede.objects.create(
+                sede_id=sede_id,
+                nombre=nombre,
+                codigo=codigo,
+                descripcion=descripcion,
+                activo=True,
+            )
+            return Response({
+                "data": {
+                    "id": str(area.id),
+                    "nombre": area.nombre,
+                    "codigo": area.codigo,
+                    "descripcion": area.descripcion,
+                }
+            }, status=status.HTTP_201_CREATED)
+
+        # DELETE
+        puesto_id = request.query_params.get('id') or request.data.get('id')
+        if not puesto_id:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Debe indicar el id del puesto."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        area = AreaSede.objects.filter(id=puesto_id, sede_id=sede_id, activo=True).first()
+        if not area:
+            return Response(
+                {"error": {"code": "NOT_FOUND", "message": "Puesto no encontrado."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        area.activo = False
+        area.save(update_fields=['activo'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=['get'], url_path='guardias')
     def guardias(self, request, sede_id=None):

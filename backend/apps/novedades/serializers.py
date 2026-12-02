@@ -259,6 +259,7 @@ class CronogramaGuardiaSerializer(serializers.ModelSerializer):
     """Serializer para Cronograma de Guardia (usuarios del sistema o vigilantes externos)."""
     turno_display = serializers.CharField(source='get_turno_display', read_only=True)
     guardia_usuario_username = serializers.CharField(source='guardia_usuario.username', read_only=True, default=None)
+    puesto_area_nombre = serializers.CharField(source='puesto_area.nombre', read_only=True, default=None)
 
     class Meta:
         model = CronogramaGuardia
@@ -266,7 +267,8 @@ class CronogramaGuardiaSerializer(serializers.ModelSerializer):
             'id', 'sede', 'fecha', 'turno', 'turno_display',
             'guardia_usuario', 'guardia_usuario_username',
             'guardia_nombre', 'guardia_dni', 'guardia_telefono',
-            'puesto', 'observaciones', 'activo', 'creado_en',
+            'puesto_area', 'puesto_area_nombre', 'puesto',
+            'observaciones', 'activo', 'creado_en',
         ]
         read_only_fields = ['id', 'sede', 'creado_en']
 
@@ -285,4 +287,7 @@ class CronogramaGuardiaSerializer(serializers.ModelSerializer):
                 'guardia_telefono': 'El número de teléfono del guardia es obligatorio.'
             })
         attrs['guardia_telefono'] = telefono
+        puesto_area = attrs.get('puesto_area', getattr(self.instance, 'puesto_area', None))
+        if puesto_area:
+            attrs['puesto'] = puesto_area.nombre
         return attrs

@@ -161,10 +161,23 @@ export interface CronogramaGuardiaItem {
   guardia_nombre: string;
   guardia_dni: string;
   guardia_telefono: string;
+  puesto_area?: string | null;
+  puesto_area_nombre?: string | null;
   puesto: string;
   observaciones: string;
   activo: boolean;
   creado_en: string;
+}
+
+export interface PuestoVigilancia {
+  id: string;
+  nombre: string;
+  codigo: string;
+  descripcion?: string;
+}
+
+export interface PuestoCoberturaItem extends PuestoVigilancia {
+  guardia_actual: CronogramaGuardiaItem | null;
 }
 
 export interface EnTurnoResponse {
@@ -173,6 +186,7 @@ export interface EnTurnoResponse {
   turno_actual_display: string;
   en_turno_ahora: CronogramaGuardiaItem[];
   programados_hoy: CronogramaGuardiaItem[];
+  puestos_cobertura?: PuestoCoberturaItem[];
 }
 
 export interface GuardiaSistema {
@@ -213,6 +227,7 @@ export const createCronograma = async (
     guardia_nombre: string;
     guardia_dni?: string;
     guardia_telefono: string;
+    puesto_area?: string | null;
     puesto?: string;
     observaciones?: string;
   }
@@ -244,4 +259,24 @@ export const updateCronograma = async (
 /** Eliminar asignación del cronograma de guardia */
 export const deleteCronograma = async (sedeId: string, id: string): Promise<void> => {
   await apiClient.delete(`/sedes/${sedeId}/novedades/cronograma/${id}/`);
+};
+
+/** Listar puestos / puntos de vigilancia de la sede */
+export const listPuestosVigilancia = async (sedeId: string): Promise<PuestoVigilancia[]> => {
+  const resp = await apiClient.get(`/sedes/${sedeId}/novedades/cronograma/puestos/`);
+  return resp.data.data ?? [];
+};
+
+/** Crear un puesto / punto de vigilancia en la sede */
+export const createPuestoVigilancia = async (
+  sedeId: string,
+  data: { nombre: string; descripcion?: string }
+): Promise<PuestoVigilancia> => {
+  const resp = await apiClient.post(`/sedes/${sedeId}/novedades/cronograma/puestos/`, data);
+  return resp.data.data;
+};
+
+/** Desactivar un puesto de vigilancia en la sede */
+export const deletePuestoVigilancia = async (sedeId: string, id: string): Promise<void> => {
+  await apiClient.delete(`/sedes/${sedeId}/novedades/cronograma/puestos/`, { params: { id } });
 };
