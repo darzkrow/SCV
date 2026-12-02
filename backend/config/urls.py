@@ -33,3 +33,8 @@ urlpatterns = [
     path('api/sedes/<uuid:sede_id>/notificaciones/', include('apps.notifications.urls')),
     path('api/branding/', include('apps.branding.urls')),
 ]
+
+handler400 = 'config.error_views.custom_400'
+handler403 = 'config.error_views.custom_403'
+handler404 = 'config.error_views.custom_404'
+handler500 = 'config.error_views.custom_500'

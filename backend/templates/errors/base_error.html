@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Error - SCGV{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #1e3a8a;
+      --primary-hover: #1e40af;
+      --accent: {% block accent_color %}#1e3a8a{% endblock %};
+      --badge-bg: {% block badge_bg %}#dbeafe{% endblock %};
+      --badge-text: {% block badge_text %}#1e40af{% endblock %};
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: linear-gradient(160deg, #f8fafc 0%, #e2e8f0 100%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .card {
+      width: 100%;
+      max-width: 500px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.12);
+      overflow: hidden;
+    }
+    .top-bar {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 65%, #0284c7 100%);
+      color: #ffffff;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .body {
+      padding: 2.25rem 2rem 2rem;
+      text-align: center;
+    }
+    .code-badge {
+      display: inline-block;
+      padding: 0.35rem 0.9rem;
+      border-radius: 9999px;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+      font-weight: 800;
+      font-size: 0.8rem;
+      letter-spacing: 0.06em;
+      margin-bottom: 1rem;
+    }
+    .code {
+      font-size: 4.25rem;
+      font-weight: 900;
+      line-height: 1;
+      margin: 0 0 0.75rem;
+      color: var(--accent);
+      letter-spacing: -0.03em;
+    }
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin: 0 0 0.75rem;
+      color: var(--text);
+    }
+    p {
+      font-size: 0.92rem;
+      line-height: 1.55;
+      color: var(--muted);
+      margin: 0 0 1.75rem;
+    }
+    .actions {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.7rem 1.35rem;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary {
+      background: #f8fafc;
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover { background: #f1f5f9; }
+    .footer {
+      border-top: 1px solid var(--border);
+      background: #f8fafc;
+      padding: 0.85rem 1.5rem;
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card" role="main">
+    <div class="top-bar">
+      <span>SCGV · Control de Visitantes</span>
+      <span>HTTP {% block status_code %}ERR{% endblock %}</span>
+    </div>
+    <div class="body">
+      <div class="code-badge">{% block badge_label %}Error del Sistema{% endblock %}</div>
+      <div class="code">{% block big_code %}ERR{% endblock %}</div>
+      <h1>{% block heading %}Ha ocurrido un inconveniente{% endblock %}</h1>
+      <p>{% block message %}No se pudo completar la solicitud.{% endblock %}</p>
+      <div class="actions">
+        <a href="/" class="btn btn-primary">Volver al Panel Principal</a>
+        <button type="button" onclick="history.back()" class="btn btn-secondary">Regresar</button>
+      </div>
+    </div>
+    <footer class="footer">
+      © {% now "Y" %} <strong>DarzKrow Tech</strong> — Todos los derechos de desarrollo reservados.
+    </footer>
+  </main>
+</body>
+</html>
