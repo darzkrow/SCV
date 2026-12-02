@@ -190,7 +190,7 @@ class NovedadesPermissionMixin:
     }
     
     def get_permissions(self):
-        action = getattr(self, 'action', None)
+        action: str = getattr(self, 'action', None) or ''
         permission_classes = self.permission_classes_by_action.get(
             action, [HasNovedadesRole]
         )
