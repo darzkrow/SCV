@@ -27,11 +27,6 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
   const safeTotalPages = Math.max(1, totalPages);
   const safePage = Math.min(Math.max(1, page), safeTotalPages);
 
-  if (totalItems === 0) return null;
-
-  const start = (safePage - 1) * pageSize + 1;
-  const end = Math.min(safePage * pageSize, totalItems);
-
   const pageNumbers = useMemo(() => {
     const pages: (number | 'ellipsis')[] = [];
     if (safeTotalPages <= 7) {
@@ -47,6 +42,11 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
     pages.push(safeTotalPages);
     return pages;
   }, [safePage, safeTotalPages]);
+
+  if (totalItems === 0) return null;
+
+  const start = (safePage - 1) * pageSize + 1;
+  const end = Math.min(safePage * pageSize, totalItems);
 
   return (
     <div
