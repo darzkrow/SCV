@@ -457,15 +457,20 @@ export const VisitorsPage: React.FC = () => {
                           {deptoCardLabel}
                         </div>
                         <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                          {sedeCardLabel}{v.ultimo_anfitrion ? ` · ${v.ultimo_anfitrion}` : ''}
+                          {sedeCardLabel}
                         </div>
+                        {v.ultimo_anfitrion && (
+                          <div className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>
+                            {v.ultimo_anfitrion}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div style={{ color: 'var(--color-text-primary)' }}>
                           {formatFechaSegura(v.ultima_visita, true)}
                         </div>
                         <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                          {v.visitas_totales ?? 0} {(v.visitas_totales ?? 0) === 1 ? 'visita' : 'visitas'}
+                          <strong>{v.visitas_totales ?? 0}</strong> {(v.visitas_totales ?? 0) === 1 ? 'visita' : 'visitas'}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -486,7 +491,7 @@ export const VisitorsPage: React.FC = () => {
                           size="sm"
                           onClick={() => handleOpenHistorial(v)}
                         >
-                          Ver Detalle
+                          Ver Detalle / Historial
                         </Button>
                       </td>
                     </tr>
