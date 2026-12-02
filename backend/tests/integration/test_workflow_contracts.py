@@ -325,3 +325,87 @@ class TestWorkflowContracts:
         notif = NotificacionVisita.objects.get(id=items[0]['id'])
         assert notif.estado_acuse == 'EN_CAMINO'
         assert notif.nota_acuse == 'Subiendo a recepción'
+
+    def test_crear_usuario_con_perfil_oficina_y_jefe_inmediato_anfitrion(self, db, organizacion, sede):
+        from apps.tenants.models import AreaFuncional, SedeUnidad, UsuarioSede
+        admin = Usuario.objects.create_user(
+            username=f'sadmin_{uuid.uuid4().hex[:6]}',
+            email=f'sadmin_{uuid.uuid4().hex[:6]}@test.local',
+            password='TestPassword123!',
+            nombre_completo='Super Admin',
+            rol_global='super_admin',
+            organizacion=organizacion,
+        )
+        c_admin = _client_for(admin, sede.id)
+        dept = Departamento.objects.create(sede=sede, codigo='VP', nombre='Vicepresidencia', activo=True)
+        area = AreaFuncional.objects.create(
+            organizacion=organizacion, codigo='VP', nombre='Vicepresidencia', naturaleza='DESCONCENTRADA'
+        )
+        unidad = SedeUnidad.objects.create(
+            sede=sede, area=area, nombre_local='Vicepresidencia - Piso 4', piso_ubicacion='P4'
+        )
+
+        # 1. Crear Jefe (Vicepresidente)
+        r_jefe = c_admin.post(
+            '/api/usuarios/',
+            {
+                'username': f'vp_{uuid.uuid4().hex[:6]}',
+                'email': f'vp_{uuid.uuid4().hex[:6]}@test.local',
+                'nombre_completo': 'Dra. Carmen Mendoza',
+                'cargo': 'Vicepresidenta Ejecutiva',
+                'rol_global': 'por_sede',
+                'password': 'TestPassword123!',
+                'sedes': [{'sede_id': str(sede.id), 'rol': 'anfitrion', 'sede_unidad_id': str(unidad.id)}],
+            },
+            format='json',
+        )
+        assert r_jefe.status_code == 201, r_jefe.content
+        jefe_id = r_jefe.json()['data']['id']
+
+        # 2. Crear Asistente con perfil anfitrion, oficina en sede principal y jefe_inmediato
+        asist_username = f'asist_{uuid.uuid4().hex[:6]}'
+        r_asist = c_admin.post(
+            '/api/usuarios/',
+            {
+                'username': asist_username,
+                'email': f'{asist_username}@test.local',
+                'nombre_completo': 'Laura Asistente',
+                'cargo': 'Asistente de Vicepresidencia',
+                'jefe_inmediato': jefe_id,
+                'rol_global': 'por_sede',
+                'departamento': str(dept.id),
+                'password': 'TestPassword123!',
+                'sedes': [{'sede_id': str(sede.id), 'rol': 'anfitrion', 'sede_unidad_id': str(unidad.id)}],
+            },
+            format='json',
+        )
+        assert r_asist.status_code == 201, r_asist.content
+        asist_data = r_asist.json()['data']
+        assert asist_data['cargo'] == 'Asistente de Vicepresidencia'
+        assert asist_data['jefe_inmediato_nombre'] == 'Dra. Carmen Mendoza'
+        assert asist_data['sedes_asignadas'][0]['rol'] == 'anfitrion'
+        assert asist_data['sedes_asignadas'][0]['sede_unidad_id'] == str(unidad.id)
+
+        us = UsuarioSede.objects.get(usuario_id=asist_data['id'], sede=sede)
+        assert us.sede_unidad_id == unidad.id
+        assert us.tipo_alcance == 'OFICINA_LOCAL'
+
+        # 3. Al pre-registrar sin anfitrion_nombre explícito, usa al Jefe Inmediato como Anfitrión
+        asist_user = Usuario.objects.get(id=asist_data['id'])
+        c_asist = _client_for(asist_user, sede.id)
+        r_pre = c_asist.post(
+            f'/api/sedes/{sede.id}/visitas/pre-registro/',
+            {
+                'dni': 'V-16222333',
+                'nombre_completo': 'Visitante VP',
+                'telefono_e164': '+584142223344',
+                'consentimiento_datos': True,
+                'departamento': str(dept.id),
+                'sede_unidad': str(unidad.id),
+                'fecha_cita': str(timezone.localdate()),
+            },
+            format='json',
+        )
+        assert r_pre.status_code == 201, r_pre.content
+        vis_creada = Visita.objects.get(sede=sede, visitante__dni='V-16222333')
+        assert vis_creada.anfitrion_nombre == 'Dra. Carmen Mendoza'

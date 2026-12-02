@@ -52,8 +52,8 @@ export const PreRegistroPortalPage: React.FC = () => {
     nombre_completo: '',
     telefono_e164: '+58',
     departamento: '',
-    sede_unidad: '',
-    anfitrion_nombre: user?.nombre_completo || user?.username || '',
+    sede_unidad: sedeActiva?.sede_unidad_id || '',
+    anfitrion_nombre: user?.jefe_inmediato_nombre || user?.nombre_completo || user?.username || '',
     motivo_categoria: 'EMPRESA' as 'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO',
     empresa: '',
     empresa_procedencia: '',
@@ -643,12 +643,19 @@ export const PreRegistroPortalPage: React.FC = () => {
               </div>
             )}
 
-            <Input
-              label="Responsable / Anfitrión"
-              value={form.anfitrion_nombre}
-              onChange={(e) => setForm((f) => ({ ...f, anfitrion_nombre: e.target.value }))}
-              required
-            />
+            <div>
+              <Input
+                label="Responsable / Anfitrión"
+                value={form.anfitrion_nombre}
+                onChange={(e) => setForm((f) => ({ ...f, anfitrion_nombre: e.target.value }))}
+                required
+              />
+              {user?.jefe_inmediato_nombre && (
+                <p className="text-[11px] mt-1 text-indigo-600">
+                  Asignado automáticamente desde su Jefe Inmediato ({user.jefe_inmediato_nombre}).
+                </p>
+              )}
+            </div>
 
             <Select
               label="Motivo / Tipo de Visita"

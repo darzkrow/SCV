@@ -150,7 +150,7 @@ class PreRegistroView(APIView):
     """
     parser_classes = [JSONParser]
     permission_classes = [IsAuthenticated, HasSedePermission]
-    permission_map = {'post': ['visitantes.crear']}
+    permission_map = {'post': ['visitantes.crear', 'visitantes.preregistrar']}
     
     def post(self, request, sede_id):
         # Validar sede
@@ -243,13 +243,21 @@ class PreRegistroView(APIView):
                         )
                         empresa_nombre = empresa_obj.nombre
 
+                anfitrion_resuelto = (data.get('anfitrion_nombre') or '').strip()
+                if not anfitrion_resuelto:
+                    if getattr(request.user, 'jefe_inmediato_id', None) and request.user.jefe_inmediato:
+                        jefe = request.user.jefe_inmediato
+                        anfitrion_resuelto = (jefe.nombre_completo or jefe.username).strip()
+                    else:
+                        anfitrion_resuelto = (request.user.nombre_completo or request.user.username).strip()
+
                 # Crear Visita (sin carnet ni puesto; se asignan en Recepción durante Check-in)
                 visita = Visita.objects.create(
                     sede=sede,
                     sede_unidad=sede_unidad,
                     visitante=visitante,
                     departamento=departamento,
-                    anfitrion_nombre=data['anfitrion_nombre'],
+                    anfitrion_nombre=anfitrion_resuelto,
                     motivo_categoria=data.get('motivo_categoria', 'PERSONAL'),
                     empresa=empresa_obj,
                     empresa_procedencia=empresa_nombre,

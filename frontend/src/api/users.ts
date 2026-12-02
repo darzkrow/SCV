@@ -23,10 +23,12 @@ export const createUsuario = async (
     username: string;
     email: string;
     nombre_completo: string;
+    cargo?: string;
+    jefe_inmediato?: string | null;
     rol_global: string;
     departamento?: string | null;
     password: string;
-    sedes?: Array<{ sede_id: string; rol: string }>;
+    sedes?: Array<{ sede_id: string; rol: string; sede_unidad_id?: string | null; tipo_alcance?: string }>;
   }
 ): Promise<Usuario> =>
   (await apiClient.post(`/usuarios/`, data)).data.data;

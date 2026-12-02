@@ -53,7 +53,7 @@ class PreRegistroSerializer(serializers.Serializer):
     consentimiento_datos = serializers.BooleanField()
     departamento = serializers.UUIDField(required=False, allow_null=True)
     sede_unidad = serializers.UUIDField(required=False, allow_null=True)
-    anfitrion_nombre = serializers.CharField(max_length=120)
+    anfitrion_nombre = serializers.CharField(max_length=120, required=False, allow_blank=True, default='')
     motivo_categoria = serializers.ChoiceField(choices=Visita.MOTIVOS_VISITA, default='PERSONAL')
     empresa = serializers.UUIDField(required=False, allow_null=True)
     empresa_procedencia = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
