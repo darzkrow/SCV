@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Button, Card, Input, Select, Badge, Modal, DataTable } from '../../design-system';
+import { RichTextEditor, sanitizeRichHtml, stripHtmlToText } from '../../components/ui/RichTextEditor';
 import {
   BookOpen,
   Plus,
@@ -362,7 +363,11 @@ export const NovedadesPage: React.FC = () => {
 
   const handleCreateNovedad = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!descripcion.trim() || !currentTurno) return;
+    if (!currentTurno) return;
+    if (stripHtmlToText(descripcion).length < 10) {
+      showError(null, 'La descripción debe tener al menos 10 caracteres de texto.');
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMsg(null);
@@ -370,8 +375,8 @@ export const NovedadesPage: React.FC = () => {
       const formData = new FormData();
       formData.append('tipo', tipo);
       formData.append('severidad', severidad);
-      formData.append('descripcion', descripcion.trim());
-      formData.append('acciones_tomadas', acciones.trim());
+      formData.append('descripcion', sanitizeRichHtml(descripcion).trim());
+      formData.append('acciones_tomadas', sanitizeRichHtml(acciones).trim());
       formData.append('ubicacion', ubicacion.trim());
       if (reportaModo === 'vigilante' && reportadoPorNombre.trim()) {
         formData.append('reportado_por_nombre', reportadoPorNombre.trim());
@@ -552,9 +557,11 @@ export const NovedadesPage: React.FC = () => {
       header: 'Descripción',
       minWidth: '280px',
       accessor: (row: EntradaNovedad) => (
-        <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
-          {row.descripcion}
-        </p>
+        <div
+          className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_blockquote]:italic"
+          style={{ color: 'var(--color-text-primary)' }}
+          dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(row.descripcion) }}
+        />
       ),
     },
     {
@@ -562,10 +569,12 @@ export const NovedadesPage: React.FC = () => {
       header: 'Acciones Tomadas',
       minWidth: '200px',
       accessor: (row: EntradaNovedad) =>
-        row.acciones_tomadas ? (
-          <p className="text-xs leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-            {row.acciones_tomadas}
-          </p>
+        stripHtmlToText(row.acciones_tomadas || '') ? (
+          <div
+            className="text-xs leading-relaxed [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4"
+            style={{ color: 'var(--color-text-secondary)' }}
+            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(row.acciones_tomadas || '') }}
+          />
         ) : (
           <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>—</span>
         ),
@@ -1256,25 +1265,23 @@ export const NovedadesPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-              Descripción de los Hechos (Inmutable tras confirmar)
-            </label>
-            <textarea
-              className="w-full h-24 p-3 rounded-lg border text-sm resize-y"
-              style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)' }}
-              placeholder="Describa con precisión qué sucedió..."
-              value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value)}
-              required
-            />
-          </div>
+          <RichTextEditor
+            label="Descripción de los Hechos (Inmutable tras confirmar)"
+            placeholder="Describa con precisión qué sucedió... Puede usar negritas, listas o citas."
+            value={descripcion}
+            onChange={setDescripcion}
+            minHeight="135px"
+            maxChars={4000}
+            required
+          />
 
-          <Input
+          <RichTextEditor
             label="Acciones Tomadas (Opcional)"
-            placeholder="Ej. Se notificó a la cuadrilla de guardia"
+            placeholder="Ej. Se notificó a la cuadrilla de guardia y se resguardó el área..."
             value={acciones}
-            onChange={(e) => setAcciones(e.target.value)}
+            onChange={setAcciones}
+            minHeight="90px"
+            maxChars={2000}
           />
 
           <div className="p-3 rounded-xl border text-xs" style={{ backgroundColor: 'var(--color-warning)', borderColor: 'var(--color-warning)', color: 'var(--color-text-on-warning)' }}>
@@ -1648,17 +1655,27 @@ export const NovedadesPage: React.FC = () => {
                 <span className="block text-[11px] uppercase font-bold mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
                   Descripción de los Hechos
                 </span>
-                <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--color-text-primary)' }}>
-                  {selectedEntrada.descripcion}
-                </p>
+                <div
+                  className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-4 [&_blockquote]:pl-3 [&_blockquote]:italic"
+                  style={{ color: 'var(--color-text-primary)' }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedEntrada.descripcion) }}
+                />
               </div>
               <div className="pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
                 <span className="block text-[11px] uppercase font-bold mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
                   Acciones Tomadas
                 </span>
-                <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--color-text-secondary)' }}>
-                  {selectedEntrada.acciones_tomadas || 'Sin acciones adicionales registradas.'}
-                </p>
+                {stripHtmlToText(selectedEntrada.acciones_tomadas || '') ? (
+                  <div
+                    className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                    style={{ color: 'var(--color-text-secondary)' }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedEntrada.acciones_tomadas || '') }}
+                  />
+                ) : (
+                  <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    Sin acciones adicionales registradas.
+                  </p>
+                )}
               </div>
             </div>
 
