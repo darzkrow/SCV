@@ -48,7 +48,9 @@ class TestNovedadesFlow:
         c_adm = _auth_client(admin_sede, sede.id)
         c_rec = _auth_client(recepcion, sede.id)
 
-        # Recepción no puede abrir turno
+        # Recepción puede consultar turnos y entradas (novedades.ver), pero no abrir turno (403)
+        r_rec_get = c_rec.get(f'/api/sedes/{sede.id}/novedades/turnos/')
+        assert r_rec_get.status_code == 200
         r_rec = c_rec.post(f'/api/sedes/{sede.id}/novedades/turnos/', {}, format='json')
         assert r_rec.status_code == 403
 

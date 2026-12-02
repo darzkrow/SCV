@@ -23,7 +23,7 @@ from .serializers import (
 )
 from .filters import TurnoGuardiaFilter, EntradaNovedadFilter
 from .permissions import (
-    HasNovedadesRole, CanCreateNovedad, CanCloseTurno, CanGeneratePDF,
+    HasNovedadesRole, HasCronogramaRole, CanCreateNovedad, CanCloseTurno, CanGeneratePDF,
     CanViewEstadisticas, IsPublicQRValidation, NovedadesPermissionMixin
 )
 from .services import (
@@ -675,7 +675,7 @@ class CronogramaGuardiaViewSet(ViewSet):
     - GET    /api/sedes/{sede_id}/novedades/cronograma/en-turno/
     - GET    /api/sedes/{sede_id}/novedades/cronograma/guardias/
     """
-    permission_classes = [HasNovedadesRole]
+    permission_classes = [HasCronogramaRole]
 
     def list(self, request, sede_id=None):
         qs = CronogramaGuardia.objects.filter(sede_id=sede_id, activo=True).select_related('guardia_usuario', 'puesto_area')

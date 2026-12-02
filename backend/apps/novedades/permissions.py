@@ -9,34 +9,64 @@ from apps.tenants.models import UsuarioSede
 class HasNovedadesRole(permissions.BasePermission):
     """
     Permiso base: usuario debe tener rol en la sede que permita operar novedades.
-    Roles válidos: seguridad, admin_sede, super_admin, auditor_local (solo lectura).
+    Roles válidos lectura: seguridad, admin_sede, super_admin, auditor_local, auditor_global, recepcion, recepcion_lectura
+    o cualquier rol con permiso 'novedades.ver'.
     """
-    ROLES_LECTURA = ['seguridad', 'admin_sede', 'super_admin', 'auditor_local', 'auditor_global']
+    ROLES_LECTURA = [
+        'seguridad', 'admin_sede', 'super_admin', 'auditor_local', 'auditor_global',
+        'recepcion', 'recepcion_lectura',
+    ]
     ROLES_ESCRITURA = ['seguridad', 'admin_sede', 'super_admin']
-    
+
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        
+
         # Super admin global siempre tiene acceso
         if request.user.rol_global in ['super_admin', 'auditor_global']:
             return True
-        
+
         # Verificar rol en la sede
         sede_id = view.kwargs.get('sede_id')
         if not sede_id:
             return False
-        
+
+        from apps.core.permissions import get_user_permissions, normalize_role
         try:
             usuario_sede = UsuarioSede.objects.get(usuario=request.user, sede_id=sede_id)
         except UsuarioSede.DoesNotExist:
             return False
-        
+
+        rol_norm = normalize_role(usuario_sede.rol)
+        perms = get_user_permissions(request.user, sede_id)
+
         # Para métodos seguros (GET, HEAD, OPTIONS)
         if request.method in permissions.SAFE_METHODS:
-            return usuario_sede.rol in self.ROLES_LECTURA
-        
+            return rol_norm in self.ROLES_LECTURA or 'novedades.ver' in perms
+
         # Para escritura
+        return rol_norm in self.ROLES_ESCRITURA or 'novedades.crear' in perms
+
+
+class HasCronogramaRole(permissions.BasePermission):
+    """Permiso específico para Cronograma de Guardia (seguridad, admin_sede, auditores)."""
+    ROLES_LECTURA = ['seguridad', 'admin_sede', 'super_admin', 'auditor_local', 'auditor_global']
+    ROLES_ESCRITURA = ['seguridad', 'admin_sede', 'super_admin']
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        if request.user.rol_global in ['super_admin', 'auditor_global']:
+            return True
+        sede_id = view.kwargs.get('sede_id')
+        if not sede_id:
+            return False
+        try:
+            usuario_sede = UsuarioSede.objects.get(usuario=request.user, sede_id=sede_id)
+        except UsuarioSede.DoesNotExist:
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return usuario_sede.rol in self.ROLES_LECTURA
         return usuario_sede.rol in self.ROLES_ESCRITURA
 
 
