@@ -402,6 +402,17 @@ SPECTACULAR_SETTINGS = {
 # Redis URL for caching, alerts, and health checks
 REDIS_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379/0')
 
+# API Cedula.com.ve (verificación de cédula) + caché local SQLite
+CEDULA_API_URL = os.environ.get('CEDULA_API_URL', 'https://api.cedula.com.ve/api/v1')
+CEDULA_API_APP_ID = os.environ.get('CEDULA_API_APP_ID', '')
+CEDULA_API_TOKEN = os.environ.get('CEDULA_API_TOKEN', '')
+CEDULA_API_HOURLY_LIMIT = int(os.environ.get('CEDULA_API_HOURLY_LIMIT', '70'))
+CEDULA_API_TIMEOUT = int(os.environ.get('CEDULA_API_TIMEOUT', '8'))
+CEDULA_CACHE_DB_PATH = os.environ.get(
+    'CEDULA_CACHE_DB_PATH', str(BASE_DIR / 'data' / 'cedulas_cache.sqlite3')
+)
+os.makedirs(os.path.dirname(CEDULA_CACHE_DB_PATH), exist_ok=True)
+
 # Cache configuration with Redis backend for distributed throttling
 CACHES = {
     'default': {

@@ -25,6 +25,11 @@ from apps.core.permissions import (
     resolve_user_scope,
 )
 from apps.tenants.models import ConfiguracionSede, Departamento, Sede, SedeUnidad
+from apps.visitors.cedula_api import (
+    FOUND as CEDULA_FOUND,
+    RATE_LIMITED as CEDULA_RATE_LIMITED,
+    lookup_cedula,
+)
 from apps.visitors.models import (
     MarcaVehiculo,
     ModeloVehiculo,
@@ -102,6 +107,29 @@ class SeedNacionalLookupView(APIView):
             }
             cache.set(cache_key, data, timeout=1800)
             return Response({"data": data, "source": "directorio_local"})
+
+        # Último recurso: caché SQLite local / API Cedula.com.ve (respeta 70 consultas/hora)
+        estado, data, fuente = lookup_cedula(norm)
+        if estado == CEDULA_FOUND:
+            # Se replica en el padrón local para que viaje en el bundle offline de Garita
+            SeedNacionalPadron.objects.update_or_create(
+                cedula=data['cedula'],
+                defaults={
+                    'tipo_doc': data['tipo_doc'],
+                    'nombres': data['nombres'],
+                    'apellidos': data['apellidos'],
+                },
+            )
+            cache.set(cache_key, data, timeout=3600)
+            return Response({"data": data, "source": fuente})
+        if estado == CEDULA_RATE_LIMITED:
+            return Response(
+                {"error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Límite horario de consultas de cédula alcanzado. Ingrese el nombre manualmente.",
+                }},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         return Response(
             {"error": {"code": "NOT_FOUND", "message": "Cédula no encontrada en Seed Nacional."}},
