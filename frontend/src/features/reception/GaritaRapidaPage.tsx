@@ -676,84 +676,149 @@ export const GaritaRapidaPage: React.FC = () => {
       )}
 
       {mode === 'ENTRADA' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card className="p-4 space-y-3">
-            <h3 className="text-sm font-bold text-slate-800">1. Identidad del Visitante</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+          {/* Tarjeta 1: Identidad y Destino */}
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b" style={{ borderColor: 'var(--color-border)' }}>
+              <span
+                className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
+                style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)' }}
+              >
+                1
+              </span>
+              <h3 className="text-sm font-extrabold" style={{ color: 'var(--color-text-primary)' }}>
+                Identidad y Destino del Visitante
+              </h3>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input label="Cédula / DNI" value={cedula} onChange={(e) => setCedula(e.target.value)} required />
               <Input label="Nombre Completo" value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Oficina / Área Destino (1 toque)</label>
-              <div className="flex flex-wrap gap-1.5">
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+                Oficina / Área Destino (1 toque)
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {unidades.length > 0
-                  ? unidades.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => setSelectedUnidadId(u.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-                          selectedUnidadId === u.id
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {u.nombre_local}
-                      </button>
-                    ))
-                  : departamentos.map((d) => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => setSelectedDeptoId(d.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-                          selectedDeptoId === d.id
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {d.nombre}
-                      </button>
-                    ))}
+                  ? unidades.map((u) => {
+                      const active = selectedUnidadId === u.id;
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => setSelectedUnidadId(u.id)}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold border text-left transition-all truncate"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--color-primary)',
+                                  color: 'var(--color-text-on-primary)',
+                                  borderColor: 'var(--color-primary)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--color-surface)',
+                                  color: 'var(--color-text-primary)',
+                                  borderColor: 'var(--color-border)',
+                                }
+                          }
+                          title={u.nombre_local}
+                        >
+                          {u.nombre_local}
+                        </button>
+                      );
+                    })
+                  : departamentos.map((d) => {
+                      const active = selectedDeptoId === d.id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => setSelectedDeptoId(d.id)}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold border text-left transition-all truncate"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--color-primary)',
+                                  color: 'var(--color-text-on-primary)',
+                                  borderColor: 'var(--color-primary)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--color-surface)',
+                                  color: 'var(--color-text-primary)',
+                                  borderColor: 'var(--color-border)',
+                                }
+                          }
+                          title={d.nombre}
+                        >
+                          {d.nombre}
+                        </button>
+                      );
+                    })}
               </div>
             </div>
-            <div className="flex gap-2">
-              {(['PERSONAL', 'EMPRESA', 'MEDICA'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMotivo(m)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
-                    motivo === m ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
+
+            <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <label className="block text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+                Motivo de la Visita
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'PERSONAL', label: 'Personal' },
+                    { id: 'EMPRESA', label: 'Empresa' },
+                    { id: 'MEDICA', label: 'Médica' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMotivo(m.id)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                      motivo === m.id ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </Card>
 
-          <Card className="p-4 space-y-3">
-            <h3 className="text-sm font-bold text-slate-800">2. Carnet, Vehículo y Confirmación</h3>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                <CreditCard className="w-3.5 h-3.5" /> Carnet Disponible ({carnetsDisponibles.length})
-              </label>
-              <select
-                value={selectedCarnetId}
-                onChange={(e) => setSelectedCarnetId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+          {/* Tarjeta 2: Carnet, Vehículo y Confirmación */}
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b" style={{ borderColor: 'var(--color-border)' }}>
+              <span
+                className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
+                style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)' }}
               >
-                <option value="">-- Sin carnet / Pase directo --</option>
-                {carnetsDisponibles.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.numero}
-                  </option>
-                ))}
-              </select>
+                2
+              </span>
+              <h3 className="text-sm font-extrabold" style={{ color: 'var(--color-text-primary)' }}>
+                Carnet, Vehículo y Confirmación
+              </h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5 flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>
+                  <CreditCard className="w-3.5 h-3.5" /> Carnet Disponible ({carnetsDisponibles.length})
+                </label>
+                <select
+                  value={selectedCarnetId}
+                  onChange={(e) => setSelectedCarnetId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Sin carnet / Pase directo --</option>
+                  {carnetsDisponibles.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.numero}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <Input
                 label="Placa Vehículo (vacío = A pie)"
                 placeholder="Ej: AB123CD"
@@ -761,20 +826,34 @@ export const GaritaRapidaPage: React.FC = () => {
                 onChange={(e) => setPlacaVehiculo(e.target.value)}
                 leftIcon={<Car className="w-4 h-4 text-slate-400" />}
               />
-              <div className="flex items-end gap-4 flex-wrap">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pb-2">
-                  <input type="checkbox" checked={equiposActivos} onChange={(e) => setEquiposActivos(e.target.checked)} />
-                  <Laptop className="w-4 h-4" /> Declarar equipos
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowFotoCapture((v) => !v)}
-                  className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 mb-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
-                >
-                  <Camera className="w-4 h-4 text-primary" />
-                  {fotoPreview ? 'Cambiar foto' : 'Tomar foto (Opcional)'}
-                </button>
-              </div>
+            </div>
+
+            {/* Acciones opcionales limpias */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setEquiposActivos((v) => !v)}
+                className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  equiposActivos
+                    ? 'bg-blue-50 border-blue-400 text-blue-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Laptop className="w-4 h-4" />
+                {equiposActivos ? 'Equipos activados' : 'Declarar equipos'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFotoCapture((v) => !v)}
+                className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  fotoPreview || showFotoCapture
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Camera className="w-4 h-4" />
+                {fotoPreview ? 'Cambiar foto' : 'Tomar foto (Opcional)'}
+              </button>
             </div>
 
             {(showFotoCapture || fotoPreview) && (
@@ -863,8 +942,8 @@ export const GaritaRapidaPage: React.FC = () => {
               />
             )}
 
-            <div className="flex flex-wrap gap-2 pt-2">
-              <Button variant="primary" onClick={() => handleConfirmEntrada(false)}>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <Button variant="primary" size="lg" className="flex-1 min-w-[180px]" onClick={() => handleConfirmEntrada(false)}>
                 Confirmar Entrada (10s)
               </Button>
               {placaVehiculo.trim() && (
@@ -873,7 +952,7 @@ export const GaritaRapidaPage: React.FC = () => {
                   leftIcon={<UserPlus className="w-4 h-4" />}
                   onClick={() => handleConfirmEntrada(true)}
                 >
-                  + Agregar acompañante mismo vehículo
+                  + Agregar acompañante
                 </Button>
               )}
             </div>
