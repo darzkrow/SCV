@@ -6,6 +6,7 @@ import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import { VisitanteFotoAvatar } from '../../components/visitors/VisitanteFotoAvatar';
 import { isCedulaConsultable, lookupCedulaNombre } from '../../utils/cedulaLookup';
+import { friendlyBackendErrors } from '../../utils/formErrors';
 import {
   UserCheck,
   Search,
@@ -196,6 +197,7 @@ export const ReceptionPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
+  const dniLookupTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [visitas, setVisitas] = useState<VisitaRow[]>([]);
 
@@ -447,12 +449,18 @@ export const ReceptionPage: React.FC = () => {
       } catch {
         /* ignore lookup failure */
       }
-      // Sin historial local: SQLite local / API Cedula.com.ve
-      if (isCedulaConsultable(tipoDoc, cleanDni)) {
-        const res = await lookupCedulaNombre(sedeActiva.id, tipoDoc, cleanDni);
-        if (res.status === 'ok' && res.nombre) {
-          setNombre((prev) => (prev.trim() ? prev : res.nombre!));
-        }
+      // Sin historial local: SQLite local / API Cedula.com.ve con debounce para evitar 404 al teclear
+      if (dniLookupTimerRef.current) clearTimeout(dniLookupTimerRef.current);
+      if (cleanDni.length >= 7 && isCedulaConsultable(tipoDoc, cleanDni)) {
+        const sedeLookupId = sedeActiva.id;
+        const tipoLookup = tipoDoc;
+        const dniLookup = cleanDni;
+        dniLookupTimerRef.current = setTimeout(async () => {
+          const res = await lookupCedulaNombre(sedeLookupId, tipoLookup, dniLookup);
+          if (res.status === 'ok' && res.nombre) {
+            setNombre((prev) => (prev.trim() ? prev : res.nombre!));
+          }
+        }, 550);
       }
     }
     setVisitanteHistoricoDetectado(false);
@@ -556,7 +564,7 @@ export const ReceptionPage: React.FC = () => {
           tipo_documento: tipoDoc,
           dni: `${tipoDoc}-${cleanDni}`,
           nombre_completo: nombre.trim(),
-          telefono_e164: telefono.trim() || '+584120000000',
+          telefono_e164: telefono.replace(/[\s-]/g, '').trim() || '+584120000000',
           departamento: deptoObj.id,
           anfitrion_nombre: anfitrion.trim() || 'RECEPCIÓN',
           motivo_categoria: motivoCategoria,
@@ -606,11 +614,12 @@ export const ReceptionPage: React.FC = () => {
     } catch (err: any) {
       console.error('Error registrando check-in:', err);
       const details = err?.response?.data?.error?.details;
-      const detailText = Array.isArray(details)
-        ? details.map((d: any) => `${d.field}: ${Array.isArray(d.issue) ? d.issue.join(', ') : d.issue}`).join(' | ')
-        : '';
-      setErrorToast(detailText || err?.response?.data?.error?.message || err?.message || 'Error al registrar el ingreso.');
-      setTimeout(() => setErrorToast(null), 5000);
+      const fallback =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        'No se pudo registrar el ingreso. Revise los datos e intente nuevamente.';
+      setErrorToast(friendlyBackendErrors(details, fallback).join(' · '));
+      setTimeout(() => setErrorToast(null), 6000);
     } finally {
       setIsSubmitting(false);
     }
@@ -1185,6 +1194,12 @@ export const ReceptionPage: React.FC = () => {
         size="lg"
       >
         <form onSubmit={handleSaveCheckIn} className="space-y-4">
+          {errorToast && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{errorToast}</span>
+            </div>
+          )}
           {step === 1 ? (
             <div className="space-y-4">
               {citas.filter((c) => c.estado === 'PENDIENTE').length > 0 && (
