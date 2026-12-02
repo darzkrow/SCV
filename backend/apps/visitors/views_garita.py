@@ -866,19 +866,21 @@ class ReportesMetricasView(APIView):
         depto_counts = {}
         motivo_counts = {code: 0 for code, _ in Visita.MOTIVOS_VISITA}
 
-        for v in visitas_periodo.only(
+        for v in visitas_periodo.values(
             'hora_entrada', 'hora_salida', 'creado_en', 'motivo_categoria', 'departamento__nombre'
         ):
-            if v.hora_entrada and v.hora_salida and v.hora_salida > v.hora_entrada:
-                duraciones_min.append((v.hora_salida - v.hora_entrada).total_seconds() / 60.0)
-            ref = v.hora_entrada or v.creado_en
+            h_ent = v['hora_entrada']
+            h_sal = v['hora_salida']
+            if h_ent and h_sal and h_sal > h_ent:
+                duraciones_min.append((h_sal - h_ent).total_seconds() / 60.0)
+            ref = h_ent or v['creado_en']
             if ref:
                 local_dt = timezone.localtime(ref, tz)
                 if 7 <= local_dt.hour <= 17:
                     buckets[local_dt.hour] += 1
-            depto_nom = v.departamento.nombre if v.departamento else 'Sin departamento'
+            depto_nom = v['departamento__nombre'] or 'Sin departamento'
             depto_counts[depto_nom] = depto_counts.get(depto_nom, 0) + 1
-            cat = v.motivo_categoria or 'PERSONAL'
+            cat = v['motivo_categoria'] or 'PERSONAL'
             motivo_counts[cat] = motivo_counts.get(cat, 0) + 1
 
         avg_minutos = round(sum(duraciones_min) / len(duraciones_min)) if duraciones_min else 0
