@@ -5,6 +5,12 @@ import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCirc
 import { preRegistrarVisita, listVisitas, listEmpresas, createEmpresa, type EmpresaItem } from '../../api/visitors';
 import { listDepartamentos, getTerritorioCascade } from '../../api/config';
 import type { Departamento, Visita, TerritorioEstado } from '../../types';
+import {
+  CEDULA_STATUS_TEXT,
+  isCedulaConsultable,
+  lookupCedulaNombre,
+  type CedulaLookupStatus,
+} from '../../utils/cedulaLookup';
 
 export const PreRegistroPortalPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
@@ -50,6 +56,35 @@ export const PreRegistroPortalPage: React.FC = () => {
   });
 
   const targetSedeId = selectedSedeId || sedeId;
+
+  // Autocompletado de nombre por cédula (SQLite local / API Cedula.com.ve)
+  const [cedulaStatus, setCedulaStatus] = useState<CedulaLookupStatus | 'loading' | null>(null);
+  const autoNombreRef = React.useRef('');
+
+  useEffect(() => {
+    if (!sedeId || !isCedulaConsultable(form.tipo_documento, form.dni)) {
+      setCedulaStatus(null);
+      return;
+    }
+    let cancelled = false;
+    setCedulaStatus('loading');
+    const timer = setTimeout(async () => {
+      const res = await lookupCedulaNombre(sedeId, form.tipo_documento, form.dni);
+      if (cancelled) return;
+      setCedulaStatus(res.status);
+      if (res.status === 'ok' && res.nombre) {
+        setForm((f) =>
+          !f.nombre_completo.trim() || f.nombre_completo === autoNombreRef.current
+            ? ((autoNombreRef.current = res.nombre!), { ...f, nombre_completo: res.nombre! })
+            : f
+        );
+      }
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [form.tipo_documento, form.dni, sedeId]);
 
   const sedesDelEstado =
     territorio.find((e) => e.estado === selectedEstado)?.sedes || [];
@@ -253,6 +288,19 @@ export const PreRegistroPortalPage: React.FC = () => {
                   onChange={(e) => setForm((f) => ({ ...f, dni: e.target.value }))}
                   required
                 />
+                {cedulaStatus && (
+                  <p
+                    className={`mt-1 text-xs ${
+                      cedulaStatus === 'ok'
+                        ? 'text-emerald-600'
+                        : cedulaStatus === 'loading'
+                        ? 'text-slate-500'
+                        : 'text-amber-600'
+                    }`}
+                  >
+                    {CEDULA_STATUS_TEXT[cedulaStatus]}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -604,6 +652,19 @@ export const PreRegistroPortalPage: React.FC = () => {
                             prev.map((item, i) => (i === idx ? { ...item, dni: e.target.value } : item))
                           )
                         }
+                        onBlur={async () => {
+                          if (ac.nombre_completo.trim() || !sedeId || !isCedulaConsultable(ac.tipo_documento, ac.dni)) return;
+                          const res = await lookupCedulaNombre(sedeId, ac.tipo_documento, ac.dni);
+                          if (res.status === 'ok' && res.nombre) {
+                            setAcompanantes((prev) =>
+                              prev.map((item, i) =>
+                                i === idx && !item.nombre_completo.trim()
+                                  ? { ...item, nombre_completo: res.nombre! }
+                                  : item
+                              )
+                            );
+                          }
+                        }}
                         required
                       />
                     </div>

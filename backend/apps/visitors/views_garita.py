@@ -67,7 +67,7 @@ class SeedNacionalLookupView(APIView):
     Consulta rápida al Padrón/Seed Nacional (Redis -> Tabla local -> Directorio visitantes).
     """
     permission_classes = [IsAuthenticated, HasSedePermission]
-    permission_map = {'get': ['visitantes.ver', 'visitantes.checkin']}
+    permission_map = {'get': ['visitantes.ver', 'visitantes.checkin', 'visitantes.crear']}
 
     def get(self, request, sede_id, cedula):
         norm = _normalize_cedula(cedula)

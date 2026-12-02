@@ -4,6 +4,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { Button, Card, Input, Select, Badge, Modal, DataTable } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
+import { isCedulaConsultable, lookupCedulaNombre } from '../../utils/cedulaLookup';
 import {
   UserCheck,
   Search,
@@ -442,6 +443,13 @@ export const ReceptionPage: React.FC = () => {
         }
       } catch {
         /* ignore lookup failure */
+      }
+      // Sin historial local: SQLite local / API Cedula.com.ve
+      if (isCedulaConsultable(tipoDoc, cleanDni)) {
+        const res = await lookupCedulaNombre(sedeActiva.id, tipoDoc, cleanDni);
+        if (res.status === 'ok' && res.nombre) {
+          setNombre((prev) => (prev.trim() ? prev : res.nombre!));
+        }
       }
     }
     setVisitanteHistoricoDetectado(false);
