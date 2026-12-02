@@ -48,7 +48,8 @@ export const ReportsPage: React.FC = () => {
     return visitas.filter((v) => {
       const ref = v.hora_entrada || v.creado_en || v.fecha_cita;
       if (!ref) return true;
-      const ts = new Date(ref).getTime();
+      const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(ref)) ? `${ref}T00:00:00` : ref;
+      const ts = new Date(normalized).getTime();
       return Number.isNaN(ts) || ts >= cutoff;
     });
   }, [visitas, periodo]);
@@ -222,52 +223,112 @@ export const ReportsPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Gráfico de Barras: Horas Pico */}
         <Card className="lg:col-span-7 space-y-4">
-          <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900">Flujo de Accesos por Hora</h3>
-            <p className="text-xs text-slate-400">Distribución de ingresos para planificación de refuerzo en garitas</p>
+          <div className="border-b pb-3 flex items-center justify-between gap-2" style={{ borderColor: 'var(--color-border)' }}>
+            <div>
+              <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                Flujo de Accesos por Hora
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                Distribución de ingresos para planificación de refuerzo en garitas
+              </p>
+            </div>
+            <Badge variant="info" size="sm">07h – 17h</Badge>
           </div>
 
-          <div className="h-60 flex items-end justify-between gap-2 pt-6 px-2">
-            {hourlyData.map((d) => {
-              const heightPct = Math.round((d.visitas / maxVisitas) * 100);
-              return (
-                <div key={d.hora} className="flex-1 flex flex-col items-center gap-1.5 group">
-                  <span className="text-[10px] font-bold text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {d.visitas}
-                  </span>
-                  <div
-                    className="w-full bg-primary/80 group-hover:bg-primary rounded-t-lg transition-all"
-                    style={{ height: `${heightPct}%` }}
-                  />
-                  <span className="text-[10px] font-mono text-slate-500">{d.hora}</span>
-                </div>
-              );
-            })}
-          </div>
+          {visitasPeriodo.length === 0 ? (
+            <div className="h-56 flex flex-col items-center justify-center text-center px-4">
+              <BarChart3 className="w-8 h-8 mb-2 opacity-30" style={{ color: 'var(--color-text-tertiary)' }} />
+              <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                No hay ingresos registrados en el período {periodo.toLowerCase()}.
+              </p>
+              {periodo === 'HOY' && visitas.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPeriodo('MES')}
+                  className="mt-2 text-xs font-semibold underline"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  Ver acumulado del mes ({visitas.length} visitas)
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="h-60 flex items-end justify-between gap-2 pt-6 px-2">
+              {hourlyData.map((d) => {
+                const heightPct = d.visitas > 0 ? Math.max(8, Math.round((d.visitas / maxVisitas) * 100)) : 4;
+                return (
+                  <div key={d.hora} className="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group">
+                    <span
+                      className={`text-[10px] font-bold transition-opacity ${
+                        d.visitas > 0 ? 'opacity-80 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-70'
+                      }`}
+                      style={{ color: 'var(--color-text-secondary)' }}
+                    >
+                      {d.visitas}
+                    </span>
+                    <div className="w-full flex-1 flex items-end">
+                      <div
+                        className="w-full rounded-t-lg transition-all"
+                        style={{
+                          height: `${heightPct}%`,
+                          backgroundColor: d.visitas > 0 ? 'var(--color-primary)' : 'var(--color-border)',
+                          opacity: d.visitas > 0 ? 0.9 : 0.45,
+                        }}
+                      />
+                    </div>
+                    <span className="text-[10px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+                      {d.hora}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Card>
 
         {/* Distribución por Departamento */}
         <Card className="lg:col-span-5 space-y-4">
-          <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900">Destinos Más Concurridos</h3>
-            <p className="text-xs text-slate-400">Porcentaje de visitas por departamento</p>
+          <div className="border-b pb-3" style={{ borderColor: 'var(--color-border)' }}>
+            <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+              Destinos Más Concurridos
+            </h3>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              Porcentaje de visitas por departamento
+            </p>
           </div>
 
-          <div className="space-y-3 pt-2">
-            {deptosData.map((depto) => (
-              <div key={depto.nombre} className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="font-semibold text-slate-800">{depto.nombre}</span>
-                  <span className="font-mono text-slate-500">
-                    {depto.total} ({depto.pct})
-                  </span>
+          {deptosData.length === 0 ? (
+            <div className="h-56 flex flex-col items-center justify-center text-center px-4">
+              <Users className="w-8 h-8 mb-2 opacity-30" style={{ color: 'var(--color-text-tertiary)' }} />
+              <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                Sin destinos registrados para este período.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 pt-2">
+              {deptosData.map((depto) => (
+                <div key={depto.nombre} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                      {depto.nombre}
+                    </span>
+                    <span className="font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+                      {depto.total} ({depto.pct})
+                    </span>
+                  </div>
+                  <div
+                    className="w-full h-2 rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--color-surface)' }}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: depto.pct, backgroundColor: 'var(--color-primary)' }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-primary rounded-full" style={{ width: depto.pct }} />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </div>

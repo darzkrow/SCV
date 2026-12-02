@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Button, Card, Badge, Modal, Select, DataTable, Input } from '../../design-system';
+import { PaginationBar } from '../../components/ui/PaginationBar';
 import {
   Shield,
   Search as SearchIcon,
@@ -438,22 +439,26 @@ export const AuditPage: React.FC = () => {
       </div>
 
       {tab === 'logs' ? (
-        <Card className="overflow-hidden p-0 shadow-sm" style={borderStyle}>
-          <DataTable
-            columns={logColumns}
-            data={logs}
-            keyAccessor="id"
-            searchable={false}
-            loading={loading}
-            emptyMessage="No hay registros de auditoría."
-            pagination={{
-              enabled: true,
-              pageSize: pagination.page_size,
-              showPageSize: false,
-              showTotal: true,
-            }}
+        <div className="space-y-3">
+          <Card className="overflow-hidden p-0 shadow-sm" style={borderStyle}>
+            <DataTable
+              columns={logColumns}
+              data={logs}
+              keyAccessor="id"
+              searchable={false}
+              loading={loading}
+              emptyMessage="No hay registros de auditoría."
+            />
+          </Card>
+          <PaginationBar
+            page={pagination.page}
+            totalPages={pagination.total_pages}
+            totalItems={pagination.total}
+            pageSize={pagination.page_size}
+            onPageChange={(nextPage) => fetchLogs(nextPage)}
+            itemLabel="registros"
           />
-        </Card>
+        </div>
       ) : (
         <Card className="overflow-hidden p-0 shadow-sm" style={borderStyle}>
           <DataTable
