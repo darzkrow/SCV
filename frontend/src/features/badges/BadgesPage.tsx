@@ -27,7 +27,9 @@ export const BadgesPage: React.FC = () => {
       : 'CEN-';
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [filtro, setFiltro] = useState<'TODOS' | 'DISPONIBLE' | 'ASIGNADO' | 'VIP_PERMANENTE' | 'RETENIDO'>('TODOS');
+  const [filtro, setFiltro] = useState<
+    'TODOS' | 'DISPONIBLE' | 'ASIGNADO' | 'VIP_PERMANENTE' | 'RETENIDO' | 'EXTRAVIADO'
+  >('TODOS');
   const [isLoteModalOpen, setIsLoteModalOpen] = useState(false);
   const [isSingleModalOpen, setIsSingleModalOpen] = useState(false);
   const [qrCarnet, setQrCarnet] = useState<Carnet | null>(null);
@@ -118,7 +120,9 @@ export const BadgesPage: React.FC = () => {
 
   const disponiblesCount = carnets.filter((c) => c.estado === 'DISPONIBLE').length;
   const asignadosCount = carnets.filter((c) => c.estado === 'ASIGNADO').length;
-  const retenidosCount = carnets.filter((c) => c.estado === 'RETENIDO').length;
+  const incidenciasCount = carnets.filter((c) =>
+    ['RETENIDO', 'EXTRAVIADO', 'DAÑADO'].includes(c.estado),
+  ).length;
 
   const filtrados = carnets.filter((c) => {
     const match = c.numero.toLowerCase().includes(searchTerm.toLowerCase());
@@ -129,23 +133,46 @@ export const BadgesPage: React.FC = () => {
 
   const carnetsPagination = useClientPagination(filtrados, 25);
 
+  const getEstadoAccent = (estado: Carnet['estado']) => {
+    switch (estado) {
+      case 'DISPONIBLE':
+        return { border: '#10b981', badge: 'success' as const, label: 'Disponible' };
+      case 'ASIGNADO':
+        return { border: '#3b82f6', badge: 'info' as const, label: 'Asignado' };
+      case 'VIP_PERMANENTE':
+        return { border: '#f59e0b', badge: 'warning' as const, label: 'VIP' };
+      default:
+        return { border: '#ef4444', badge: 'danger' as const, label: estado };
+    }
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Cabecera */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border shadow-sm"
+        style={{
+          backgroundColor: 'var(--color-surface-card)',
+          borderColor: 'var(--color-border)',
+        }}
+      >
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <CreditCard className="w-6 h-6 text-primary" /> Inventario de Carnets Físicos
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <h2
+              className="text-xl font-bold flex items-center gap-2"
+              style={{ color: 'var(--color-text-primary)' }}
+            >
+              <CreditCard className="w-6 h-6" style={{ color: 'var(--color-primary)' }} />
+              Inventario de Carnets Físicos
             </h2>
             <Badge variant="info">{sedeActiva ? `${sedeActiva.codigo} - ${sedeActiva.nombre}` : 'Sin sede'}</Badge>
           </div>
-          <p className="text-xs text-slate-500">
-            Control de inventario numerado con prevención de colisiones concurrentes y alertas de retención.
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            Control de inventario numerado con prevención de colisiones concurrentes y trazabilidad QR.
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <Button variant="secondary" leftIcon={<RefreshCcw className="w-4 h-4" />} onClick={fetchCarnets}>
             Actualizar
           </Button>
@@ -171,147 +198,223 @@ export const BadgesPage: React.FC = () => {
       </div>
 
       {/* Tarjetas Métricas */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="flex items-center gap-4 bg-emerald-50/50 border-emerald-200">
-          <div className="p-3 bg-emerald-600 text-white rounded-xl font-bold text-lg">
-            {disponiblesCount}
-          </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div
+          className="p-4 rounded-2xl border shadow-sm flex items-center justify-between gap-3"
+          style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+        >
           <div>
-            <span className="text-xs uppercase font-bold text-emerald-800 tracking-wider">Disponibles</span>
-            <span className="block text-xs text-emerald-600">Listos en mostrador</span>
+            <span className="text-[11px] uppercase font-bold tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
+              Total Activos
+            </span>
+            <div className="text-2xl font-extrabold mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+              {carnets.length}
+            </div>
+            <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>En esta sede</span>
           </div>
-        </Card>
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-primary)' }}>
+            <CreditCard className="w-5 h-5" />
+          </div>
+        </div>
 
-        <Card className="flex items-center gap-4 bg-blue-50/50 border-blue-200">
-          <div className="p-3 bg-blue-600 text-white rounded-xl font-bold text-lg">
-            {asignadosCount}
-          </div>
+        <div
+          className="p-4 rounded-2xl border shadow-sm flex items-center justify-between gap-3"
+          style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+        >
           <div>
-            <span className="text-xs uppercase font-bold text-blue-800 tracking-wider">Asignados</span>
-            <span className="block text-xs text-blue-600">En uso por visitantes</span>
+            <span className="text-[11px] uppercase font-bold tracking-wider text-emerald-700">
+              Disponibles
+            </span>
+            <div className="text-2xl font-extrabold text-emerald-600 mt-0.5">
+              {disponiblesCount}
+            </div>
+            <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>Listos en mostrador</span>
           </div>
-        </Card>
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle className="w-5 h-5" />
+          </div>
+        </div>
 
-        <Card className="flex items-center gap-4 bg-red-50/50 border-red-200">
-          <div className="p-3 bg-red-600 text-white rounded-xl font-bold text-lg">
-            {retenidosCount}
-          </div>
+        <div
+          className="p-4 rounded-2xl border shadow-sm flex items-center justify-between gap-3"
+          style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+        >
           <div>
-            <span className="text-xs uppercase font-bold text-red-800 tracking-wider">Retenidos / Alerta</span>
-            <span className="block text-xs text-red-600">Superaron tiempo límite</span>
+            <span className="text-[11px] uppercase font-bold tracking-wider text-blue-700">
+              Asignados
+            </span>
+            <div className="text-2xl font-extrabold text-blue-600 mt-0.5">
+              {asignadosCount}
+            </div>
+            <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>En uso por visitantes</span>
           </div>
-        </Card>
+          <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0">
+            <QrCode className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div
+          className="p-4 rounded-2xl border shadow-sm flex items-center justify-between gap-3"
+          style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+        >
+          <div>
+            <span className="text-[11px] uppercase font-bold tracking-wider text-red-700">
+              Incidencias / Retenidos
+            </span>
+            <div className="text-2xl font-extrabold text-red-600 mt-0.5">
+              {incidenciasCount}
+            </div>
+            <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>Extraviados, dañados o retenidos</span>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-red-500/10 text-red-600 flex items-center justify-center shrink-0">
+            <Ban className="w-5 h-5" />
+          </div>
+        </div>
       </div>
 
       {/* Filtros */}
-      <Card className="p-4">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="w-full sm:w-80">
-            <Input
-              placeholder="Buscar por número..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              leftIcon={<Search className="w-4 h-4 text-slate-400" />}
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {(['TODOS', 'DISPONIBLE', 'ASIGNADO', 'VIP_PERMANENTE', 'RETENIDO'] as const).map((opt) => (
-              <button
-                key={opt}
-                onClick={() => setFiltro(opt)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  filtro === opt ? 'bg-primary text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {opt === 'VIP_PERMANENTE' ? 'VIP PERMANENTE' : opt}
-              </button>
-            ))}
-          </div>
+      <div
+        className="p-3.5 rounded-2xl border shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
+        <div className="w-full lg:w-72">
+          <Input
+            placeholder="Buscar por número de carnet..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            leftIcon={<Search className="w-4 h-4" style={{ color: 'var(--color-text-tertiary)' }} />}
+          />
         </div>
-      </Card>
+
+        <div className="flex flex-wrap gap-1.5">
+          {([
+            { id: 'TODOS', label: `Todos (${carnets.length})` },
+            { id: 'DISPONIBLE', label: `Disponibles (${disponiblesCount})` },
+            { id: 'ASIGNADO', label: `Asignados (${asignadosCount})` },
+            { id: 'VIP_PERMANENTE', label: 'VIP Permanente' },
+            { id: 'RETENIDO', label: 'Retenidos' },
+            { id: 'EXTRAVIADO', label: 'Extraviados' },
+          ] as const).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setFiltro(opt.id)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors"
+              style={
+                filtro === opt.id
+                  ? {
+                      backgroundColor: 'var(--color-primary)',
+                      borderColor: 'var(--color-primary)',
+                      color: '#ffffff',
+                    }
+                  : {
+                      backgroundColor: 'var(--color-surface)',
+                      borderColor: 'var(--color-border)',
+                      color: 'var(--color-text-secondary)',
+                    }
+              }
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Grid de Carnets Físicos */}
       {loading ? (
-        <Card className="p-8 text-center text-sm text-slate-400">Cargando inventario de carnets...</Card>
+        <Card className="p-8 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
+          Cargando inventario de carnets...
+        </Card>
       ) : filtrados.length === 0 ? (
-        <Card className="p-8 text-center text-sm text-slate-400">No hay carnets registrados en esta sede.</Card>
+        <Card className="p-8 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
+          No hay carnets que coincidan con el filtro seleccionado.
+        </Card>
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            {carnetsPagination.paginatedItems.map((carnet) => (
-            <div
-              key={carnet.id}
-              className={`p-3 rounded-xl border text-center transition-all ${
-                carnet.estado === 'DISPONIBLE'
-                  ? 'bg-emerald-50/40 border-emerald-300 hover:border-emerald-500'
-                  : carnet.estado === 'ASIGNADO'
-                  ? 'bg-blue-50/40 border-blue-300'
-                  : carnet.estado === 'VIP_PERMANENTE'
-                  ? 'bg-amber-50/60 border-amber-400'
-                  : 'bg-red-50/40 border-red-300'
-              }`}
-            >
-              <div className="font-mono font-bold text-sm text-slate-900">{carnet.numero}</div>
-              <div className="mt-1">
-                <Badge
-                  variant={
-                    carnet.estado === 'DISPONIBLE'
-                      ? 'success'
-                      : carnet.estado === 'ASIGNADO'
-                      ? 'info'
-                      : 'danger'
-                  }
-                  size="sm"
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
+            {carnetsPagination.paginatedItems.map((carnet) => {
+              const accent = getEstadoAccent(carnet.estado);
+              return (
+                <div
+                  key={carnet.id}
+                  className="p-3.5 rounded-xl border shadow-sm transition-all hover:shadow-md flex flex-col justify-between gap-3"
+                  style={{
+                    backgroundColor: 'var(--color-surface-card)',
+                    borderColor: 'var(--color-border)',
+                    borderLeftWidth: '4px',
+                    borderLeftColor: accent.border,
+                  }}
                 >
-                  {carnet.estado}
-                </Badge>
-              </div>
-              <div className="mt-2 flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => setQrCarnet(carnet)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-                  title="Ver / Imprimir QR del Carnet"
-                >
-                  <QrCode className="w-3 h-3 text-blue-600" /> QR
-                </button>
-              </div>
-              {canCreateCarnets && carnet.estado !== 'ASIGNADO' && (
-                <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-center gap-1">
-                  {carnet.estado === 'DISPONIBLE' ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleEstadoCarnet(carnet, 'RETENIDO')}
-                        className="p-1 text-amber-600 hover:bg-amber-100 rounded"
-                        title="Marcar como Retenido / Inhabilitado"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCarnet(carnet)}
-                        className="p-1 text-red-600 hover:bg-red-100 rounded"
-                        title="Eliminar carnet"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  ) : (
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase font-semibold tracking-wider block" style={{ color: 'var(--color-text-tertiary)' }}>
+                        Credencial
+                      </span>
+                      <div className="font-mono font-extrabold text-base truncate" style={{ color: 'var(--color-text-primary)' }}>
+                        {carnet.numero}
+                      </div>
+                    </div>
+                    <Badge variant={accent.badge} size="sm">
+                      {accent.label}
+                    </Badge>
+                  </div>
+
+                  <div
+                    className="pt-2.5 border-t flex items-center justify-between gap-2"
+                    style={{ borderColor: 'var(--color-border)' }}
+                  >
                     <button
                       type="button"
-                      onClick={() => handleToggleEstadoCarnet(carnet, 'DISPONIBLE')}
-                      className="p-1 text-emerald-600 hover:bg-emerald-100 rounded text-[11px] font-semibold flex items-center gap-0.5"
-                      title="Habilitar como Disponible"
+                      onClick={() => setQrCarnet(carnet)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--color-surface)',
+                        borderColor: 'var(--color-border)',
+                        color: 'var(--color-text-primary)',
+                      }}
+                      title="Ver / Imprimir QR del Carnet"
                     >
-                      <CheckCircle className="w-3.5 h-3.5" /> Habilitar
+                      <QrCode className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
+                      Ver QR
                     </button>
-                  )}
+
+                    {canCreateCarnets && carnet.estado !== 'ASIGNADO' && (
+                      <div className="flex items-center gap-1">
+                        {carnet.estado === 'DISPONIBLE' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleEstadoCarnet(carnet, 'RETENIDO')}
+                              className="p-1.5 text-amber-600 hover:bg-amber-500/10 rounded-lg transition-colors"
+                              title="Marcar como Retenido / Inhabilitado"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCarnet(carnet)}
+                              className="p-1.5 text-red-600 hover:bg-red-500/10 rounded-lg transition-colors"
+                              title="Eliminar carnet"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleEstadoCarnet(carnet, 'DISPONIBLE')}
+                            className="px-2 py-1 text-emerald-600 hover:bg-emerald-500/10 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                            title="Habilitar como Disponible"
+                          >
+                            <CheckCircle className="w-3.5 h-3.5" /> Habilitar
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+              );
+            })}
           </div>
           <PaginationBar
             page={carnetsPagination.page}
