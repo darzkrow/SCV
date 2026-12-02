@@ -107,6 +107,47 @@ export type EstadoVisita =
 
 export type TipoIngreso = 'PEATONAL' | 'VEHICULAR' | 'ACOMPAÑADO';
 
+export type NaturalezaArea = 'CENTRAL' | 'DESCONCENTRADA' | 'DESCENTRALIZADA' | 'ADJUNTA';
+
+export interface AreaFuncional {
+  id: string;
+  organizacion: string;
+  codigo: string;
+  nombre: string;
+  naturaleza: NaturalezaArea;
+  activa: boolean;
+}
+
+export interface SedeUnidad {
+  id: string;
+  sede: string;
+  sede_codigo?: string;
+  sede_nombre?: string;
+  sede_estado?: string;
+  area: string;
+  area_codigo?: string;
+  area_nombre?: string;
+  area_naturaleza?: NaturalezaArea;
+  nombre_local: string;
+  piso_ubicacion?: string;
+  activa?: boolean;
+}
+
+export interface TerritorioSede {
+  id: string;
+  codigo: string;
+  nombre: string;
+  estado: string;
+  tipo_sede: string;
+  sede_principal: string | null;
+  unidades: SedeUnidad[];
+}
+
+export interface TerritorioEstado {
+  estado: string;
+  sedes: TerritorioSede[];
+}
+
 export interface Visita {
   id: string;
   codigo_visita: string;
@@ -117,6 +158,12 @@ export interface Visita {
   sede: string;
   sede_codigo?: string;
   sede_nombre?: string;
+  sede_estado?: string;
+  sede_unidad?: string | null;
+  sede_unidad_nombre?: string | null;
+  area_id?: string | null;
+  area_nombre?: string | null;
+  area_naturaleza?: string | null;
   departamento: string | {
     id: string;
     nombre: string;
@@ -202,6 +249,8 @@ export interface EntradaNovedad {
   tipo: TipoNovedad;
   severidad: SeveridadNovedad;
   guardia_nombre: string;
+  reportado_por_nombre?: string;
+  reportado_por_dni?: string;
   created_at: string;
   descripcion: string;
   acciones_tomadas?: string;

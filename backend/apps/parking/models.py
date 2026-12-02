@@ -99,17 +99,29 @@ class Estacionamiento(SedeModelBase):
 
 class CroquisEstacionamiento(models.Model):
     """
-    Plano vectorial (JSON puro) del estacionamiento de UNA sede o sucursal.
-    Relación 1:1 obligatoria con Sede: no puede existir un croquis sin sede.
-    Al guardarse, sus puestos se sincronizan con ZonaEstacionamiento / PuestoEstacionamiento
-    de esa misma sede para garantizar el control geográfico del área.
+    Plano vectorial (JSON puro) de un estacionamiento o sub-estacionamiento
+    (ej. Sótano 1, Patio del Frente, Anexo) vinculado a UNA sede o sucursal.
+    Una sede o sucursal puede tener múltiples sub-estacionamientos activos.
     """
-    sede = models.OneToOneField(
+    TIPOS_ESTACIONAMIENTO = [
+        ('SOTANO', 'Sótano'),
+        ('PATIO', 'Patio / Exterior'),
+        ('EDIFICIO', 'Edificio / Torre'),
+        ('ANEXO', 'Anexo'),
+        ('OTRO', 'Otro'),
+    ]
+
+    sede = models.ForeignKey(
         'tenants.Sede',
         on_delete=models.CASCADE,
-        related_name='croquis_estacionamiento',
+        related_name='croquis_estacionamientos',
         verbose_name='Sede / Sucursal',
     )
+    nombre = models.CharField(max_length=80, default='Estacionamiento Principal', verbose_name='Nombre del Sub-estacionamiento')
+    tipo = models.CharField(max_length=20, choices=TIPOS_ESTACIONAMIENTO, default='SOTANO')
+    descripcion = models.CharField(max_length=200, blank=True, default='')
+    es_principal = models.BooleanField(default=False)
+    activo = models.BooleanField(default=True)
     documento = models.JSONField(default=dict, verbose_name='Documento JSON del croquis')
     version = models.PositiveIntegerField(default=1)
     actualizado_en = models.DateTimeField(auto_now=True)
@@ -119,8 +131,11 @@ class CroquisEstacionamiento(models.Model):
 
     class Meta:
         db_table = 'croquis_estacionamiento'
-        verbose_name = 'Croquis de Estacionamiento'
-        verbose_name_plural = 'Croquis de Estacionamiento'
+        verbose_name = 'Sub-estacionamiento / Croquis'
+        verbose_name_plural = 'Sub-estacionamientos / Croquis'
+        constraints = [
+            models.UniqueConstraint(fields=['sede', 'nombre'], name='uq_croquis_sede_nombre')
+        ]
 
     def __str__(self):
-        return f"Croquis {self.sede.codigo} v{self.version}"
+        return f"Croquis {self.sede.codigo} - {self.nombre} v{self.version}"

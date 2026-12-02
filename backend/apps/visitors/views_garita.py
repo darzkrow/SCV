@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import status
@@ -23,8 +24,10 @@ from apps.core.permissions import (
     get_descendant_sede_ids,
     resolve_user_scope,
 )
-from apps.tenants.models import Departamento, Sede, SedeUnidad
+from apps.tenants.models import ConfiguracionSede, Departamento, Sede, SedeUnidad
 from apps.visitors.models import (
+    MarcaVehiculo,
+    ModeloVehiculo,
     OutboxSyncLog,
     SeedNacionalPadron,
     Visita,
@@ -137,6 +140,9 @@ class GaritaBundleView(APIView):
         unidades = SedeUnidad.objects.filter(sede_id__in=sede_ids, activa=True).select_related('area')
         deptos = Departamento.objects.filter(sede_id__in=sede_ids, activo=True).order_by('nombre')
         seed_rows = SeedNacionalPadron.objects.all().order_by('-actualizado_en')[:1000]
+        marcas_vehiculo = MarcaVehiculo.objects.filter(activa=True).prefetch_related(
+            Prefetch('modelos', queryset=ModeloVehiculo.objects.filter(activo=True).order_by('nombre'))
+        ).order_by('tipo_vehiculo', 'nombre')
 
         return Response({
             "data": {
@@ -161,6 +167,8 @@ class GaritaBundleView(APIView):
                         "anfitrion_nombre": v.anfitrion_nombre,
                         "motivo_categoria": v.motivo_categoria,
                         "placa_vehiculo": v.placa_vehiculo,
+                        "vehiculo_marca_modelo": v.vehiculo_marca_modelo,
+                        "vehiculo_color": v.vehiculo_color,
                         "tipo_ingreso": v.tipo_ingreso,
                     }
                     for v in pre_regs
@@ -178,6 +186,8 @@ class GaritaBundleView(APIView):
                         "carnet_id": str(v.carnet_id) if v.carnet_id else None,
                         "carnet_numero": v.carnet.numero if v.carnet else None,
                         "placa_vehiculo": v.placa_vehiculo,
+                        "vehiculo_marca_modelo": v.vehiculo_marca_modelo,
+                        "vehiculo_color": v.vehiculo_color,
                         "rol_vehiculo": v.rol_vehiculo,
                         "grupo_vehiculo_id": str(v.grupo_vehiculo_id) if v.grupo_vehiculo_id else None,
                         "equipos_declarados": v.equipos_declarados or [],
@@ -219,6 +229,24 @@ class GaritaBundleView(APIView):
                     }
                     for s in seed_rows
                 ],
+                "vehiculos_catalogo": {
+                    "tipos": [
+                        {"value": code, "label": label}
+                        for code, label in MarcaVehiculo.TIPOS_VEHICULO
+                    ],
+                    "marcas": [
+                        {
+                            "id": str(m.id),
+                            "tipo_vehiculo": m.tipo_vehiculo,
+                            "nombre": m.nombre,
+                            "modelos": [
+                                {"id": str(mod.id), "nombre": mod.nombre}
+                                for mod in m.modelos.all()
+                            ],
+                        }
+                        for m in marcas_vehiculo
+                    ],
+                },
             }
         })
 
@@ -360,6 +388,8 @@ class OutboxSyncView(APIView):
             estado='EN_INSTALACIONES',
             tipo_ingreso='VEHICULAR' if payload.get('placa_vehiculo') else 'PEATONAL',
             placa_vehiculo=(payload.get('placa_vehiculo') or '').upper(),
+            vehiculo_marca_modelo=(payload.get('vehiculo_marca_modelo') or '').strip().upper()[:80],
+            vehiculo_color=(payload.get('vehiculo_color') or '').strip().upper()[:40],
             rol_vehiculo=payload.get('rol_vehiculo') or 'N/A',
             grupo_vehiculo_id=payload.get('grupo_vehiculo_id') or None,
             equipos_declarados=payload.get('equipos_declarados') or [],
@@ -457,6 +487,40 @@ class SalidaGrupalView(APIView):
         return Response({"data": {"cerradas": cerradas, "carnet_extraviado": carnet_extraviado}})
 
 
+def _parse_bool_config(val, default=True) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, dict) and 'activa' in val:
+        return bool(val['activa'])
+    if isinstance(val, str):
+        return val.strip().lower() in ('true', '1', 'si', 'yes', 'on')
+    return default
+
+
+def get_alerta_estadia_settings(sede_id) -> dict:
+    """Obtiene si la alerta de estadía está activa y su umbral en minutos para la sede."""
+    activa = True
+    tiempo_max_minutos = 120
+    try:
+        configs = {
+            c.clave: c.valor
+            for c in ConfiguracionSede.objects.filter(
+                sede_id=sede_id,
+                clave__in=['ALERTA_ESTADIA_ACTIVA', 'TIEMPO_MAX_VISITA_MIN'],
+            )
+        }
+        if 'ALERTA_ESTADIA_ACTIVA' in configs:
+            activa = _parse_bool_config(configs['ALERTA_ESTADIA_ACTIVA'], default=True)
+        if 'TIEMPO_MAX_VISITA_MIN' in configs:
+            raw_min = configs['TIEMPO_MAX_VISITA_MIN']
+            if isinstance(raw_min, dict) and 'minutos' in raw_min:
+                raw_min = raw_min['minutos']
+            tiempo_max_minutos = max(15, min(1440, int(raw_min)))
+    except Exception:
+        pass
+    return {'activa': activa, 'tiempo_max_minutos': tiempo_max_minutos}
+
+
 class KpisResumenView(APIView):
     """
     GET /api/sedes/{sede_id}/kpis/resumen/
@@ -500,17 +564,112 @@ class KpisResumenView(APIView):
                 qs = qs.filter(sede_unidad__area_id=request.query_params['area_id'])
 
         hoy = timezone.localdate()
-        limite_excedido = timezone.now() - timedelta(hours=2)
+        estadia_cfg = get_alerta_estadia_settings(sede_id)
+        if estadia_cfg['activa']:
+            limite_excedido = timezone.now() - timedelta(minutes=estadia_cfg['tiempo_max_minutos'])
+            tiempo_excedido = qs.filter(estado='EN_INSTALACIONES', hora_entrada__lt=limite_excedido).count()
+        else:
+            tiempo_excedido = 0
 
         resumen = {
             "visitas_activas": qs.filter(estado='EN_INSTALACIONES').count(),
             "entradas_hoy": qs.filter(hora_entrada__date=hoy).count(),
             "pre_registros_hoy": qs.filter(estado='PRE_REGISTRADO', fecha_cita=hoy).count(),
             "contingencias_hoy": qs.filter(hora_entrada__date=hoy, origen='CONTINGENCIA').count(),
-            "tiempo_excedido": qs.filter(estado='EN_INSTALACIONES', hora_entrada__lt=limite_excedido).count(),
+            "tiempo_excedido": tiempo_excedido,
+            "alerta_estadia_activa": estadia_cfg['activa'],
+            "tiempo_max_visita_min": estadia_cfg['tiempo_max_minutos'],
         }
 
         if not has_dynamic_filter:
             cache.set(cache_key, resumen, timeout=30)
 
         return Response({"data": resumen, "scope": scope, "cached": False})
+
+
+class AlertaEstadiaView(APIView):
+    """
+    GET / PATCH /api/sedes/{sede_id}/alerta-estadia/
+    Permite activar o apagar la alerta de estadía de la sede y ajustar el umbral en minutos.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'get': ['visitantes.ver'],
+        'patch': ['config.editar', 'alertas.resolver'],
+    }
+
+    def get(self, request, sede_id):
+        cfg = get_alerta_estadia_settings(sede_id)
+        visitas_excedidas = []
+        if cfg['activa']:
+            limite = timezone.now() - timedelta(minutes=cfg['tiempo_max_minutos'])
+            qs = (
+                Visita.objects.filter(
+                    sede_id=sede_id,
+                    estado='EN_INSTALACIONES',
+                    hora_entrada__lt=limite,
+                )
+                .select_related('visitante', 'carnet', 'sede_unidad')
+                .order_by('hora_entrada')[:50]
+            )
+            ahora = timezone.now()
+            for v in qs:
+                mins = int((ahora - v.hora_entrada).total_seconds() // 60) if v.hora_entrada else 0
+                visitas_excedidas.append({
+                    'id': str(v.id),
+                    'codigo_visita': v.codigo_visita,
+                    'visitante_nombre': v.visitante.nombre_completo,
+                    'visitante_dni': v.visitante.dni,
+                    'carnet_numero': v.carnet.numero if v.carnet else None,
+                    'oficina': v.sede_unidad.nombre_local if v.sede_unidad else (v.departamento.nombre if v.departamento_id else ''),
+                    'hora_entrada': v.hora_entrada.isoformat() if v.hora_entrada else None,
+                    'minutos_estadia': mins,
+                })
+        return Response({
+            'data': {
+                'activa': cfg['activa'],
+                'tiempo_max_minutos': cfg['tiempo_max_minutos'],
+                'visitas_excedidas': visitas_excedidas,
+            }
+        })
+
+    def patch(self, request, sede_id):
+        sede = Sede.objects.filter(id=sede_id, activa=True).first()
+        if not sede:
+            return Response({"error": "Sede no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+        if 'activa' in request.data:
+            activa_val = bool(request.data['activa'])
+            ConfiguracionSede.objects.update_or_create(
+                sede=sede,
+                clave='ALERTA_ESTADIA_ACTIVA',
+                defaults={
+                    'valor': 'true' if activa_val else 'false',
+                    'descripcion': 'Activa o apaga las alertas y conteo por tiempo de estadía excedido en la sede',
+                },
+            )
+
+        if 'tiempo_max_minutos' in request.data:
+            try:
+                mins = int(request.data['tiempo_max_minutos'])
+            except (TypeError, ValueError):
+                return Response(
+                    {"error": "tiempo_max_minutos debe ser un número entero."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if mins < 15 or mins > 1440:
+                return Response(
+                    {"error": "tiempo_max_minutos debe estar entre 15 y 1440 minutos (24h)."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            ConfiguracionSede.objects.update_or_create(
+                sede=sede,
+                clave='TIEMPO_MAX_VISITA_MIN',
+                defaults={
+                    'valor': str(mins),
+                    'descripcion': 'Tiempo máximo estándar de estadía en minutos',
+                },
+            )
+
+        _invalidate_kpi_cache(sede)
+        return self.get(request, sede_id)

@@ -122,7 +122,22 @@ def user_has_sede_access(user, sede_id) -> bool:
         if user.organizacion_id:
             qs = qs.filter(organizacion_id=user.organizacion_id)
         return qs.exists()
-    return user.sedes_asignadas.filter(sede_id=sede_id, sede__activa=True).exists()
+    if user.sedes_asignadas.filter(sede_id=sede_id, sede__activa=True).exists():
+        return True
+    sede_obj = Sede.objects.filter(id=sede_id, activa=True).first()
+    if not sede_obj:
+        return False
+    for us in user.sedes_asignadas.select_related('sede').filter(sede__activa=True):
+        if us.sede.organizacion_id != sede_obj.organizacion_id:
+            continue
+        alcance = getattr(us, 'tipo_alcance', 'SEDE') or 'SEDE'
+        if alcance in ('GLOBAL', 'AREA_FUNCIONAL'):
+            return True
+        if alcance == 'ESTADO' and (us.estado_alcance or us.sede.estado) == sede_obj.estado:
+            return True
+        if alcance == 'SEDE' and str(sede_id) in get_descendant_sede_ids(str(us.sede_id)):
+            return True
+    return False
 
 
 def get_role_permissions_from_db(rol: str, organizacion_id=None) -> list[str]:
@@ -155,6 +170,18 @@ def get_user_permissions(user, sede_id=None) -> set[str]:
 
     if sede_id:
         us = user.sedes_asignadas.filter(sede_id=sede_id, sede__activa=True).first()
+        if not us:
+            sede_obj = Sede.objects.filter(id=sede_id, activa=True).first()
+            if sede_obj:
+                for cand in user.sedes_asignadas.select_related('sede').filter(sede__activa=True):
+                    if cand.sede.organizacion_id != sede_obj.organizacion_id:
+                        continue
+                    alcance = getattr(cand, 'tipo_alcance', 'SEDE') or 'SEDE'
+                    if alcance in ('GLOBAL', 'AREA_FUNCIONAL') or (
+                        alcance == 'ESTADO' and (cand.estado_alcance or cand.sede.estado) == sede_obj.estado
+                    ) or (alcance == 'SEDE' and str(sede_id) in get_descendant_sede_ids(str(cand.sede_id))):
+                        us = cand
+                        break
         if us:
             rol_perms = set(get_role_permissions_from_db(normalize_role(us.rol), org_id))
             extra = set(us.permisos_extra or [])

@@ -3,6 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Button, Card, Input, Select, Badge, Modal, DataTable } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
+import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import {
   UserCheck,
   Search,
@@ -237,7 +238,9 @@ export const ReceptionPage: React.FC = () => {
           tipo_documento: (v.visitante_tipo_documento || 'V') as any,
           visitante_nombre: v.visitante_nombre || '',
           telefono: '',
-          departamento: v.departamento_nombre || '',
+          departamento: v.sede_unidad_nombre
+            ? `${v.sede_unidad_nombre}${v.area_naturaleza ? ` [${v.area_naturaleza}]` : ''}`
+            : v.departamento_nombre || '',
           anfitrion: v.anfitrion_nombre || '',
           hora_estimada: v.hora_cita_estimada ? String(v.hora_cita_estimada).slice(0, 5) : '09:00',
           motivo: v.empresa_procedencia
@@ -260,12 +263,14 @@ export const ReceptionPage: React.FC = () => {
           tipo_documento: v.visitante_tipo_documento || 'V',
           sede_codigo: v.sede_codigo || sedeActiva?.codigo || '',
           sede_nombre: v.sede_nombre || sedeActiva?.nombre || '',
-          departamento: v.departamento_nombre || '',
+          departamento: v.sede_unidad_nombre
+            ? `${v.sede_unidad_nombre}${v.area_naturaleza ? ` [${v.area_naturaleza}]` : ''}`
+            : v.departamento_nombre || '',
           anfitrion: v.anfitrion_nombre || '',
           carnet_numero: v.carnet_numero || '—',
           tipo_ingreso: v.tipo_ingreso === 'VEHICULAR' ? 'VEHICULAR' : 'PEATONAL',
           puesto_codigo: v.puesto_codigo || undefined,
-          placa: v.placa || undefined,
+          placa: v.placa ? [v.placa, (v as any).vehiculo_marca_modelo, (v as any).vehiculo_color].filter(Boolean).join(' · ') : undefined,
           hora_entrada: formatHoraVisitaSegura(v.hora_entrada),
           hora_salida: v.hora_salida ? formatHoraVisitaSegura(v.hora_salida) : undefined,
           motivo_categoria: v.motivo_categoria || undefined,
@@ -869,15 +874,18 @@ export const ReceptionPage: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-6 h-6 text-primary" /> Recepción y Control de Acceso
+            <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+              <UserCheck className="w-6 h-6" style={{ color: 'var(--color-primary)' }} /> Recepción y Control de Acceso
             </h2>
             <Badge variant="info">{sedeActiva?.codigo || 'HV-CEN'}</Badge>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             Registro inteligente con autocompletado por Cédula, detección de Citas Previas y asignación de carnets.
           </p>
         </div>
@@ -1671,32 +1679,40 @@ export const ReceptionPage: React.FC = () => {
               </div>
 
               {tipoIngreso === 'VEHICULAR' && (
-                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in duration-150">
-                  <Input
-                    label="Placa del Vehículo"
-                    placeholder="Ej. AB123CD"
-                    value={placaVehiculo}
-                    onChange={(e) => setPlacaVehiculo(e.target.value)}
-                    required
-                  />
-                  <Select
-                    label="Puesto de Estacionamiento"
-                    value={puesto}
-                    onChange={(value) => setPuesto(value)}
-                    options={puestosDisponibles}
-                  />
-                  <Input
-                    label="Marca / Modelo (Opcional)"
-                    placeholder="Ej. TOYOTA COROLLA"
+                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 space-y-3 animate-in fade-in duration-150">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      label="Placa del Vehículo"
+                      placeholder="Ej. AB123CD"
+                      value={placaVehiculo}
+                      onChange={(e) => setPlacaVehiculo(e.target.value)}
+                      required
+                    />
+                    <Select
+                      label="Puesto de Estacionamiento"
+                      value={puesto}
+                      onChange={(value) => setPuesto(value)}
+                      options={puestosDisponibles}
+                    />
+                  </div>
+                  <VehiculoCatalogoSelector
+                    sedeId={sedeActiva?.id}
                     value={marcaModelo}
-                    onChange={(e) => setMarcaModelo(e.target.value)}
+                    onChange={setMarcaModelo}
                   />
-                  <Input
-                    label="Color (Opcional)"
-                    placeholder="Ej. BLANCO"
-                    value={colorVehiculo}
-                    onChange={(e) => setColorVehiculo(e.target.value)}
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      label="Color (Opcional)"
+                      placeholder="Ej. BLANCO"
+                      value={colorVehiculo}
+                      onChange={(e) => setColorVehiculo(e.target.value)}
+                    />
+                    <div className="flex items-end pb-1">
+                      <span className="text-xs text-slate-600">
+                        Vehículo: <strong>{marcaModelo || 'Sin especificar'}</strong>
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
 

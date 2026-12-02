@@ -250,22 +250,30 @@ export const NAVEGACION_CONFIG: NavItemConfig[] = [
     permisosRequeridos: ['reportes.ver'],
   },
   {
-    label: 'Alertas WhatsApp',
-    path: '/alertas',
-    icon: null,
-    permisosRequeridos: ['alertas.ver'],
-  },
-  {
-    label: 'Notificaciones (SMS)',
-    path: '/notificaciones',
-    icon: null,
-    permisosRequeridos: ['notificaciones.ver'],
-  },
-  {
     label: 'Auditoría e Incidentes',
     path: '/auditoria',
     icon: null,
     permisosRequeridos: ['auditoria.ver'],
+  },
+  {
+    label: 'Organización',
+    path: '/organizacion',
+    icon: null,
+    permisosRequeridos: ['admin.organizacion.ver'],
+    soloSuperAdmin: true,
+  },
+  {
+    label: 'Gestión de Sedes',
+    path: '/sedes',
+    icon: null,
+    permisosRequeridos: ['admin.sedes.ver'],
+    soloSuperAdmin: true,
+  },
+  {
+    label: 'Configuración Sede',
+    path: '/configuracion',
+    icon: null,
+    permisosRequeridos: ['admin.config.ver'],
   },
   {
     label: 'Gestión de Usuarios',
@@ -280,30 +288,10 @@ export const NAVEGACION_CONFIG: NavItemConfig[] = [
     permisosRequeridos: ['admin.roles.ver'],
   },
   {
-    label: 'Configuración Sede',
-    path: '/configuracion',
-    icon: null,
-    permisosRequeridos: ['admin.config.ver'],
-  },
-  {
-    label: 'Organización',
-    path: '/organizacion',
-    icon: null,
-    permisosRequeridos: ['admin.organizacion.ver'],
-    soloSuperAdmin: true,
-  },
-  {
     label: 'Administración de Roles',
     path: '/admin/roles',
     icon: null,
     permisosRequeridos: ['admin.roles.ver', 'admin.roles.asignar', 'admin.roles.editar'],
-    soloSuperAdmin: true,
-  },
-  {
-    label: 'Gestión de Sedes',
-    path: '/sedes',
-    icon: null,
-    permisosRequeridos: ['admin.sedes.ver'],
     soloSuperAdmin: true,
   },
 ];

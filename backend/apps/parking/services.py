@@ -4,7 +4,7 @@ Servicios de dominio para Estacionamiento con anclaje geográfico obligatorio a 
 import re
 from django.db import transaction
 
-from .models import ZonaEstacionamiento, PuestoEstacionamiento, Estacionamiento
+from .models import ZonaEstacionamiento, PuestoEstacionamiento, Estacionamiento, CroquisEstacionamiento
 
 
 def zona_desde_codigo(codigo: str, zona_declarada: str | None = None) -> str:
@@ -15,7 +15,7 @@ def zona_desde_codigo(codigo: str, zona_declarada: str | None = None) -> str:
     return f"ZONA {prefijo}"[:50]
 
 
-def sincronizar_puestos_croquis(sede, documento: dict) -> dict:
+def sincronizar_puestos_croquis(sede, documento: dict, croquis_id=None) -> dict:
     """
     Sincroniza los puestos del croquis con ZonaEstacionamiento/PuestoEstacionamiento de la sede.
     - Crea zonas y puestos nuevos.
@@ -58,9 +58,20 @@ def sincronizar_puestos_croquis(sede, documento: dict) -> dict:
                 PuestoEstacionamiento.objects.create(zona=zona, numero=code)
                 creados += 1
 
+        # Conservar puestos que pertenecen a otros sub-estacionamientos activos de la misma sede
+        todos_los_codigos_sede = set(codigos_vistos)
+        otros_qs = CroquisEstacionamiento.objects.filter(sede=sede, activo=True)
+        if croquis_id is not None:
+            otros_qs = otros_qs.exclude(id=croquis_id)
+        for otro in otros_qs:
+            for op in (otro.documento or {}).get('puestos') or []:
+                oc = str(op.get('code') or '').strip().upper()
+                if oc:
+                    todos_los_codigos_sede.add(oc)
+
         eliminados = 0
         omitidos = []
-        for obsoleto in PuestoEstacionamiento.objects.filter(zona__sede=sede).exclude(numero__in=codigos_vistos):
+        for obsoleto in PuestoEstacionamiento.objects.filter(zona__sede=sede).exclude(numero__in=todos_los_codigos_sede):
             if obsoleto.reservas.exists():
                 omitidos.append(obsoleto.numero)
                 continue

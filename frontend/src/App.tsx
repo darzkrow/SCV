@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from './features/auth/LoginPage';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { ProtectedRoute } from './features/auth/ProtectedRoute';
 import { AppLayout } from './components/layout/AppLayout';
 import { DashboardPage } from './features/dashboard/DashboardPage';
@@ -12,8 +13,6 @@ import { BadgesPage } from './features/badges/BadgesPage';
 import { ParkingPage } from './features/parking/ParkingPage';
 import { NovedadesPage } from './features/novedades/NovedadesPage';
 import { ReportsPage } from './features/reports/ReportsPage';
-import { AlertsPage } from './features/alerts/AlertsPage';
-import { NotificationsPage } from './features/notifications/NotificationsPage';
 import { AuditPage } from './features/audit/AuditPage';
 import { UsuariosPage } from './features/users/UsuariosPage';
 import { RolesPage } from './features/users/RolesPage';
@@ -24,12 +23,13 @@ import { SedesPage } from './features/sedes/SedesPage';
 
 export default function App() {
   return (
-    <BrowserRouter
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true,
-      }}
-    >
+    <ThemeProvider>
+      <BrowserRouter
+        future={{
+          v7_startTransition: true,
+          v7_relativeSplatPath: true,
+        }}
+      >
       <Routes>
         {/* Ruta pública de acceso */}
         <Route path="/login" element={<LoginPage />} />
@@ -47,8 +47,6 @@ export default function App() {
             <Route path="/estacionamiento" element={<ParkingPage />} />
             <Route path="/novedades" element={<NovedadesPage />} />
             <Route path="/reportes" element={<ReportsPage />} />
-            <Route path="/alertas" element={<AlertsPage />} />
-            <Route path="/notificaciones" element={<NotificationsPage />} />
             <Route path="/auditoria" element={<AuditPage />} />
             <Route path="/usuarios" element={<UsuariosPage />} />
             <Route path="/roles" element={<RolesPage />} />
@@ -62,6 +60,7 @@ export default function App() {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
-    </BrowserRouter>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

@@ -37,6 +37,7 @@ class EntradaNovedadSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'turno', 'numero_entrada', 'tipo', 'tipo_display',
             'severidad', 'severidad_display', 'guardia', 'guardia_nombre', 'guardia_username',
+            'reportado_por_nombre', 'reportado_por_dni',
             'created_at', 'descripcion', 'acciones_tomadas', 'ubicacion', 'ubicacion_nombre',
             'visita_ref', 'vehiculo_ref', 'alerta_ref',
             'corrige_a', 'corrige_a_numero', 'is_locked', 'entry_hash', 'hash_valido',
@@ -76,7 +77,8 @@ class EntradaNovedadCreateSerializer(serializers.ModelSerializer):
         model = EntradaNovedad
         fields = [
             'tipo', 'severidad', 'descripcion', 'acciones_tomadas',
-            'ubicacion', 'visita_ref', 'vehiculo_ref', 'alerta_ref', 'adjuntos',
+            'ubicacion', 'reportado_por_nombre', 'reportado_por_dni',
+            'visita_ref', 'vehiculo_ref', 'alerta_ref', 'adjuntos',
         ]
 
     def validate_ubicacion(self, value):
@@ -136,6 +138,7 @@ class EntradaNovedadListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'numero_entrada', 'tipo', 'tipo_display',
             'severidad', 'severidad_display', 'guardia_nombre',
+            'reportado_por_nombre', 'reportado_por_dni',
             'created_at', 'descripcion', 'acciones_tomadas',
             'ubicacion_nombre', 'entry_hash', 'is_locked',
         ]

@@ -3,7 +3,7 @@
  * Provides branding config, theme tokens, and theme management functions
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import type {
   BrandingConfig,
   ThemeTokens,
@@ -18,6 +18,14 @@ import {
   applyThemeTokens, 
   loadCachedBranding,
 } from '../services/branding';
+import {
+  DEFAULT_USER_THEME,
+  applyUserThemeToDocument,
+  type UserThemePreferences,
+} from '../config/themePresets';
+import { loadLocalUserTheme, saveLocalUserTheme } from '../services/userThemeStorage';
+import { getUserThemeConfig, saveUserThemeConfig } from '../api/theme';
+import { useAuthStore } from '../stores/authStore';
 
 interface ThemeProviderProps {
   children: ReactNode;
@@ -45,6 +53,71 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [tokens, setTokens] = useState<ThemeTokens | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
+  const authUser = useAuthStore((s) => s.user);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const [userTheme, setUserThemeState] = useState<UserThemePreferences>(() =>
+    loadLocalUserTheme(authUser?.id)
+  );
+  const userThemeRef = useRef<UserThemePreferences>(userTheme);
+  userThemeRef.current = userTheme;
+  const [isDark, setIsDark] = useState<boolean>(false);
+
+  const previewUserTheme = useCallback(
+    (next: UserThemePreferences) => {
+      setUserThemeState(next);
+      const darkNow = applyUserThemeToDocument(next);
+      setIsDark(darkNow);
+    },
+    []
+  );
+
+  const persistUserTheme = useCallback(
+    async (next: UserThemePreferences) => {
+      setUserThemeState(next);
+      saveLocalUserTheme(next, authUser?.id);
+      const darkNow = applyUserThemeToDocument(next);
+      setIsDark(darkNow);
+      if (isAuthenticated) {
+        try {
+          await saveUserThemeConfig(next);
+        } catch {
+          // Persiste localmente si está offline
+        }
+      }
+    },
+    [authUser?.id, isAuthenticated]
+  );
+
+  useEffect(() => {
+    const local = loadLocalUserTheme(authUser?.id);
+    setUserThemeState(local);
+    setIsDark(applyUserThemeToDocument(local));
+
+    if (isAuthenticated && authUser?.id) {
+      getUserThemeConfig()
+        .then((remote) => {
+          const merged: UserThemePreferences = {
+            preset_id: remote.preset_id || DEFAULT_USER_THEME.preset_id,
+            mode: remote.mode || DEFAULT_USER_THEME.mode,
+            primary_color: remote.primary_color || DEFAULT_USER_THEME.primary_color,
+            border_radius: remote.border_radius || DEFAULT_USER_THEME.border_radius,
+            density: remote.density || DEFAULT_USER_THEME.density,
+          };
+          setUserThemeState(merged);
+          saveLocalUserTheme(merged, authUser.id);
+          setIsDark(applyUserThemeToDocument(merged));
+        })
+        .catch(() => {});
+    }
+  }, [authUser?.id, isAuthenticated]);
+
+  useEffect(() => {
+    if (userTheme.mode !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = () => setIsDark(applyUserThemeToDocument(userTheme));
+    mq.addEventListener?.('change', handler);
+    return () => mq.removeEventListener?.('change', handler);
+  }, [userTheme]);
 
   /**
    * Apply theme tokens to document root
@@ -56,6 +129,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     const newTokens = transformBrandingToTokens(brandingToUse);
     setTokens(newTokens);
     applyThemeTokens(newTokens);
+    applyUserThemeToDocument(userThemeRef.current);
   }, [branding]);
 
   /**
@@ -121,6 +195,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
       setBranding(newBranding);
       setTokens(newTokens);
       applyThemeTokens(newTokens);
+      applyUserThemeToDocument(userThemeRef.current);
     } catch (err) {
       const error = err instanceof Error ? err : new Error('Failed to refresh theme');
       setError(error);
@@ -146,6 +221,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
         setBranding(cached.branding);
         setTokens(cached.tokens);
         applyThemeTokens(cached.tokens);
+        applyUserThemeToDocument(userThemeRef.current);
         setLoading(false);
       }
 
@@ -156,6 +232,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
           setBranding(newBranding);
           setTokens(newTokens);
           applyThemeTokens(newTokens);
+          applyUserThemeToDocument(userThemeRef.current);
         }
       } catch (err) {
         // If no cache and API fails, use defaults
@@ -166,6 +243,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
           setBranding(DEFAULT_BRANDING_CONFIG);
           setTokens(defaultTokens);
           applyThemeTokens(defaultTokens);
+          applyUserThemeToDocument(userThemeRef.current);
         }
       } finally {
         if (mounted) {
@@ -181,13 +259,22 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     };
   }, []);
 
-  const value: ThemeContextValue = {
+  const value: ThemeContextValue & {
+    userTheme: UserThemePreferences;
+    isDark: boolean;
+    previewUserTheme: (next: UserThemePreferences) => void;
+    persistUserTheme: (next: UserThemePreferences) => Promise<void>;
+  } = {
     branding,
     tokens,
     loading,
     error,
     applyTheme,
     refreshTheme,
+    userTheme,
+    isDark,
+    previewUserTheme,
+    persistUserTheme,
   };
 
   return (
@@ -196,6 +283,21 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     </ThemeContext.Provider>
   );
 };
+
+export function useUserTheme() {
+  const ctx = useContext(ThemeContext) as ThemeContextValue & {
+    userTheme?: UserThemePreferences;
+    isDark?: boolean;
+    previewUserTheme?: (next: UserThemePreferences) => void;
+    persistUserTheme?: (next: UserThemePreferences) => Promise<void>;
+  };
+  return {
+    userTheme: ctx?.userTheme || DEFAULT_USER_THEME,
+    isDark: ctx?.isDark ?? false,
+    previewUserTheme: ctx?.previewUserTheme || (() => {}),
+    persistUserTheme: ctx?.persistUserTheme || (async () => {}),
+  };
+}
 
 /**
  * Hook to access theme context

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Constancia de Asiento #{{ entrada.numero_entrada }} - {{ turno.numero_folio }}</title>
+</head>
+<body>
+    <div class="header">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h1 style="margin: 0; color: {{ branding.colorPrimary }};">{{ branding.nombreSistema }} · {{ branding.nombreCorto }}</h1>
+                <p style="margin: 4px 0 0 0; font-size: 10pt; color: #475569;">Constancia Individual de Asiento — Libro Digital de Novedades</p>
+            </div>
+            <div style="text-align: right; font-size: 10pt;">
+                <strong>Folio:</strong> {{ turno.numero_folio }}<br>
+                <strong>Asiento:</strong> #{{ entrada.numero_entrada }}<br>
+                <strong>Sede:</strong> {{ branding.sedeNombre }} ({{ branding.sedeCodigo }})<br>
+                <strong>Turno:</strong> {{ turno.get_turno_display }} · {{ turno.fecha|date:"d/m/Y" }}
+            </div>
+        </div>
+    </div>
+
+    <table>
+        <tbody>
+            <tr>
+                <th style="width: 28%;">Fecha y Hora del Asiento</th>
+                <td>{{ entrada.created_at|date:"d/m/Y H:i:s" }}</td>
+            </tr>
+            <tr>
+                <th>Tipo / Severidad</th>
+                <td>{{ entrada.get_tipo_display }} — <strong>{{ entrada.get_severidad_display }}</strong></td>
+            </tr>
+            <tr>
+                <th>Ubicación en Sede</th>
+                <td>{{ entrada.ubicacion.nombre|default:"—" }}</td>
+            </tr>
+            <tr>
+                <th>Vigilante / Personal en Ronda</th>
+                <td>
+                    <strong>{{ entrada.reportado_por_nombre|default:entrada.guardia.get_full_name|default:entrada.guardia.username }}</strong>
+                    {% if entrada.reportado_por_dni %} (DNI: {{ entrada.reportado_por_dni }}){% endif %}
+                </td>
+            </tr>
+            <tr>
+                <th>Registrado en Sistema por</th>
+                <td>{{ entrada.guardia.get_full_name|default:entrada.guardia.username }}</td>
+            </tr>
+            <tr>
+                <th>Descripción de los Hechos</th>
+                <td style="white-space: pre-wrap;">{{ entrada.descripcion }}</td>
+            </tr>
+            <tr>
+                <th>Acciones Tomadas</th>
+                <td style="white-space: pre-wrap;">{{ entrada.acciones_tomadas|default:"—" }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="footer">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px;">
+            <div>
+                <strong>Hash de Integridad (SHA-256):</strong><br>
+                <code style="font-size: 8pt; word-break: break-all;">{{ entrada.entry_hash }}</code><br>
+                <small>Estado del Asiento: {% if entrada.is_locked %}Sellado e Inmutable{% else %}Abierto{% endif %}</small>
+            </div>
+            <div class="qr-container" style="margin: 0;">
+                <img src="data:image/png;base64,{{ qr_base64 }}" alt="QR Asiento" style="max-width: 100px;">
+            </div>
+        </div>
+        <hr style="margin: 12px 0; border-color: #ddd;">
+        <p style="text-align: center; font-size: 9pt; color: #666; margin: 0;">
+            {{ leyenda_legal }}<br>
+            Documento generado: {{ fecha_generacion|date:"d/m/Y H:i" }} · Sistema {{ branding.nombreSistema }}
+        </p>
+    </div>
+</body>
+</html>

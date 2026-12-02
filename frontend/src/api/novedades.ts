@@ -101,6 +101,28 @@ export const crearEntrada = async (
   return response.data.data;
 };
 
+/** Generar y descargar PDF individual de un asiento */
+export const generarEntradaPDF = async (sedeId: string, entradaId: string): Promise<Blob> => {
+  const response = await apiClient.get(`/sedes/${sedeId}/novedades/entradas/${entradaId}/pdf/`, {
+    responseType: 'blob',
+  });
+  return response.data;
+};
+
+/** Asentar Fe de Erratas vinculada a un asiento existente (sin modificar el original) */
+export const crearFeErratas = async (
+  sedeId: string,
+  entradaId: string,
+  descripcion: string,
+  motivo = ''
+): Promise<EntradaNovedad> => {
+  const response = await apiClient.patch(`/sedes/${sedeId}/novedades/entradas/${entradaId}/`, {
+    descripcion,
+    motivo,
+  });
+  return response.data.data;
+};
+
 /** Validar QR de un folio (endpoint público) */
 export const validarQR = async (
   folio: string,

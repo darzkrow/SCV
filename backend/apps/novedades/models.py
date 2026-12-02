@@ -104,6 +104,14 @@ class EntradaNovedad(SedeModelBase):
     # Autoría y tiempo — INMUTABLES tras creación
     guardia = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                 related_name='novedades_registradas')
+    reportado_por_nombre = models.CharField(
+        max_length=150, blank=True, default='',
+        verbose_name='Vigilante / Personal que reporta la ronda'
+    )
+    reportado_por_dni = models.CharField(
+        max_length=30, blank=True, default='',
+        verbose_name='DNI del vigilante que reporta'
+    )
     created_at = models.DateTimeField(auto_now_add=True)  # Timestamp servidor al crear (inmutable)
     
     # Contenido
@@ -162,8 +170,13 @@ class EntradaNovedad(SedeModelBase):
         # Auto-poblar sede_id desde el turno si no está establecido
         if not self.sede_id and self.turno_id:
             self.sede_id = self.turno.sede_id
-        
+
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.is_locked:
+            raise ValueError("Asiento inmutable: no se puede eliminar un registro del libro de novedades.")
+        return super().delete(*args, **kwargs)
 
 
 class AdjuntoNovedad(TimeStampedModel):

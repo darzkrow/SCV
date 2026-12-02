@@ -284,6 +284,13 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
     
     filterset_class = EntradaNovedadFilter
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+    permission_map = {
+        'list': ['novedades.ver'],
+        'retrieve': ['novedades.ver'],
+        'create': ['novedades.crear'],
+        'partial_update': ['novedades.crear'],
+        'pdf': ['novedades.pdf', 'novedades.ver'],
+    }
     
     def get_queryset(self, request, sede_id):
         return EntradaNovedad.objects.filter(
@@ -358,6 +365,13 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
 
                 validated = dict(serializer.validated_data)
                 adjuntos_files = validated.pop('adjuntos', [])
+                if not (validated.get('reportado_por_nombre') or '').strip():
+                    validated['reportado_por_nombre'] = (
+                        request.user.get_full_name() or request.user.username
+                    )
+                else:
+                    validated['reportado_por_nombre'] = validated['reportado_por_nombre'].strip()
+                validated['reportado_por_dni'] = (validated.get('reportado_por_dni') or '').strip()
 
                 # Crear entrada
                 entrada = EntradaNovedad.objects.create(
@@ -406,6 +420,27 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         
         serializer = EntradaNovedadSerializer(entrada)
         return Response({"data": serializer.data})
+
+    @action(detail=True, methods=['get'], url_path='pdf')
+    def pdf(self, request, sede_id=None, pk=None):
+        """Genera y descarga el PDF individual de un asiento del libro de novedades."""
+        try:
+            entrada = self.get_queryset(request, sede_id).get(id=pk)
+        except EntradaNovedad.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Asiento no encontrado."}}, status=404)
+
+        try:
+            pdf_bytes, hmac_hash = PDFService.generate_entrada_pdf(entrada)
+        except Exception as e:
+            logger.exception(f"Error generando PDF del asiento: {e}")
+            return Response({"error": {"code": "INTERNAL_ERROR", "message": "Error generando PDF del asiento."}}, status=500)
+
+        from django.http import HttpResponse
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        filename = f"asiento_{entrada.turno.numero_folio}_n{entrada.numero_entrada}.pdf"
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['X-PDF-HMAC'] = hmac_hash
+        return response
     
     def partial_update(self, request, sede_id=None, pk=None):
         """

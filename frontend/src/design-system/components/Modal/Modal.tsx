@@ -10,6 +10,7 @@ export interface ModalProps {
   description?: string;
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
   showCloseButton?: boolean;
   closeOnOverlayClick?: boolean;
   closeOnEscape?: boolean;
@@ -22,12 +23,14 @@ export const Modal: React.FC<ModalProps> = ({
   title,
   description,
   children,
-  size = 'md',
+  size,
+  maxWidth,
   showCloseButton = true,
   closeOnOverlayClick = true,
   closeOnEscape = true,
   className = '',
 }) => {
+  const effectiveSize = size || maxWidth || 'md';
   const modalRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<HTMLElement | null>(null);
 
@@ -117,11 +120,11 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isOpen) return null;
 
   const sizeStyles = {
-    sm: 'max-w-sm',
-    md: 'max-w-md',
-    lg: 'max-w-lg',
-    xl: 'max-w-xl',
-    full: 'max-w-4xl',
+    sm: 'max-w-md',
+    md: 'max-w-2xl',
+    lg: 'max-w-4xl',
+    xl: 'max-w-5xl',
+    full: 'max-w-7xl',
   };
 
   const modalContent = (
@@ -132,13 +135,13 @@ export const Modal: React.FC<ModalProps> = ({
     >
       {/* Overlay */}
       <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
         onClick={handleOverlayClick}
         aria-hidden="true"
       />
 
       {/* Modal Container */}
-      <div className="flex min-h-full items-center justify-center p-4">
+      <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
         <div
           ref={modalRef}
           role="dialog"
@@ -146,8 +149,9 @@ export const Modal: React.FC<ModalProps> = ({
           aria-labelledby={title ? 'modal-title' : undefined}
           aria-describedby={description ? 'modal-description' : undefined}
           className={cn(
-            'relative w-full transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 shadow-xl transition-all',
-            sizeStyles[size]
+            'relative w-full flex flex-col max-h-[90vh] transform overflow-hidden border shadow-2xl transition-all',
+            sizeStyles[effectiveSize],
+            className
           )}
           style={{
             backgroundColor: 'var(--color-surface-card)',

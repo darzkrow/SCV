@@ -9,7 +9,6 @@ import { Link } from 'react-router-dom';
 import { getVisitasActivas } from '../../api/visitors';
 import { getCarnetsDisponibles } from '../../api/badges';
 import { getPuestosActivos } from '../../api/parking';
-import { getAlertasActivas } from '../../api/alerts';
 import { getKpisResumen, type KpisResumen } from '../../api/garita';
 
 export const DashboardPage: React.FC = () => {
@@ -19,7 +18,6 @@ export const DashboardPage: React.FC = () => {
   const canVerVisitas = tienePermiso('visitantes.ver');
   const canVerCarnets = tienePermiso('carnets.ver');
   const canVerParking = tienePermiso('parking.ver');
-  const canVerAlertas = tienePermiso('alertas.ver');
   const canCheckIn = tienePermiso(['visitantes.crear', 'visitantes.checkin']);
   const canVerNovedades = tienePermiso('novedades.ver');
 
@@ -27,7 +25,6 @@ export const DashboardPage: React.FC = () => {
     visitasActivas: '--',
     carnetsDisponibles: '--',
     vehiculosSitio: '--',
-    alertasActivas: '0',
   });
   const [kpiResumen, setKpiResumen] = useState<KpisResumen | null>(null);
   const [scopeLabel, setScopeLabel] = useState<string>('');
@@ -39,9 +36,8 @@ export const DashboardPage: React.FC = () => {
       canVerVisitas ? getVisitasActivas(sedeId) : Promise.resolve(null),
       canVerCarnets ? getCarnetsDisponibles(sedeId) : Promise.resolve(null),
       canVerParking ? getPuestosActivos(sedeId) : Promise.resolve(null),
-      canVerAlertas ? getAlertasActivas(sedeId) : Promise.resolve(null),
       canVerVisitas ? getKpisResumen(sedeId) : Promise.resolve(null),
-    ]).then(([visitasRes, carnetsRes, parkingRes, alertasRes, kpisRes]) => {
+    ]).then(([visitasRes, carnetsRes, parkingRes, kpisRes]) => {
         if (cancelled) return;
         if (canVerVisitas && kpisRes.status === 'fulfilled' && kpisRes.value) {
           setKpiResumen(kpisRes.value.data);
@@ -60,16 +56,12 @@ export const DashboardPage: React.FC = () => {
             canVerParking && parkingRes.status === 'fulfilled' && parkingRes.value !== null
               ? String(Array.isArray(parkingRes.value) ? parkingRes.value.length : 0)
               : '--',
-          alertasActivas:
-            canVerAlertas && alertasRes.status === 'fulfilled' && alertasRes.value !== null
-              ? String(alertasRes.value?.total ?? alertasRes.value?.data?.length ?? 0)
-              : '0',
         });
       });
 return () => {
   cancelled = true;
 };
-  }, [sedeId, canVerVisitas, canVerCarnets, canVerParking, canVerAlertas]);
+  }, [sedeId, canVerVisitas, canVerCarnets, canVerParking]);
 
 return (
   <div className="space-y-6">
@@ -265,7 +257,9 @@ return (
               letterSpacing: '0.05em',
             }}
           >
-            Alertas Activas
+            {kpiResumen?.alerta_estadia_activa === false
+              ? 'Alerta Estadía (Apagada)'
+              : `Tiempo Excedido (>${kpiResumen?.tiempo_max_visita_min || 120}m)`}
           </span>
           <span
             className="text-2xl font-bold"
@@ -275,7 +269,7 @@ return (
               fontWeight: 'var(--font-weight-bold)',
             }}
           >
-            {stats.alertasActivas}
+            {kpiResumen?.alerta_estadia_activa === false ? 'OFF' : (kpiResumen ? kpiResumen.tiempo_excedido : 0)}
           </span>
         </div>
       </Card>
@@ -304,9 +298,13 @@ return (
             <span className="text-lg font-bold" style={{ color: 'var(--color-warning)' }}>{kpiResumen.contingencias_hoy}</span>
           </div>
           <div className="p-2.5 rounded-xl border" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}>
-            <span className="block text-[11px] uppercase font-semibold" style={{ color: 'var(--color-text-tertiary)' }}>Tiempo Excedido (&gt;2h)</span>
-            <span className="text-lg font-bold" style={{ color: kpiResumen.tiempo_excedido > 0 ? 'var(--color-danger)' : 'var(--color-text-primary)' }}>
-              {kpiResumen.tiempo_excedido}
+            <span className="block text-[11px] uppercase font-semibold" style={{ color: 'var(--color-text-tertiary)' }}>
+              {kpiResumen.alerta_estadia_activa === false
+                ? 'Alerta Estadía'
+                : `Tiempo Excedido (>${kpiResumen.tiempo_max_visita_min || 120}m)`}
+            </span>
+            <span className="text-lg font-bold" style={{ color: kpiResumen.alerta_estadia_activa === false ? 'var(--color-text-tertiary)' : (kpiResumen.tiempo_excedido > 0 ? 'var(--color-danger)' : 'var(--color-text-primary)') }}>
+              {kpiResumen.alerta_estadia_activa === false ? 'Apagada' : kpiResumen.tiempo_excedido}
             </span>
           </div>
         </div>

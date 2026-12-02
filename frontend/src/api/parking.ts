@@ -70,26 +70,81 @@ export interface PuestoSedeItem {
 }
 
 export interface CroquisSedeResponse {
+  id?: number | null;
   sede_id: string;
   sede_codigo?: string;
   sede_nombre?: string;
+  nombre?: string;
+  tipo?: string;
   version: number;
   documento: any | null;
   actualizado_en: string | null;
 }
 
+export type TipoSubEstacionamiento = 'SOTANO' | 'PATIO' | 'EDIFICIO' | 'ANEXO' | 'OTRO';
+
+export interface SubEstacionamiento {
+  id: number;
+  sede_id: string;
+  sede_codigo?: string;
+  sede_nombre?: string;
+  nombre: string;
+  tipo: TipoSubEstacionamiento;
+  descripcion?: string;
+  es_principal: boolean;
+  activo: boolean;
+  version: number;
+  puestos_count: number;
+  actualizado_en: string | null;
+  documento?: any;
+}
+
 /** Obtener croquis vectorial persistido para la sede/sucursal */
-export const getCroquisSede = async (sedeId: string): Promise<CroquisSedeResponse> => {
-  const resp = (await apiClient.get<{ data: CroquisSedeResponse }>(`/sedes/${sedeId}/estacionamiento/croquis/`)).data;
+export const getCroquisSede = async (sedeId: string, subId?: number): Promise<CroquisSedeResponse> => {
+  const resp = (await apiClient.get<{ data: CroquisSedeResponse }>(`/sedes/${sedeId}/estacionamiento/croquis/`, {
+    params: subId ? { sub_id: subId } : undefined,
+  })).data;
   return resp.data ?? (resp as unknown as CroquisSedeResponse);
 };
 
 /** Guardar croquis vectorial de la sede/sucursal y sincronizar puestos */
-export const saveCroquisSede = async (sedeId: string, documento: unknown): Promise<CroquisSedeResponse> => {
+export const saveCroquisSede = async (sedeId: string, documento: unknown, subId?: number): Promise<CroquisSedeResponse> => {
   const resp = (await apiClient.put<{ data: CroquisSedeResponse }>(`/sedes/${sedeId}/estacionamiento/croquis/`, {
     documento,
+    ...(subId ? { sub_id: subId } : {}),
   })).data;
   return resp.data ?? (resp as unknown as CroquisSedeResponse);
+};
+
+export const listSubEstacionamientos = async (sedeId: string): Promise<SubEstacionamiento[]> => {
+  const resp = (await apiClient.get<{ data: SubEstacionamiento[] }>(`/sedes/${sedeId}/estacionamiento/subestacionamientos/`)).data;
+  return resp.data ?? (resp as unknown as SubEstacionamiento[]);
+};
+
+export const createSubEstacionamiento = async (
+  sedeId: string,
+  data: { nombre: string; tipo: TipoSubEstacionamiento; descripcion?: string; documento?: unknown }
+): Promise<SubEstacionamiento> => {
+  const resp = (await apiClient.post<{ data: SubEstacionamiento }>(`/sedes/${sedeId}/estacionamiento/subestacionamientos/`, data)).data;
+  return resp.data ?? (resp as unknown as SubEstacionamiento);
+};
+
+export const getSubEstacionamiento = async (sedeId: string, subId: number): Promise<SubEstacionamiento> => {
+  const resp = (await apiClient.get<{ data: SubEstacionamiento }>(`/sedes/${sedeId}/estacionamiento/subestacionamientos/${subId}/`)).data;
+  return resp.data ?? (resp as unknown as SubEstacionamiento);
+};
+
+export const saveSubEstacionamiento = async (
+  sedeId: string,
+  subId: number,
+  data: { nombre?: string; tipo?: TipoSubEstacionamiento; descripcion?: string; documento?: unknown }
+): Promise<SubEstacionamiento> => {
+  const resp = (await apiClient.patch<{ data: SubEstacionamiento }>(`/sedes/${sedeId}/estacionamiento/subestacionamientos/${subId}/`, data)).data;
+  return resp.data ?? (resp as unknown as SubEstacionamiento);
+};
+
+export const deleteSubEstacionamiento = async (sedeId: string, subId: number): Promise<void> => {
+  await apiClient.delete(`/sedes/${sedeId}/estacionamiento/subestacionamientos/${subId}/`);
 };
 
 /** Listar catálogo oficial de puestos físicos de la sede/sucursal */

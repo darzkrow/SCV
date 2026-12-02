@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { Organizacion, OrganizacionConfig } from '../../types';
+import { swalError, swalSuccess } from '../../utils/swal';
 
 export const OrganizationPage: React.FC = () => {
   const { sedeActiva, accessToken, isAuthenticated } = useAuthStore();
@@ -26,7 +27,7 @@ export const OrganizationPage: React.FC = () => {
   const [config, setConfig] = useState<OrganizacionConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [showConfigModal, setShowConfigModal] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<'branding' | 'dominio' | 'legal' | 'retencion' | 'limites' | 'integraciones'>('branding');
 
   // Formulario config
@@ -42,10 +43,11 @@ export const OrganizationPage: React.FC = () => {
     try {
       const [orgRes, configRes] = await Promise.all([
         apiClient.get('/organizacion/'),
-        apiClient.get('/branding/'),
+        apiClient.get('/organizacion/config/'),
       ]);
       setOrg(orgRes.data);
       setConfig(configRes.data);
+      setConfigForm(configRes.data || {});
     } catch (err) {
       console.error('Error cargando organización:', err);
     } finally {
@@ -64,21 +66,18 @@ export const OrganizationPage: React.FC = () => {
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveMsg(null);
     try {
       await apiClient.patch('/organizacion/config/', configForm);
       setConfig(prev => prev ? { ...prev, ...configForm } : null);
-      setShowConfigModal(false);
+      setSaveMsg('Configuración guardada correctamente.');
+      swalSuccess('Configuración guardada', 'Los cambios institucionales se aplicaron correctamente.');
     } catch (err) {
       console.error('Error guardando config:', err);
+      setSaveMsg('Error al guardar la configuración.');
+      swalError('Error', 'No se pudo guardar la configuración de la organización.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const openConfigModal = () => {
-    if (config) {
-      setConfigForm({ ...config });
-      setShowConfigModal(true);
     }
   };
 
@@ -122,11 +121,6 @@ export const OrganizationPage: React.FC = () => {
           <Button variant="secondary" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={fetchData} isLoading={loading}>
             Actualizar
           </Button>
-          {isSuperAdmin && (
-            <Button variant="primary" leftIcon={<Edit className="w-4 h-4" />} onClick={openConfigModal}>
-              Editar Configuración
-            </Button>
-          )}
         </div>
       </div>
 
@@ -162,6 +156,11 @@ export const OrganizationPage: React.FC = () => {
       {/* Config Tabs - Solo Super Admin */}
       {isSuperAdmin && config && (
         <div className="space-y-4">
+          {saveMsg && (
+            <div className="p-3 rounded-xl border text-xs font-medium" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' }}>
+              {saveMsg}
+            </div>
+          )}
           <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl" style={{ backgroundColor: 'var(--color-surface)' }}>
             {sections.map(s => (
               <button
@@ -284,7 +283,6 @@ export const OrganizationPage: React.FC = () => {
                   <Input type="number" label="Máx Carnets/Sede" value={configForm.max_carnets_por_sede || 500} onChange={e => setConfigForm(prev => ({ ...prev, max_carnets_por_sede: parseInt(e.target.value) }))} />
                   <Input type="number" label="Tiempo Gracia Alerta (min)" value={configForm.tiempo_gracia_alerta_minutos || 60} onChange={e => setConfigForm(prev => ({ ...prev, tiempo_gracia_alerta_minutos: parseInt(e.target.value) }))} />
                 </div>
-                <Input type="number" label="Máx Intentos WhatsApp" value={configForm.max_intentos_whatsapp || 3} onChange={e => setConfigForm(prev => ({ ...prev, max_intentos_whatsapp: parseInt(e.target.value) }))} />
                 <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
                   <Button variant="primary" type="submit" isLoading={saving}>Guardar Límites</Button>
                 </div>

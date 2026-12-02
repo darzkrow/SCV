@@ -24,10 +24,10 @@ export const Modal: React.FC<ModalProps> = ({
   const previousActiveElement = useRef<HTMLElement | null>(null);
 
   const maxWidthStyles = {
-    sm: 'max-w-sm',
-    md: 'max-w-md',
-    lg: 'max-w-lg',
-    xl: 'max-w-xl',
+    sm: 'max-w-md w-full',
+    md: 'max-w-2xl w-full',
+    lg: 'max-w-4xl w-full',
+    xl: 'max-w-5xl w-full',
   };
 
   // Handle keyboard navigation and focus trap

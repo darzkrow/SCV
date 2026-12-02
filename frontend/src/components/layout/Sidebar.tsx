@@ -21,6 +21,8 @@ import {
   ChevronDown,
   ShieldAlert,
   ClipboardList,
+  Globe,
+  MapPin,
 } from 'lucide-react';
 import { NAVEGACION_CONFIG, filtrarNavegacion } from '../../config/permissions';
 
@@ -38,11 +40,11 @@ const ICONOS: Record<string, React.ReactNode> = {
   '/notificaciones': <MessageSquare className="w-4 h-4" />,
   '/auditoria': <Shield className="w-4 h-4" />,
   '/usuarios': <UserCog className="w-4 h-4" />,
-  '/roles': <Settings className="w-4 h-4" />,
+  '/roles': <UserCheck className="w-4 h-4" />,
   '/configuracion': <Database className="w-4 h-4" />,
-  '/organizacion': <Building2 className="w-4 h-4" />,
+  '/organizacion': <Globe className="w-4 h-4" />,
   '/admin/roles': <Shield className="w-4 h-4" />,
-  '/sedes': <Building2 className="w-4 h-4" />,
+  '/sedes': <MapPin className="w-4 h-4" />,
 };
 
 interface NavItemExtended {
@@ -71,19 +73,25 @@ const CATEGORIAS_SIDEBAR: SidebarCategory[] = [
     id: 'seguridad',
     label: 'Seguridad y Recursos',
     icon: <ShieldAlert className="w-5 h-5" />,
-    paths: ['/carnets', '/estacionamiento', '/novedades', '/alertas'],
+    paths: ['/carnets', '/estacionamiento', '/novedades'],
   },
   {
     id: 'reportes',
     label: 'Reportes y Auditoría',
     icon: <ClipboardList className="w-5 h-5" />,
-    paths: ['/reportes', '/auditoria', '/notificaciones'],
+    paths: ['/reportes', '/auditoria'],
   },
   {
-    id: 'admin',
-    label: 'Administración',
-    icon: <Settings className="w-5 h-5" />,
-    paths: ['/usuarios', '/roles', '/admin/roles', '/sedes', '/organizacion', '/configuracion'],
+    id: 'estructura',
+    label: 'Estructura y Sedes',
+    icon: <Building2 className="w-5 h-5" />,
+    paths: ['/organizacion', '/sedes', '/configuracion'],
+  },
+  {
+    id: 'usuarios_roles',
+    label: 'Usuarios y Roles',
+    icon: <UserCog className="w-5 h-5" />,
+    paths: ['/usuarios', '/roles', '/admin/roles'],
   },
 ];
 

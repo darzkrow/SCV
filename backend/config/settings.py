@@ -343,6 +343,10 @@ SIMPLE_JWT = {
 cors_origins = os.environ.get('CORS_ALLOWED_ORIGINS', '')
 if cors_origins:
     CORS_ALLOWED_ORIGINS = [origin.strip() for origin in cors_origins.split(',') if origin.strip()]
+    if DEBUG:
+        for dev_origin in ('https://localhost', 'http://localhost', 'http://localhost:5173', 'http://127.0.0.1:5173'):
+            if dev_origin not in CORS_ALLOWED_ORIGINS:
+                CORS_ALLOWED_ORIGINS.append(dev_origin)
 else:
     if DEBUG:
         CORS_ALLOWED_ORIGINS = [

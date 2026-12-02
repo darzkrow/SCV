@@ -393,12 +393,17 @@ class CroquisSedeView(APIView):
                 {"error": {"code": "SEDE_NOT_FOUND", "message": "Sede o sucursal no encontrada."}},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        croquis = CroquisEstacionamiento.objects.filter(sede=sede).first()
+        sub_id = request.query_params.get('sub_id')
+        qs = CroquisEstacionamiento.objects.filter(sede=sede, activo=True).order_by('-es_principal', 'id')
+        croquis = qs.filter(id=sub_id).first() if sub_id else qs.first()
         return Response({
             "data": {
+                "id": croquis.id if croquis else None,
                 "sede_id": str(sede.id),
                 "sede_codigo": sede.codigo,
                 "sede_nombre": sede.nombre,
+                "nombre": croquis.nombre if croquis else 'Estacionamiento Principal',
+                "tipo": croquis.tipo if croquis else 'SOTANO',
                 "version": croquis.version if croquis else 0,
                 "documento": croquis.documento if croquis else None,
                 "actualizado_en": croquis.actualizado_en.isoformat() if croquis else None,
@@ -420,21 +425,26 @@ class CroquisSedeView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        sub_id = request.query_params.get('sub_id') or (request.data.get('sub_id') if isinstance(request.data, dict) else None)
         # Forzar anclaje geográfico del documento a la sede de la URL
         documento['sedeId'] = str(sede.id)
 
         try:
             with transaction.atomic():
-                sync_res = sincronizar_puestos_croquis(sede, documento)
-                croquis, created = CroquisEstacionamiento.objects.get_or_create(
-                    sede=sede,
-                    defaults={
-                        'documento': documento,
-                        'version': 1,
-                        'actualizado_por': request.user if request.user.is_authenticated else None,
-                    },
-                )
-                if not created:
+                qs = CroquisEstacionamiento.objects.filter(sede=sede, activo=True).order_by('-es_principal', 'id')
+                croquis = qs.filter(id=sub_id).first() if sub_id else qs.first()
+                sync_res = sincronizar_puestos_croquis(sede, documento, croquis_id=croquis.id if croquis else None)
+                if not croquis:
+                    croquis = CroquisEstacionamiento.objects.create(
+                        sede=sede,
+                        nombre='Estacionamiento Principal',
+                        tipo='SOTANO',
+                        es_principal=True,
+                        documento=documento,
+                        version=1,
+                        actualizado_por=request.user if request.user.is_authenticated else None,
+                    )
+                else:
                     croquis.documento = documento
                     croquis.version += 1
                     croquis.actualizado_por = request.user if request.user.is_authenticated else None
@@ -447,13 +457,152 @@ class CroquisSedeView(APIView):
 
         return Response({
             "data": {
+                "id": croquis.id,
                 "sede_id": str(sede.id),
+                "nombre": croquis.nombre,
+                "tipo": croquis.tipo,
                 "version": croquis.version,
                 "documento": croquis.documento,
                 "sync": sync_res,
                 "actualizado_en": croquis.actualizado_en.isoformat(),
             }
         })
+
+
+def _serialize_sub_estacionamiento(sub: CroquisEstacionamiento, include_doc: bool = False) -> dict:
+    puestos = (sub.documento or {}).get('puestos') or []
+    data = {
+        "id": sub.id,
+        "sede_id": str(sub.sede_id),
+        "sede_codigo": sub.sede.codigo,
+        "sede_nombre": sub.sede.nombre,
+        "nombre": sub.nombre,
+        "tipo": sub.tipo,
+        "descripcion": sub.descripcion,
+        "es_principal": sub.es_principal,
+        "activo": sub.activo,
+        "version": sub.version,
+        "puestos_count": len(puestos),
+        "actualizado_en": sub.actualizado_en.isoformat() if sub.actualizado_en else None,
+    }
+    if include_doc:
+        data["documento"] = sub.documento
+    return data
+
+
+class SubEstacionamientosListCreateView(APIView):
+    """
+    GET / POST /api/sedes/{sede_id}/estacionamiento/subestacionamientos/
+    Permite gestionar múltiples sub-estacionamientos (Sótano, Patio, Anexo, etc.) en una sede o sucursal.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'get': ['parking.ver'],
+        'post': ['parking.ver'],
+    }
+
+    def get(self, request, sede_id):
+        sede = Sede.objects.filter(id=sede_id, activa=True).first()
+        if not sede:
+            return Response({"error": "Sede no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        qs = CroquisEstacionamiento.objects.filter(sede=sede, activo=True).select_related('sede').order_by('-es_principal', 'id')
+        return Response({"data": [_serialize_sub_estacionamiento(s) for s in qs]})
+
+    def post(self, request, sede_id):
+        sede = Sede.objects.filter(id=sede_id, activa=True).first()
+        if not sede:
+            return Response({"error": "Sede no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        nombre = (request.data.get('nombre') or '').strip()
+        if not nombre:
+            return Response({"error": "El nombre del sub-estacionamiento es obligatorio."}, status=status.HTTP_400_BAD_REQUEST)
+        if CroquisEstacionamiento.objects.filter(sede=sede, nombre__iexact=nombre, activo=True).exists():
+            return Response({"error": f"Ya existe un sub-estacionamiento llamado '{nombre}' en esta sede."}, status=status.HTTP_409_CONFLICT)
+
+        tipo = (request.data.get('tipo') or 'SOTANO').upper()
+        descripcion = (request.data.get('descripcion') or '').strip()
+        documento = request.data.get('documento')
+        if not isinstance(documento, dict):
+            documento = {
+                "sedeId": str(sede.id),
+                "version": 1,
+                "canvas": {"width": 1200, "height": 760, "gridSize": 20, "snapToGrid": True, "showGrid": True},
+                "background": {"imageDataUrl": None, "opacity": 0.45, "visible": True, "locked": False, "scale": 1, "offsetX": 0, "offsetY": 0},
+                "puestos": [],
+                "viales": [],
+            }
+        else:
+            documento['sedeId'] = str(sede.id)
+
+        es_principal = not CroquisEstacionamiento.objects.filter(sede=sede, activo=True).exists()
+        with transaction.atomic():
+            sub = CroquisEstacionamiento.objects.create(
+                sede=sede,
+                nombre=nombre[:80],
+                tipo=tipo,
+                descripcion=descripcion[:200],
+                es_principal=es_principal,
+                documento=documento,
+                version=1,
+                actualizado_por=request.user if request.user.is_authenticated else None,
+            )
+            if documento.get('puestos'):
+                sincronizar_puestos_croquis(sede, documento, croquis_id=sub.id)
+
+        return Response({"data": _serialize_sub_estacionamiento(sub, include_doc=True)}, status=status.HTTP_201_CREATED)
+
+
+class SubEstacionamientoDetailView(APIView):
+    """GET / PUT / PATCH / DELETE /api/sedes/{sede_id}/estacionamiento/subestacionamientos/{pk}/"""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'get': ['parking.ver'],
+        'put': ['parking.ver'],
+        'patch': ['parking.ver'],
+        'delete': ['parking.ver'],
+    }
+
+    def _get_sub(self, sede_id, pk):
+        return CroquisEstacionamiento.objects.filter(id=pk, sede_id=sede_id, activo=True).select_related('sede').first()
+
+    def get(self, request, sede_id, pk):
+        sub = self._get_sub(sede_id, pk)
+        if not sub:
+            return Response({"error": "Sub-estacionamiento no encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"data": _serialize_sub_estacionamiento(sub, include_doc=True)})
+
+    def put(self, request, sede_id, pk):
+        return self.patch(request, sede_id, pk)
+
+    def patch(self, request, sede_id, pk):
+        sub = self._get_sub(sede_id, pk)
+        if not sub:
+            return Response({"error": "Sub-estacionamiento no encontrado."}, status=status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
+            if 'nombre' in request.data and str(request.data['nombre']).strip():
+                sub.nombre = str(request.data['nombre']).strip()[:80]
+            if 'tipo' in request.data and request.data['tipo']:
+                sub.tipo = str(request.data['tipo']).upper()
+            if 'descripcion' in request.data:
+                sub.descripcion = str(request.data['descripcion'] or '').strip()[:200]
+            if 'documento' in request.data and isinstance(request.data['documento'], dict):
+                doc = request.data['documento']
+                doc['sedeId'] = str(sede_id)
+                sincronizar_puestos_croquis(sub.sede, doc, croquis_id=sub.id)
+                sub.documento = doc
+                sub.version += 1
+            sub.actualizado_por = request.user if request.user.is_authenticated else None
+            sub.save()
+
+        return Response({"data": _serialize_sub_estacionamiento(sub, include_doc=True)})
+
+    def delete(self, request, sede_id, pk):
+        sub = self._get_sub(sede_id, pk)
+        if not sub:
+            return Response({"error": "Sub-estacionamiento no encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        sub.activo = False
+        sub.save(update_fields=['activo'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PuestosSedeListView(APIView):

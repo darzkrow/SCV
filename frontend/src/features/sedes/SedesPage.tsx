@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { Sede } from '../../types';
+import { swalConfirm, swalError, swalToast } from '../../utils/swal';
 
 interface SedeFormData {
   codigo: string;
@@ -33,6 +34,7 @@ export const SedesPage: React.FC = () => {
   const [sedes, setSedes] = useState<Sede[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [tipoFilter, setTipoFilter] = useState<'TODAS' | 'PRINCIPAL' | 'SUCURSAL'>('TODAS');
   const [showModal, setShowModal] = useState(false);
   const [editingSede, setEditingSede] = useState<Sede | null>(null);
   const [deletingSede, setDeletingSede] = useState<Sede | null>(null);
@@ -131,19 +133,22 @@ export const SedesPage: React.FC = () => {
     setShowModal(true);
   };
 
-  const handleDeleteSede = (sede: Sede) => {
-    setDeletingSede(sede);
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deletingSede) return;
+  const handleDeleteSede = async (sede: Sede) => {
+    const ok = await swalConfirm(
+      '¿Desactivar sede?',
+      `Se desactivará "${sede.codigo} - ${sede.nombre}".`,
+      'Sí, desactivar',
+      'warning'
+    );
+    if (!ok) return;
     setIsSubmitting(true);
     try {
-      await apiClient.delete(`/organizacion/sedes/${deletingSede.id}/`);
-      setSedes(sedes.filter(s => s.id !== deletingSede.id));
-      setDeletingSede(null);
+      await apiClient.delete(`/organizacion/sedes/${sede.id}/`);
+      setSedes(sedes.filter(s => s.id !== sede.id));
+      swalToast(`Sede ${sede.codigo} desactivada`, 'success');
     } catch (err) {
       console.error('Error eliminando sede:', err);
+      swalError('Error', 'No se pudo desactivar la sede.');
     } finally {
       setIsSubmitting(false);
     }
@@ -163,9 +168,11 @@ export const SedesPage: React.FC = () => {
       if (editingSede) {
         const response = await apiClient.patch(`/organizacion/sedes/${editingSede.id}/`, payload);
         setSedes(sedes.map(s => s.id === editingSede.id ? response.data.data : s));
+        swalToast('Sede actualizada correctamente', 'success');
       } else {
         const response = await apiClient.post('/organizacion/sedes/', payload);
         setSedes([...sedes, response.data.data]);
+        swalToast('Sede creada correctamente', 'success');
       }
       setShowModal(false);
       setEditingSede(null);
@@ -201,43 +208,65 @@ export const SedesPage: React.FC = () => {
     }));
   };
 
-  const sedesFiltradas = sedes.filter(s =>
-    s.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (s.ciudad || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (s.estado || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const principalesCount = sedes.filter(s => s.tipo_sede !== 'SUCURSAL').length;
+  const sucursalesCount = sedes.filter(s => s.tipo_sede === 'SUCURSAL').length;
+  const estadosCount = new Set(sedes.map(s => (s.estado || '').trim()).filter(Boolean)).size;
+
+  const sedesFiltradas = sedes.filter(s => {
+    const matchesTipo =
+      tipoFilter === 'TODAS' ||
+      (tipoFilter === 'SUCURSAL' ? s.tipo_sede === 'SUCURSAL' : s.tipo_sede !== 'SUCURSAL');
+    const q = searchTerm.toLowerCase();
+    const matchesSearch =
+      !q ||
+      s.nombre.toLowerCase().includes(q) ||
+      s.codigo.toLowerCase().includes(q) ||
+      (s.ciudad || '').toLowerCase().includes(q) ||
+      (s.estado || '').toLowerCase().includes(q);
+    return matchesTipo && matchesSearch;
+  });
 
   const sedeColumns = [
     {
       key: 'codigo',
       header: 'Código',
+      width: '120px',
       accessor: 'codigo',
       render: (_val: unknown, row: Sede) => (
-        <span className="font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+        <span
+          className="inline-block whitespace-nowrap font-mono text-xs font-bold px-2.5 py-1 rounded-lg border"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+            color: 'var(--color-text-primary)',
+          }}
+        >
           {row.codigo}
         </span>
       ),
     },
     {
       key: 'nombre',
-      header: 'Nombre',
+      header: 'Sede / Sucursal',
+      minWidth: '280px',
       accessor: 'nombre',
       render: (_val: unknown, row: Sede) => (
-        <div>
-          <span className="font-semibold text-slate-900">{row.nombre}</span>
-          {row.tipo_sede && (
-            <span className={`ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded ${row.tipo_sede === 'SUCURSAL' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-700'}`}>
-              {row.tipo_sede === 'SUCURSAL' ? 'SUCURSAL / HIJO' : 'PRINCIPAL'}
+        <div className={row.tipo_sede === 'SUCURSAL' ? 'pl-3 border-l-2' : ''} style={row.tipo_sede === 'SUCURSAL' ? { borderColor: 'var(--color-warning)' } : undefined}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
+              {row.nombre}
             </span>
-          )}
+            <Badge variant={row.tipo_sede === 'SUCURSAL' ? 'warning' : 'info'} size="sm">
+              {row.tipo_sede === 'SUCURSAL' ? 'SUCURSAL / ANEXO' : 'PRINCIPAL'}
+            </Badge>
+          </div>
           {row.tipo_sede === 'SUCURSAL' && (row as any).sede_principal_nombre && (
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              ↳ Pertenece a: <strong>{(row as any).sede_principal_codigo} - {(row as any).sede_principal_nombre}</strong>
+            <div className="text-[11px] mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+              ↳ Adscrita a: <strong>{(row as any).sede_principal_codigo} - {(row as any).sede_principal_nombre}</strong>
             </div>
           )}
           {row.tipo_sede !== 'SUCURSAL' && ((row as any).sucursales_count ?? 0) > 0 && (
-            <div className="text-[11px] text-blue-600 mt-0.5">
+            <div className="text-[11px] mt-0.5 font-medium" style={{ color: 'var(--color-primary)' }}>
               {(row as any).sucursales_count} sucursal(es) hija(s)
             </div>
           )}
@@ -246,28 +275,41 @@ export const SedesPage: React.FC = () => {
     },
     {
       key: 'ubicacion',
-      header: 'Ubicación',
+      header: 'Ubicación Física',
+      minWidth: '230px',
       accessor: 'ciudad',
       render: (_val: unknown, row: Sede) => (
-        <div className="text-sm text-slate-600">
-          <div className="flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5" /> {row.ciudad || ''}, {row.estado || ''}
+        <div className="text-xs space-y-0.5">
+          <div className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--color-text-primary)' }}>
+            <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--color-primary)' }} />
+            <span>{[row.ciudad, row.estado].filter(Boolean).join(', ') || '—'}</span>
           </div>
-          <div className="text-xs text-slate-400">{row.direccion || ''}</div>
+          {row.direccion && (
+            <div className="pl-5 line-clamp-1" style={{ color: 'var(--color-text-tertiary)' }}>
+              {row.direccion}
+            </div>
+          )}
         </div>
       ),
     },
     {
       key: 'prefijo',
-      header: 'Prefijo Carnet',
+      header: 'Prefijo',
+      width: '100px',
       accessor: 'prefijo_carnet',
       render: (_val: unknown, row: Sede) => (
-        <span className="text-xs font-mono text-slate-600">{row.prefijo_carnet || '—'}</span>
+        <span
+          className="inline-block whitespace-nowrap text-xs font-mono font-semibold px-2 py-0.5 rounded"
+          style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-text-secondary)' }}
+        >
+          {row.prefijo_carnet || '—'}
+        </span>
       ),
     },
     {
       key: 'estado',
       header: 'Estado',
+      width: '100px',
       accessor: 'activa',
       render: (_val: unknown, row: Sede) => (
         <Badge variant={row.activa ? 'success' : 'danger'}>
@@ -278,10 +320,12 @@ export const SedesPage: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl border shadow-sm"
-        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
@@ -290,31 +334,92 @@ export const SedesPage: React.FC = () => {
             <Badge variant="info">{sedeActiva?.codigo || 'Super Admin'}</Badge>
           </div>
           <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-            Administración de sedes operativas (crear, editar, activar/desactivar)
+            Red física de sedes principales, sub-sedes y anexos con control de acceso.
           </p>
         </div>
-        <Button variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={handleCreateSede}>
-          Nueva Sede
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={fetchSedes} isLoading={loading}>
+            Actualizar
+          </Button>
+          <Button variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={handleCreateSede}>
+            Nueva Sede
+          </Button>
+        </div>
       </div>
 
-      {/* Search */}
-      <Card className="p-4" style={{ borderColor: 'var(--color-border)' }}>
-        <div className="relative w-full sm:w-96">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--color-text-tertiary)' }} />
-          <input
-            type="text"
-            placeholder="Buscar por nombre, código, ciudad, estado..."
-            className="w-full pl-10 pr-4 py-2 rounded-lg border text-sm"
-            style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-      </Card>
+      {/* KPIs Resumen */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card className="p-4 flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider block" style={{ color: 'var(--color-text-tertiary)' }}>
+              Sedes Principales
+            </span>
+            <span className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>{principalesCount}</span>
+          </div>
+          <div className="p-2.5 rounded-xl" style={{ backgroundColor: 'var(--color-surface)' }}>
+            <Building2 className="w-5 h-5" style={{ color: 'var(--color-primary)' }} />
+          </div>
+        </Card>
+        <Card className="p-4 flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider block" style={{ color: 'var(--color-text-tertiary)' }}>
+              Sucursales / Anexos
+            </span>
+            <span className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>{sucursalesCount}</span>
+          </div>
+          <div className="p-2.5 rounded-xl" style={{ backgroundColor: 'var(--color-surface)' }}>
+            <ShieldCheck className="w-5 h-5" style={{ color: 'var(--color-warning)' }} />
+          </div>
+        </Card>
+        <Card className="p-4 flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider block" style={{ color: 'var(--color-text-tertiary)' }}>
+              Estados Cubiertos
+            </span>
+            <span className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>{estadosCount}</span>
+          </div>
+          <div className="p-2.5 rounded-xl" style={{ backgroundColor: 'var(--color-surface)' }}>
+            <MapPin className="w-5 h-5" style={{ color: 'var(--color-success)' }} />
+          </div>
+        </Card>
+      </div>
 
-      {/* Table */}
+      {/* Barra de búsqueda + filtros + Tabla */}
       <Card className="overflow-hidden p-0 shadow-sm" style={{ borderColor: 'var(--color-border)' }}>
+        <div
+          className="p-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{ borderColor: 'var(--color-border)' }}
+        >
+          <div className="relative w-full sm:w-80">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--color-text-tertiary)' }} />
+            <input
+              type="text"
+              placeholder="Buscar por nombre, código, ciudad, estado..."
+              className="w-full pl-9 pr-4 py-2 rounded-xl border text-sm"
+              style={{
+                borderColor: 'var(--color-border)',
+                backgroundColor: 'var(--color-surface)',
+                color: 'var(--color-text-primary)',
+              }}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(['TODAS', 'PRINCIPAL', 'SUCURSAL'] as const).map((t) => (
+              <Button
+                key={t}
+                type="button"
+                size="sm"
+                variant={tipoFilter === t ? 'primary' : 'secondary'}
+                onClick={() => setTipoFilter(t)}
+              >
+                {t === 'TODAS' ? `Todas (${sedes.length})` : t === 'PRINCIPAL' ? `Principales (${principalesCount})` : `Sucursales (${sucursalesCount})`}
+              </Button>
+            ))}
+          </div>
+        </div>
+
         <DataTable
           columns={sedeColumns}
           data={sedesFiltradas}
@@ -325,15 +430,17 @@ export const SedesPage: React.FC = () => {
           actions={{
             column: 'Acciones',
             render: (row: Sede) => (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                 {row.tipo_sede !== 'SUCURSAL' && (
                   <Button
                     variant="outline"
                     size="sm"
+                    className="whitespace-nowrap"
+                    leftIcon={<Plus className="w-3.5 h-3.5" />}
                     onClick={() => handleCreateHijo(row)}
                     title="Crear sucursal / sede hija dependiente de esta sede"
                   >
-                    + Hijo
+                    Sucursal
                   </Button>
                 )}
                 <Button variant="ghost" size="sm" aria-label="Editar" onClick={() => handleEditSede(row)}>
@@ -500,29 +607,6 @@ export const SedesPage: React.FC = () => {
             </Button>
           </div>
         </form>
-      </Modal>
-
-      {/* Modal Delete Confirmation */}
-      <Modal
-        isOpen={!!deletingSede}
-        onClose={() => setDeletingSede(null)}
-        title="Confirmar Eliminación"
-        size="sm"
-      >
-        <div className="space-y-4">
-          <p style={{ color: 'var(--color-text-primary)' }}>
-            ¿Está seguro de que desea eliminar la sede <strong>{deletingSede?.nombre}</strong> ({deletingSede?.codigo})?
-          </p>
-          <p className="text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
-            Esta acción no se puede deshacer. Se recomienda desactivar la sede en lugar de eliminarla.
-          </p>
-          <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-            <Button variant="secondary" onClick={() => setDeletingSede(null)}>Cancelar</Button>
-            <Button variant="danger" onClick={handleConfirmDelete} isLoading={isSubmitting}>
-              Eliminar
-            </Button>
-          </div>
-        </div>
       </Modal>
     </div>
   );

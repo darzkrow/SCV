@@ -1,7 +1,7 @@
 from typing import Any
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .models import Organizacion, Sede, Departamento, Usuario, UsuarioSede, ConfiguracionSede, RolPermiso
+from .models import Organizacion, Sede, AreaFuncional, SedeUnidad, Departamento, Usuario, UsuarioSede, ConfiguracionSede, RolPermiso
 from apps.core.permissions import normalize_role, get_user_permissions
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -222,17 +222,30 @@ class UsuarioSedeSerializer(serializers.ModelSerializer):
     sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
     usuario_username = serializers.CharField(source='usuario.username', read_only=True)
     usuario_nombre = serializers.CharField(source='usuario.nombre_completo', read_only=True)
-    
+    area_nombre = serializers.CharField(source='area.nombre', read_only=True, default=None)
+    sede_unidad_nombre = serializers.CharField(source='sede_unidad.nombre_local', read_only=True, default=None)
+
     class Meta:
         model = UsuarioSede
-        fields = ['id', 'usuario', 'usuario_username', 'usuario_nombre', 'sede', 'sede_codigo', 'sede_nombre', 'rol', 'permisos_extra', 'permisos_denegados']
+        fields = [
+            'id', 'usuario', 'usuario_username', 'usuario_nombre',
+            'sede', 'sede_codigo', 'sede_nombre', 'rol',
+            'tipo_alcance', 'estado_alcance',
+            'area', 'area_nombre', 'sede_unidad', 'sede_unidad_nombre',
+            'permisos_extra', 'permisos_denegados',
+        ]
         read_only_fields = ['id']
+
 
 class UsuarioSedeCreateSerializer(serializers.ModelSerializer):
     """Serializer para asignar rol de usuario en sede."""
     class Meta:
         model = UsuarioSede
-        fields = ['usuario', 'sede', 'rol', 'permisos_extra', 'permisos_denegados']
+        fields = [
+            'usuario', 'sede', 'rol',
+            'tipo_alcance', 'estado_alcance', 'area', 'sede_unidad',
+            'permisos_extra', 'permisos_denegados',
+        ]
 
 
 class RolPermisoSerializer(serializers.ModelSerializer):
@@ -271,3 +284,32 @@ class OrganizacionCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Organizacion
         fields = ['nombre', 'rif', 'activa']
+
+
+# ==============================================================================
+# MATRIZ TERRITORIAL / FUNCIONAL SERIALIZERS
+# ==============================================================================
+
+class AreaFuncionalSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AreaFuncional
+        fields = ['id', 'organizacion', 'codigo', 'nombre', 'naturaleza', 'activa']
+        read_only_fields = ['id', 'organizacion']
+
+
+class SedeUnidadSerializer(serializers.ModelSerializer):
+    sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
+    sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
+    sede_estado = serializers.CharField(source='sede.estado', read_only=True)
+    area_codigo = serializers.CharField(source='area.codigo', read_only=True)
+    area_nombre = serializers.CharField(source='area.nombre', read_only=True)
+    area_naturaleza = serializers.CharField(source='area.naturaleza', read_only=True)
+
+    class Meta:
+        model = SedeUnidad
+        fields = [
+            'id', 'sede', 'sede_codigo', 'sede_nombre', 'sede_estado',
+            'area', 'area_codigo', 'area_nombre', 'area_naturaleza',
+            'nombre_local', 'piso_ubicacion', 'activa',
+        ]
+        read_only_fields = ['id', 'sede']

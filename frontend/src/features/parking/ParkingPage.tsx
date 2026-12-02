@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Modal, Input, Select } from '../../design-system';
+import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import {
   Car,
   Edit3,
@@ -21,10 +22,25 @@ import {
   LogOut,
   Download,
   RefreshCw,
+  Plus,
 } from 'lucide-react';
-import { listPuestos, liberarPuesto, ocuparPuesto, getCroquisSede, saveCroquisSede } from '../../api/parking';
+import {
+  listPuestos,
+  liberarPuesto,
+  ocuparPuesto,
+  getCroquisSede,
+  saveCroquisSede,
+  listSubEstacionamientos,
+  createSubEstacionamiento,
+  getSubEstacionamiento,
+  saveSubEstacionamiento,
+  deleteSubEstacionamiento,
+  type SubEstacionamiento,
+  type TipoSubEstacionamiento,
+} from '../../api/parking';
 import type { EstacionamientoItem } from '../../api/parking';
 import { getVisitasActivas } from '../../api/visitors';
+import { swalConfirm, swalToast } from '../../utils/swal';
 import {
   createDefaultCroquis,
   type CroquisDocument,
@@ -39,12 +55,37 @@ import { CroquisCanvas } from './components/CroquisCanvas';
 import { PuestoFloatingPanel } from './components/PuestoFloatingPanel';
 import { LiveMetricsBar, OcupacionDetailCard } from './components/OcupacionPanel';
 
-const storageKeyCroquis = (sedeId: string) => `scgv:croquis:${sedeId || 'default'}`;
+const storageKeyCroquis = (sedeId: string, subId?: number | null) =>
+  `scgv:croquis:${sedeId || 'default'}:${subId ?? 'main'}`;
 const storageKeyLocalOcc = (sedeId: string) => `scgv:croquis_occ:${sedeId || 'default'}`;
+
+function normalizeCroquisDoc(raw: any, sedeId: string): CroquisDocument {
+  const base = createDefaultCroquis(sedeId);
+  if (!raw || typeof raw !== 'object') return { ...base, puestos: [], vialidad: [] };
+  return {
+    ...base,
+    ...raw,
+    sedeId,
+    canvas: { ...base.canvas, ...(raw.canvas || {}) },
+    backgroundLayer: { ...base.backgroundLayer, ...(raw.backgroundLayer || raw.background || {}) },
+    puestos: Array.isArray(raw.puestos) ? raw.puestos : [],
+    vialidad: Array.isArray(raw.vialidad) ? raw.vialidad : (Array.isArray(raw.viales) ? raw.viales : []),
+  };
+}
 
 export const ParkingPage: React.FC = () => {
   const { sedeActiva } = useAuthStore();
   const sedeId = sedeActiva?.id || '';
+
+  const [subEstacionamientos, setSubEstacionamientos] = useState<SubEstacionamiento[]>([]);
+  const [activeSubId, setActiveSubId] = useState<number | null>(null);
+  const [showNewSubModal, setShowNewSubModal] = useState(false);
+  const [newSubForm, setNewSubForm] = useState<{ nombre: string; tipo: TipoSubEstacionamiento; descripcion: string }>({
+    nombre: '',
+    tipo: 'SOTANO',
+    descripcion: '',
+  });
+  const [subSaving, setSubSaving] = useState(false);
 
   const [mode, setMode] = useState<'operation' | 'edit'>('operation');
   const [tool, setTool] = useState<EditorTool>('select');
@@ -52,6 +93,7 @@ export const ParkingPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [croquisSyncMsg, setCroquisSyncMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const skipNextSaveRef = useRef(true);
 
   // Documento JSON puro del croquis (anclado obligatoriamente a sedeId)
   const [doc, setDoc] = useState<CroquisDocument>(() => {
@@ -109,11 +151,12 @@ export const ParkingPage: React.FC = () => {
   const [visitasActivas, setVisitasActivas] = useState<any[]>([]);
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  // Recargar croquis desde el backend (con fallback a caché local) al cambiar de sede
+  // Recargar sub-estacionamientos y croquis al cambiar de sede
   useEffect(() => {
     if (!sedeId) return;
     let cancelled = false;
     setSelectedId(null);
+    setActiveSubId(null);
 
     try {
       const savedOcc = localStorage.getItem(storageKeyLocalOcc(sedeId));
@@ -124,12 +167,32 @@ export const ParkingPage: React.FC = () => {
 
     (async () => {
       try {
-        const remote = await getCroquisSede(sedeId);
+        const subs = await listSubEstacionamientos(sedeId);
         if (cancelled) return;
-        if (remote?.documento && Array.isArray(remote.documento.puestos)) {
-          setDoc({ ...remote.documento, sedeId });
-          localStorage.setItem(storageKeyCroquis(sedeId), JSON.stringify({ ...remote.documento, sedeId }));
-          return;
+        setSubEstacionamientos(Array.isArray(subs) ? subs : []);
+        if (Array.isArray(subs) && subs.length > 0) {
+          const first = subs[0];
+          setActiveSubId(first.id);
+          const full = await getSubEstacionamiento(sedeId, first.id);
+          if (cancelled) return;
+          if (full?.documento && Array.isArray(full.documento.puestos)) {
+            skipNextSaveRef.current = true;
+            const norm = normalizeCroquisDoc(full.documento, sedeId);
+            setDoc(norm);
+            localStorage.setItem(storageKeyCroquis(sedeId, first.id), JSON.stringify(norm));
+            return;
+          }
+        } else {
+          const remote = await getCroquisSede(sedeId);
+          if (cancelled) return;
+          if (remote?.id) setActiveSubId(remote.id);
+          if (remote?.documento && Array.isArray(remote.documento.puestos)) {
+            skipNextSaveRef.current = true;
+            const norm = normalizeCroquisDoc(remote.documento, sedeId);
+            setDoc(norm);
+            localStorage.setItem(storageKeyCroquis(sedeId, remote?.id), JSON.stringify(norm));
+            return;
+          }
         }
       } catch {
         /* fallback a caché local */
@@ -148,15 +211,47 @@ export const ParkingPage: React.FC = () => {
     };
   }, [sedeId]);
 
+  const handleSelectSub = async (subId: number) => {
+    if (!sedeId || subId === activeSubId) return;
+    setSelectedId(null);
+    setActiveSubId(subId);
+    try {
+      const full = await getSubEstacionamiento(sedeId, subId);
+      if (full?.documento && Array.isArray(full.documento.puestos)) {
+        skipNextSaveRef.current = true;
+        const norm = normalizeCroquisDoc(full.documento, sedeId);
+        setDoc(norm);
+        localStorage.setItem(storageKeyCroquis(sedeId, subId), JSON.stringify(norm));
+        return;
+      }
+    } catch { /* fallback */ }
+    const saved = localStorage.getItem(storageKeyCroquis(sedeId, subId));
+    skipNextSaveRef.current = true;
+    setDoc(saved ? normalizeCroquisDoc(JSON.parse(saved), sedeId) : normalizeCroquisDoc(null, sedeId));
+  };
+
   // Persistir croquis JSON en caché local y sincronizar con backend (debounce 700ms)
   useEffect(() => {
     if (!sedeId) return;
     try {
-      localStorage.setItem(storageKeyCroquis(sedeId), JSON.stringify(doc));
+      localStorage.setItem(storageKeyCroquis(sedeId, activeSubId), JSON.stringify(doc));
     } catch { /* quota */ }
 
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+
     const timer = setTimeout(() => {
-      saveCroquisSede(sedeId, { ...doc, sedeId })
+      const req = activeSubId
+        ? saveSubEstacionamiento(sedeId, activeSubId, { documento: { ...doc, sedeId } }).then(() => {})
+        : saveCroquisSede(sedeId, { ...doc, sedeId }).then((res) => {
+            if (res?.id && !activeSubId) {
+              setActiveSubId(res.id);
+              listSubEstacionamientos(sedeId).then(setSubEstacionamientos).catch(() => {});
+            }
+          });
+      req
         .then(() => setCroquisSyncMsg(null))
         .catch((err) => {
           const msg = err?.response?.data?.error?.message;
@@ -164,7 +259,7 @@ export const ParkingPage: React.FC = () => {
         });
     }, 700);
     return () => clearTimeout(timer);
-  }, [doc, sedeId]);
+  }, [doc, sedeId, activeSubId]);
 
   useEffect(() => {
     try {
@@ -440,6 +535,71 @@ export const ParkingPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Selector de Sub-estacionamientos por Sede / Sucursal */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-wider mr-1" style={{ color: 'var(--color-text-tertiary)' }}>
+            Sub-estacionamientos ({subEstacionamientos.length}):
+          </span>
+          {subEstacionamientos.map((sub) => {
+            const isSel = sub.id === activeSubId;
+            return (
+              <div key={sub.id} className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleSelectSub(sub.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
+                    isSel ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'hover:bg-slate-100'
+                  }`}
+                  style={!isSel ? { borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' } : undefined}
+                >
+                  <span>{sub.nombre}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${isSel ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                    {sub.tipo}
+                  </span>
+                </button>
+                {subEstacionamientos.length > 1 && (
+                  <button
+                    type="button"
+                    title="Eliminar sub-estacionamiento"
+                    onClick={async () => {
+                      const ok = await swalConfirm(
+                        '¿Eliminar sub-estacionamiento?',
+                        `Se desactivará "${sub.nombre}" de esta sede.`,
+                        'Sí, eliminar',
+                        'warning'
+                      );
+                      if (!ok) return;
+                      await deleteSubEstacionamiento(sedeId, sub.id);
+                      const remaining = subEstacionamientos.filter((x) => x.id !== sub.id);
+                      setSubEstacionamientos(remaining);
+                      if (activeSubId === sub.id && remaining.length > 0) {
+                        handleSelectSub(remaining[0].id);
+                      }
+                      swalToast('Sub-estacionamiento eliminado', 'success');
+                    }}
+                    className="p-1 text-slate-400 hover:text-red-500"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          leftIcon={<Plus className="w-4 h-4" />}
+          onClick={() => setShowNewSubModal(true)}
+        >
+          Nuevo Sub-estacionamiento
+        </Button>
+      </div>
+
       {/* Barra de métricas en vivo + buscador */}
       <LiveMetricsBar
         total={totalPuestos}
@@ -708,12 +868,18 @@ export const ParkingPage: React.FC = () => {
               onChange={(e) => setAssignForm((f) => ({ ...f, placa: e.target.value.toUpperCase() }))}
               required
             />
-            <Input
-              label="Tipo / Modelo / Color"
-              placeholder="Ej. Toyota Corolla Gris"
-              value={assignForm.modelo}
-              onChange={(e) => setAssignForm((f) => ({ ...f, modelo: e.target.value }))}
-            />
+            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+              <VehiculoCatalogoSelector
+                sedeId={sedeId}
+                value={assignForm.modelo}
+                onChange={(val) => setAssignForm((f) => ({ ...f, modelo: val }))}
+              />
+              {assignForm.modelo && (
+                <p className="text-xs text-slate-500">
+                  Seleccionado: <strong className="text-slate-700">{assignForm.modelo}</strong>
+                </p>
+              )}
+            </div>
             <Input
               label="Conductor / Visitante"
               placeholder="Ej. Carlos Mendoza"
@@ -731,6 +897,70 @@ export const ParkingPage: React.FC = () => {
           </form>
         </Modal>
       )}
+
+      {/* Modal Crear Sub-estacionamiento */}
+      <Modal
+        isOpen={showNewSubModal}
+        onClose={() => setShowNewSubModal(false)}
+        title={`Nuevo Sub-estacionamiento (${sedeActiva?.nombre || 'Sede'})`}
+        size="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!sedeId || !newSubForm.nombre.trim()) return;
+            setSubSaving(true);
+            try {
+              const created = await createSubEstacionamiento(sedeId, {
+                nombre: newSubForm.nombre.trim(),
+                tipo: newSubForm.tipo,
+                descripcion: newSubForm.descripcion.trim(),
+              });
+              setSubEstacionamientos((prev) => [...prev, created]);
+              setNewSubForm({ nombre: '', tipo: 'SOTANO', descripcion: '' });
+              setShowNewSubModal(false);
+              await handleSelectSub(created.id);
+            } finally {
+              setSubSaving(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Nombre del Área / Sub-estacionamiento"
+            placeholder="Ej. Sótano 2, Patio del Frente, Anexo Norte"
+            value={newSubForm.nombre}
+            onChange={(e) => setNewSubForm((f) => ({ ...f, nombre: e.target.value }))}
+            required
+          />
+          <Select
+            label="Tipo de Área"
+            value={newSubForm.tipo}
+            onChange={(val) => setNewSubForm((f) => ({ ...f, tipo: val as TipoSubEstacionamiento }))}
+            options={[
+              { value: 'SOTANO', label: 'Sótano' },
+              { value: 'PATIO', label: 'Patio / Exterior' },
+              { value: 'EDIFICIO', label: 'Edificio / Torre' },
+              { value: 'ANEXO', label: 'Anexo' },
+              { value: 'OTRO', label: 'Otro' },
+            ]}
+          />
+          <Input
+            label="Descripción (Opcional)"
+            placeholder="Ej. Acceso por portón lateral"
+            value={newSubForm.descripcion}
+            onChange={(e) => setNewSubForm((f) => ({ ...f, descripcion: e.target.value }))}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setShowNewSubModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" isLoading={subSaving}>
+              Crear Sub-estacionamiento
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

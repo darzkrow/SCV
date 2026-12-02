@@ -14,6 +14,7 @@ from .views import (
     AutoridadVIPDetailView,
     AutoridadVIPIngresoDirectoView,
     AutoridadVIPSalidaDirectaView,
+    VehiculoCatalogoView,
 )
 from .views_garita import (
     SeedNacionalLookupView,
@@ -21,11 +22,15 @@ from .views_garita import (
     OutboxSyncView,
     SalidaGrupalView,
     KpisResumenView,
+    AlertaEstadiaView,
 )
 
 urlpatterns = [
     # Catálogo normalizado de empresas procedentes
     path('empresas/', EmpresaListCreateView.as_view(), name='visitas-empresas'),
+
+    # Catálogo estructurado de vehículos (Tipo -> Marca -> Modelo)
+    path('vehiculos/catalogo/', VehiculoCatalogoView.as_view(), name='vehiculos-catalogo'),
 
     # Pre-registro de visitas
     path('visitas/pre-registro/', PreRegistroView.as_view(), name='visitas-pre-registro'),
@@ -62,4 +67,5 @@ urlpatterns = [
     path('sync/outbox/', OutboxSyncView.as_view(), name='garita-outbox-sync'),
     path('visitas/salida-grupal/', SalidaGrupalView.as_view(), name='visitas-salida-grupal'),
     path('kpis/resumen/', KpisResumenView.as_view(), name='kpis-resumen'),
+    path('alerta-estadia/', AlertaEstadiaView.as_view(), name='alerta-estadia'),
 ]

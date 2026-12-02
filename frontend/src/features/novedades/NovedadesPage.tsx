@@ -30,6 +30,8 @@ import {
   validarQR,
   validarQRTurno,
   generarPDF,
+  generarEntradaPDF,
+  crearFeErratas,
   getEnTurno,
   listCronograma,
   listGuardiasSistema,
@@ -41,6 +43,7 @@ import {
   type TurnoCodigo,
 } from '../../api/novedades';
 import type { TurnoGuardia, EntradaNovedad } from '../../types';
+import { swalConfirm, swalError, swalSuccess, swalToast } from '../../utils/swal';
 
 export const NovedadesPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
@@ -50,6 +53,7 @@ export const NovedadesPage: React.FC = () => {
   const canGeneratePDF = tienePermiso('novedades.pdf');
   const sedeId = sedeActiva?.id || '';
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedEntrada, setSelectedEntrada] = useState<EntradaNovedad | null>(null);
   const [isCierreModalOpen, setIsCierreModalOpen] = useState(false);
   const [isQRModalOpen, setIsQRModalOpen] = useState(false);
 
@@ -58,6 +62,9 @@ export const NovedadesPage: React.FC = () => {
   const [descripcion, setDescripcion] = useState('');
   const [acciones, setAcciones] = useState('');
   const [ubicacion, setUbicacion] = useState('Garita Principal');
+  const [reportaModo, setReportaModo] = useState<'activo' | 'vigilante'>('activo');
+  const [reportadoPorNombre, setReportadoPorNombre] = useState('');
+  const [reportadoPorDni, setReportadoPorDni] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [turnos, setTurnos] = useState<TurnoGuardia[]>([]);
@@ -98,12 +105,15 @@ export const NovedadesPage: React.FC = () => {
           .join(' | ');
       }
     }
-    setErrorMsg(detail || errData?.message || err?.response?.data?.detail || fallback);
+    const msg = detail || errData?.message || err?.response?.data?.detail || fallback;
+    setErrorMsg(msg);
+    swalError('Error', msg);
     setTimeout(() => setErrorMsg(null), 6000);
   };
 
   const showSuccess = (msg: string) => {
     setSuccessMsg(msg);
+    swalToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -226,6 +236,13 @@ export const NovedadesPage: React.FC = () => {
 
   const handleEliminarCronograma = async (id: string) => {
     if (!sedeId) return;
+    const ok = await swalConfirm(
+      '¿Eliminar asignación?',
+      'Se quitará este guardia del cronograma de turnos.',
+      'Sí, eliminar',
+      'warning'
+    );
+    if (!ok) return;
     try {
       await deleteCronograma(sedeId, id);
       showSuccess('Asignación eliminada del cronograma.');
@@ -258,6 +275,13 @@ export const NovedadesPage: React.FC = () => {
 
   const handleCerrarTurno = async () => {
     if (!currentTurno || !sedeId) return;
+    const ok = await swalConfirm(
+      '¿Cerrar y sellar turno?',
+      `Se sellará el folio ${currentTurno.numero_folio} con firma criptográfica y ya no podrán agregarse novedades.`,
+      'Cerrar y Sellar',
+      'warning'
+    );
+    if (!ok) return;
     setTurnoLoading(true);
     setErrorMsg(null);
     try {
@@ -290,6 +314,12 @@ export const NovedadesPage: React.FC = () => {
       formData.append('descripcion', descripcion.trim());
       formData.append('acciones_tomadas', acciones.trim());
       formData.append('ubicacion', ubicacion.trim());
+      if (reportaModo === 'vigilante' && reportadoPorNombre.trim()) {
+        formData.append('reportado_por_nombre', reportadoPorNombre.trim());
+        if (reportadoPorDni.trim()) {
+          formData.append('reportado_por_dni', reportadoPorDni.trim());
+        }
+      }
 
       await crearEntrada(sedeId, formData);
       await fetchEntradas(currentTurno.id);
@@ -297,7 +327,10 @@ export const NovedadesPage: React.FC = () => {
       setIsModalOpen(false);
       setDescripcion('');
       setAcciones('');
-      showSuccess('Novedad asentada correctamente.');
+      setReportaModo('activo');
+      setReportadoPorNombre('');
+      setReportadoPorDni('');
+      swalSuccess('Novedad asentada', 'El registro permanente fue sellado correctamente.');
     } catch (err) {
       console.error('Error guardando novedad:', err);
       showError(err, 'No se pudo registrar la novedad (verifique que la descripción tenga al menos 10 caracteres).');
@@ -336,6 +369,26 @@ export const NovedadesPage: React.FC = () => {
       document.body.removeChild(a);
     } catch (err) {
       console.error('Error generando PDF:', err);
+      showError(err, 'No se pudo generar el PDF del turno.');
+    }
+  };
+
+  const handleGenerarEntradaPDF = async (entrada: EntradaNovedad) => {
+    if (!sedeId) return;
+    try {
+      const blob = await generarEntradaPDF(sedeId, entrada.id);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `asiento_${currentTurno?.numero_folio || 'novedad'}_n${entrada.numero_entrada}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      swalToast(`PDF del asiento #${entrada.numero_entrada} descargado`, 'success');
+    } catch (err) {
+      console.error('Error generando PDF del asiento:', err);
+      showError(err, 'No se pudo generar el PDF del asiento.');
     }
   };
 
@@ -403,51 +456,131 @@ export const NovedadesPage: React.FC = () => {
   };
 
   const entradaColumns = [
-    { key: 'numero', header: 'Entrada', accessor: (row: EntradaNovedad) => (
-      <span className="font-mono font-bold text-xs px-2 py-0.5 rounded"
-        style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)' }}>
-        Entrada #{row.numero_entrada}
-      </span>
-    )},
-    { key: 'tipo', header: 'Tipo', accessor: (row: EntradaNovedad) => (
-      <span className="text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-        {row.tipo.replace('_', ' ').toUpperCase()}
-      </span>
-    )},
-    { key: 'severidad', header: 'Severidad', accessor: (row: EntradaNovedad) => (
-      <Badge variant={getSeverityVariant(row.severidad)} size="sm">
-        {row.severidad.toUpperCase()}
-      </Badge>
-    )},
-    { key: 'descripcion', header: 'Descripción', accessor: (row: EntradaNovedad) => (
-      <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>{row.descripcion}</p>
-    )},
-    { key: 'acciones', header: 'Acciones', accessor: (row: EntradaNovedad) => (
-      row.acciones_tomadas && (
-        <div className="text-xs p-2.5 rounded-lg border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}>
-          <strong>Acción tomada:</strong> {row.acciones_tomadas}
+    {
+      key: 'numero',
+      header: 'Entrada',
+      width: '90px',
+      accessor: (row: EntradaNovedad) => (
+        <span
+          className="inline-block whitespace-nowrap font-mono font-bold text-xs px-2.5 py-1 rounded-lg"
+          style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)' }}
+        >
+          #{row.numero_entrada}
+        </span>
+      ),
+    },
+    {
+      key: 'tipo',
+      header: 'Tipo / Severidad',
+      width: '150px',
+      accessor: (row: EntradaNovedad) => (
+        <div className="space-y-1 whitespace-nowrap">
+          <div className="text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
+            {row.tipo.replace('_', ' ').toUpperCase()}
+          </div>
+          <Badge variant={getSeverityVariant(row.severidad)} size="sm">
+            {row.severidad.toUpperCase()}
+          </Badge>
         </div>
-      )
-    )},
-    { key: 'hash', header: 'Integridad', accessor: (row: EntradaNovedad) => (
-      <div className="flex items-center justify-between text-[11px] font-mono" style={{ borderTop: '1px solid var(--color-border)', color: 'var(--color-text-tertiary)' }}>
-        <span className="flex items-center gap-1 truncate max-w-md">
-          <Hash className="w-3 h-3 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
-          <span className="truncate">SHA-256: {row.entry_hash}</span>
-        </span>
-        <span className="flex items-center gap-1 font-semibold" style={{ color: 'var(--color-success)' }}>
-          <ShieldCheck className="w-3.5 h-3.5" /> Sellado en BD
-        </span>
-      </div>
-    )},
-    { key: 'time', header: 'Hora', accessor: (row: EntradaNovedad) => (
-      <div className="flex items-center gap-3 text-xs font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
-        <span className="flex items-center gap-1">
-          <Clock className="w-3.5 h-3.5" /> {formatTime(row.created_at)}
-        </span>
-        <span>{row.guardia_nombre}</span>
-      </div>
-    )},
+      ),
+    },
+    {
+      key: 'descripcion',
+      header: 'Descripción',
+      minWidth: '280px',
+      accessor: (row: EntradaNovedad) => (
+        <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
+          {row.descripcion}
+        </p>
+      ),
+    },
+    {
+      key: 'acciones',
+      header: 'Acciones Tomadas',
+      minWidth: '200px',
+      accessor: (row: EntradaNovedad) =>
+        row.acciones_tomadas ? (
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
+            {row.acciones_tomadas}
+          </p>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>—</span>
+        ),
+    },
+    {
+      key: 'hash',
+      header: 'Integridad',
+      width: '170px',
+      accessor: (row: EntradaNovedad) => (
+        <div className="space-y-0.5 whitespace-nowrap" title={`SHA-256: ${row.entry_hash}`}>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: 'var(--color-success)' }}>
+            <ShieldCheck className="w-3.5 h-3.5" /> Sellado
+          </span>
+          <div className="text-[11px] font-mono flex items-center gap-1" style={{ color: 'var(--color-text-tertiary)' }}>
+            <Hash className="w-3 h-3 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
+            <span>{row.entry_hash ? `${row.entry_hash.slice(0, 12)}…` : '—'}</span>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'time',
+      header: 'Hora / Vigilante',
+      width: '200px',
+      accessor: (row: EntradaNovedad) => {
+        const vigilante = row.reportado_por_nombre || row.guardia_nombre;
+        const registradoPorSupervisor =
+          row.reportado_por_nombre && row.reportado_por_nombre !== row.guardia_nombre;
+        return (
+          <div className="space-y-0.5 text-xs">
+            <div className="font-mono flex items-center gap-1" style={{ color: 'var(--color-text-primary)' }}>
+              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--color-text-tertiary)' }} />
+              {formatTime(row.created_at)}
+            </div>
+            <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+              {vigilante}
+            </div>
+            {registradoPorSupervisor && (
+              <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                Reg. Supervisor: {row.guardia_nombre}
+              </div>
+            )}
+            {row.ubicacion_nombre && (
+              <div className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>
+                📍 {row.ubicacion_nombre}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'ops',
+      header: 'Acciones',
+      width: '120px',
+      accessor: (row: EntradaNovedad) => (
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Ver detalles del asiento"
+            onClick={() => setSelectedEntrada(row)}
+          >
+            <Eye className="w-4 h-4" />
+          </Button>
+          {canGeneratePDF && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Imprimir PDF del asiento"
+              onClick={() => handleGenerarEntradaPDF(row)}
+            >
+              <Printer className="w-4 h-4" />
+            </Button>
+          )}
+        </div>
+      ),
+    },
   ];
 
   const renderLoading = () => (
@@ -808,12 +941,100 @@ export const NovedadesPage: React.FC = () => {
             />
           </div>
 
-          <Input
-            label="Ubicación en Sede"
-            value={ubicacion}
-            onChange={(e) => setUbicacion(e.target.value)}
-            required
-          />
+          <div className="p-3 rounded-xl border space-y-2.5" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+            <span className="block text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
+              Personal de Seguridad / Vigilante en Ronda
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setReportaModo('activo')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  reportaModo === 'activo' ? 'bg-blue-600 text-white border-blue-600' : ''
+                }`}
+                style={reportaModo !== 'activo' ? { borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' } : undefined}
+              >
+                Usuario activo ({user?.nombre_completo || user?.username})
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportaModo('vigilante')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  reportaModo === 'vigilante' ? 'bg-blue-600 text-white border-blue-600' : ''
+                }`}
+                style={reportaModo !== 'vigilante' ? { borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' } : undefined}
+              >
+                Vigilante reporta al Supervisor
+              </button>
+            </div>
+
+            {reportaModo === 'vigilante' && (
+              <div className="space-y-2 pt-1">
+                {(enTurno?.en_turno_ahora?.length || cronograma.length) > 0 && (
+                  <Select
+                    label="Seleccionar Vigilante del Cronograma (Opcional)"
+                    value=""
+                    onChange={(val) => {
+                      const found = [...(enTurno?.en_turno_ahora || []), ...cronograma].find((g) => g.id === val);
+                      if (found) {
+                        setReportadoPorNombre(found.guardia_nombre);
+                        setReportadoPorDni(found.guardia_dni || '');
+                        if (found.puesto) setUbicacion(found.puesto);
+                      }
+                    }}
+                    options={[
+                      { value: '', label: '-- Elegir guardia en turno --' },
+                      ...[...(enTurno?.en_turno_ahora || []), ...cronograma]
+                        .filter((v, i, arr) => arr.findIndex((x) => x.id === v.id) === i)
+                        .map((g) => ({
+                          value: g.id,
+                          label: `${g.guardia_nombre} (${g.puesto})`,
+                        })),
+                    ]}
+                  />
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2">
+                    <Input
+                      label="Nombre del Vigilante que Reporta"
+                      placeholder="Ej. Oficial José Gregorio Rivas"
+                      value={reportadoPorNombre}
+                      onChange={(e) => setReportadoPorNombre(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Input
+                    label="Cédula / DNI (Opcional)"
+                    placeholder="V-19222333"
+                    value={reportadoPorDni}
+                    onChange={(e) => setReportadoPorDni(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Input
+              label="Ubicación en Sede"
+              value={ubicacion}
+              onChange={(e) => setUbicacion(e.target.value)}
+              required
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {['Garita Principal', 'Portón Vehicular', 'Lobby', 'Perímetro', 'Estacionamiento'].map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => setUbicacion(u)}
+                  className="text-[11px] px-2 py-0.5 rounded-md border hover:opacity-80"
+                  style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
+                >
+                  {u}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
@@ -1062,6 +1283,128 @@ export const NovedadesPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Detalle del Asiento + Imprimir PDF */}
+      <Modal
+        isOpen={!!selectedEntrada}
+        onClose={() => setSelectedEntrada(null)}
+        title={selectedEntrada ? `Detalle del Asiento #${selectedEntrada.numero_entrada}` : 'Detalle del Asiento'}
+        size="lg"
+      >
+        {selectedEntrada && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div className="p-3 rounded-xl border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+                <span className="block text-[11px] uppercase font-bold" style={{ color: 'var(--color-text-tertiary)' }}>Tipo / Severidad</span>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                    {selectedEntrada.tipo.replace('_', ' ').toUpperCase()}
+                  </span>
+                  <Badge variant={getSeverityVariant(selectedEntrada.severidad)} size="sm">
+                    {selectedEntrada.severidad.toUpperCase()}
+                  </Badge>
+                </div>
+              </div>
+              <div className="p-3 rounded-xl border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+                <span className="block text-[11px] uppercase font-bold" style={{ color: 'var(--color-text-tertiary)' }}>Fecha / Hora y Ubicación</span>
+                <div className="mt-1 font-mono text-xs" style={{ color: 'var(--color-text-primary)' }}>
+                  {formatTime(selectedEntrada.created_at)} · {selectedEntrada.ubicacion_nombre || 'Sin ubicación'}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+                <span className="block text-[11px] uppercase font-bold" style={{ color: 'var(--color-text-tertiary)' }}>Vigilante en Ronda / Reporta</span>
+                <div className="mt-1 font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                  {selectedEntrada.reportado_por_nombre || selectedEntrada.guardia_nombre}
+                </div>
+                {selectedEntrada.reportado_por_dni && (
+                  <div className="text-xs font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+                    DNI: {selectedEntrada.reportado_por_dni}
+                  </div>
+                )}
+              </div>
+              <div className="p-3 rounded-xl border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+                <span className="block text-[11px] uppercase font-bold" style={{ color: 'var(--color-text-tertiary)' }}>Registrado en Sistema por</span>
+                <div className="mt-1 font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                  {selectedEntrada.guardia_nombre}
+                </div>
+                <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  Folio: {currentTurno?.numero_folio || '—'}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl border space-y-2" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+              <div>
+                <span className="block text-[11px] uppercase font-bold mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
+                  Descripción de los Hechos
+                </span>
+                <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--color-text-primary)' }}>
+                  {selectedEntrada.descripcion}
+                </p>
+              </div>
+              <div className="pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+                <span className="block text-[11px] uppercase font-bold mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
+                  Acciones Tomadas
+                </span>
+                <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--color-text-secondary)' }}>
+                  {selectedEntrada.acciones_tomadas || 'Sin acciones adicionales registradas.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border text-xs font-mono break-all" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)', color: 'var(--color-text-tertiary)' }}>
+              <strong>SHA-256:</strong> {selectedEntrada.entry_hash}
+            </div>
+
+            <div className="flex justify-between items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <div>
+                {canCreateNovedad && !currentTurno?.is_closed && selectedEntrada.tipo !== 'fe_erratas' && (
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      const Swal = (await import('sweetalert2')).default;
+                      const res = await Swal.fire({
+                        title: `Fe de Erratas (Asiento #${selectedEntrada.numero_entrada})`,
+                        text: 'El asiento original permanece intacto e inmutable. Se creará un nuevo asiento de corrección.',
+                        input: 'textarea',
+                        inputLabel: 'Descripción corregida / aclaratoria',
+                        inputPlaceholder: 'Indique la corrección formal...',
+                        showCancelButton: true,
+                        confirmButtonText: 'Asentar Fe de Erratas',
+                        cancelButtonText: 'Cancelar',
+                        inputValidator: (v) => (!v || v.trim().length < 10 ? 'Mínimo 10 caracteres.' : null),
+                      });
+                      if (!res.isConfirmed || !res.value) return;
+                      try {
+                        await crearFeErratas(sedeId, selectedEntrada.id, String(res.value).trim(), 'Corrección formal de asiento');
+                        setSelectedEntrada(null);
+                        if (currentTurno) await fetchEntradas(currentTurno.id);
+                        swalSuccess('Fe de Erratas asentada', 'Se registró el nuevo asiento de corrección sin alterar el original.');
+                      } catch (err) {
+                        showError(err, 'No se pudo asentar la Fe de Erratas.');
+                      }
+                    }}
+                  >
+                    Asentar Fe de Erratas
+                  </Button>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => setSelectedEntrada(null)}>Cerrar</Button>
+                {canGeneratePDF && (
+                  <Button
+                    variant="primary"
+                    leftIcon={<Printer className="w-4 h-4" />}
+                    onClick={() => handleGenerarEntradaPDF(selectedEntrada)}
+                  >
+                    Imprimir PDF del Asiento
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

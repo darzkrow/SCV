@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Input } from '../../design-system';
+import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
+import type { VehiculoCatalogoResponse } from '../../api/visitors';
 import {
   Zap,
   Wifi,
@@ -60,6 +62,14 @@ export const GaritaRapidaPage: React.FC = () => {
   const [departamentos, setDepartamentos] = useState<Array<{ id: string; sede_id: string; nombre: string }>>([]);
   const [seedLocal, setSeedLocal] = useState<SeedNacionalRecord[]>([]);
   const [outbox, setOutbox] = useState<OutboxQueueItem[]>([]);
+  const [vehiculosCatalogo, setVehiculosCatalogo] = useState<VehiculoCatalogoResponse | null>(() => {
+    try {
+      const cached = localStorage.getItem('scgv_vehiculos_catalogo');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
 
   // Estado de operación 10s / 3-5s
   const [mode, setMode] = useState<'IDLE' | 'ENTRADA' | 'SALIDA'>('IDLE');
@@ -75,6 +85,8 @@ export const GaritaRapidaPage: React.FC = () => {
   const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
   const [selectedCarnetId, setSelectedCarnetId] = useState('');
   const [placaVehiculo, setPlacaVehiculo] = useState('');
+  const [marcaModeloVehiculo, setMarcaModeloVehiculo] = useState('');
+  const [colorVehiculo, setColorVehiculo] = useState('');
   const [rolVehiculo, setRolVehiculo] = useState<'N/A' | 'CONDUCTOR' | 'ACOMPANANTE'>('N/A');
   const [grupoVehiculoId, setGrupoVehiculoId] = useState<string | null>(null);
   const [equiposActivos, setEquiposActivos] = useState(false);
@@ -118,6 +130,14 @@ export const GaritaRapidaPage: React.FC = () => {
     try {
       const { synced, conflicts } = await flushOutbox(sedeId);
       const bundle = await getGaritaBundle(sedeId);
+      if (bundle.vehiculos_catalogo) {
+        setVehiculosCatalogo(bundle.vehiculos_catalogo);
+        try {
+          localStorage.setItem('scgv_vehiculos_catalogo', JSON.stringify(bundle.vehiculos_catalogo));
+        } catch {
+          // ignore storage quota
+        }
+      }
       await saveGaritaBundle(bundle);
       await refreshLocalState();
       if (synced > 0 || conflicts > 0) {
@@ -175,6 +195,8 @@ export const GaritaRapidaPage: React.FC = () => {
     setNombreCompleto('');
     setSelectedCarnetId('');
     setPlacaVehiculo('');
+    setMarcaModeloVehiculo('');
+    setColorVehiculo('');
     setRolVehiculo('N/A');
     setGrupoVehiculoId(null);
     setEquiposActivos(false);
@@ -293,6 +315,8 @@ export const GaritaRapidaPage: React.FC = () => {
       carnet_id: carnetObj?.id || null,
       carnet_numero: carnetObj?.numero || null,
       placa_vehiculo: placaVehiculo.trim().toUpperCase(),
+      vehiculo_marca_modelo: marcaModeloVehiculo.trim().toUpperCase(),
+      vehiculo_color: colorVehiculo.trim().toUpperCase(),
       rol_vehiculo: rolVehiculoFinal,
       grupo_vehiculo_id: gId,
       equipos_declarados: equipos,
@@ -312,6 +336,8 @@ export const GaritaRapidaPage: React.FC = () => {
       carnet_id: carnetObj?.id || null,
       carnet_numero: carnetObj?.numero || null,
       placa_vehiculo: payload.placa_vehiculo,
+      vehiculo_marca_modelo: payload.vehiculo_marca_modelo,
+      vehiculo_color: payload.vehiculo_color,
       rol_vehiculo: rolVehiculoFinal,
       grupo_vehiculo_id: gId,
       equipos_declarados: equipos,
@@ -400,14 +426,17 @@ export const GaritaRapidaPage: React.FC = () => {
       )}
 
       {/* Cabecera de Contexto Fijo de Dispositivo + Estado Offline Outbox */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
         <div>
           <div className="flex items-center gap-2">
-            <Zap className="w-5 h-5 text-amber-500" />
-            <h2 className="text-lg font-bold text-slate-900">Garita Rápida Offline-First (10s / 3-5s)</h2>
+            <Zap className="w-5 h-5" style={{ color: 'var(--color-warning)' }} />
+            <h2 className="text-lg font-bold" style={{ color: 'var(--color-text-primary)' }}>Garita Rápida Offline-First (10s / 3-5s)</h2>
             <Badge variant="info">{sedeActiva?.codigo || 'SEDE'}</Badge>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             Pre-registros hoy: <strong>{preRegistros.length}</strong> · En sede: <strong>{visitasActivas.length}</strong> · Carnets disp.: <strong>{carnetsDisponibles.length}</strong>
           </p>
         </div>
@@ -560,6 +589,30 @@ export const GaritaRapidaPage: React.FC = () => {
               </div>
             </div>
 
+            {placaVehiculo.trim() && (
+              <div className="space-y-3 p-3 rounded-xl border bg-slate-50 border-slate-200">
+                <VehiculoCatalogoSelector
+                  sedeId={sedeId}
+                  value={marcaModeloVehiculo}
+                  onChange={setMarcaModeloVehiculo}
+                  catalog={vehiculosCatalogo}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Color del Vehículo"
+                    placeholder="Ej: Blanco, Gris, Azul"
+                    value={colorVehiculo}
+                    onChange={(e) => setColorVehiculo(e.target.value)}
+                  />
+                  <div className="flex items-end pb-1">
+                    <span className="text-xs text-slate-500">
+                      Seleccionado: <strong className="text-slate-700">{marcaModeloVehiculo || 'Sin especificar'}</strong>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {equiposActivos && (
               <Input
                 label="Equipos / Pertenencias (separados por coma)"
@@ -612,7 +665,7 @@ export const GaritaRapidaPage: React.FC = () => {
                     </div>
                     <div className="text-xs text-slate-500">
                       Carnet: <strong>{v.carnet_numero || '—'}</strong> · Destino: {v.departamento_nombre}
-                      {v.placa_vehiculo ? ` · Vehículo: ${v.placa_vehiculo} (${v.rol_vehiculo})` : ''}
+                      {v.placa_vehiculo ? ` · Vehículo: ${v.placa_vehiculo}${v.vehiculo_marca_modelo ? ` (${v.vehiculo_marca_modelo}${v.vehiculo_color ? ` · ${v.vehiculo_color}` : ''})` : ''} (${v.rol_vehiculo})` : ''}
                     </div>
                   </div>
                 </div>

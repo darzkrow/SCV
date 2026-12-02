@@ -29,11 +29,11 @@
         <thead>
             <tr>
                 <th style="width: 5%;">N°</th>
-                <th style="width: 12%;">Hora</th>
-                <th style="width: 18%;">Tipo</th>
-                <th style="width: 12%;">Severidad</th>
-                <th style="width: 12%;">Guardia</th>
-                <th style="width: 41%;">Descripción</th>
+                <th style="width: 9%;">Hora</th>
+                <th style="width: 15%;">Tipo / Severidad</th>
+                <th style="width: 14%;">Ubicación</th>
+                <th style="width: 20%;">Vigilante / Personal en Ronda</th>
+                <th style="width: 37%;">Descripción y Acciones</th>
             </tr>
         </thead>
         <tbody>
@@ -41,9 +41,15 @@
             <tr class="severidad-{{ entrada.severidad }}">
                 <td>{{ entrada.numero_entrada }}</td>
                 <td>{{ entrada.created_at|time:"H:i" }}</td>
-                <td>{{ entrada.get_tipo_display }}</td>
-                <td><strong>{{ entrada.get_severidad_display }}</strong></td>
-                <td>{{ entrada.guardia.get_full_name|default:entrada.guardia.username }}</td>
+                <td>{{ entrada.get_tipo_display }}<br><strong>{{ entrada.get_severidad_display }}</strong></td>
+                <td>{{ entrada.ubicacion.nombre|default:"—" }}</td>
+                <td>
+                    <strong>{{ entrada.reportado_por_nombre|default:entrada.guardia.get_full_name|default:entrada.guardia.username }}</strong>
+                    {% if entrada.reportado_por_dni %}<br><small>DNI: {{ entrada.reportado_por_dni }}</small>{% endif %}
+                    {% if entrada.reportado_por_nombre and entrada.reportado_por_nombre != entrada.guardia.get_full_name and entrada.reportado_por_nombre != entrada.guardia.username %}
+                        <br><small>Reg. Supervisor: {{ entrada.guardia.get_full_name|default:entrada.guardia.username }}</small>
+                    {% endif %}
+                </td>
                 <td>{{ entrada.descripcion }}{% if entrada.acciones_tomadas %} — <em>Acciones:</em> {{ entrada.acciones_tomadas }}{% endif %}</td>
             </tr>
             {% endfor %}

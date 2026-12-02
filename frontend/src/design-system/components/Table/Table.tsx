@@ -96,6 +96,18 @@ export const DataTable = forwardRef<HTMLTableElement, TableProps>(
   }: TableProps,
   ref
 ) {
+  const effectivePagination = useMemo(
+    () => ({
+      enabled: true,
+      pageSize: 10,
+      pageSizeOptions: [10, 20, 50, 100],
+      showPageSize: true,
+      showTotal: true,
+      ...pagination,
+    }),
+    [pagination]
+  );
+
   const [sortingState, setSortingState] = useState<{ column: string; direction: 'asc' | 'desc' } | null>(
     sorting?.defaultColumn
       ? { column: sorting.defaultColumn, direction: sorting.defaultDirection || 'asc' }
@@ -105,7 +117,7 @@ export const DataTable = forwardRef<HTMLTableElement, TableProps>(
   const [globalSearch, setGlobalSearch] = useState('');
   const [paginationState, setPaginationState] = useState({
     page: 1,
-    pageSize: pagination?.pageSize || 10,
+    pageSize: effectivePagination.pageSize || 10,
     total: 0,
   });
   const [selection, setSelection] = useState<Set<string>>(new Set(selectedRows));
@@ -166,12 +178,12 @@ export const DataTable = forwardRef<HTMLTableElement, TableProps>(
 
   // Paginación
   const paginatedData = useMemo(() => {
-    if (!pagination?.enabled) return filteredData;
+    if (!effectivePagination.enabled) return filteredData;
     const start = (paginationState.page - 1) * paginationState.pageSize;
     return filteredData.slice(start, start + paginationState.pageSize);
-  }, [filteredData, pagination, paginationState]);
+  }, [filteredData, effectivePagination.enabled, paginationState]);
 
-  const totalPages = Math.ceil(filteredData.length / (pagination?.pageSize || 10));
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / paginationState.pageSize));
 
   const handleSort = (column: string) => {
     if (!sortable) return;
@@ -248,10 +260,13 @@ export const DataTable = forwardRef<HTMLTableElement, TableProps>(
   };
 
   return (
-    <div className={cn('w-full overflow-hidden rounded-xl border', className)}>
+    <div
+      className={cn('w-full overflow-hidden rounded-xl border', className)}
+      style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+    >
       {/* Toolbar */}
-      {(searchable || filterable || pagination?.enabled) && (
-        <div className="flex flex-col sm:flex-row gap-4 p-4 border-b border-slate-200 dark:border-slate-700">
+      {searchable && (
+        <div className="flex flex-col sm:flex-row gap-4 p-4 border-b" style={{ borderColor: 'var(--color-border)' }}>
           {searchable && (
             <div className="relative flex-1 max-w-xs">
               <label htmlFor="global-search" className="sr-only">
@@ -409,19 +424,27 @@ export const DataTable = forwardRef<HTMLTableElement, TableProps>(
       </div>
 
       {/* Pagination */}
-      {pagination?.enabled && totalPages > 1 && (
-        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row items-center justify-between gap-4">
+      {effectivePagination.enabled && filteredData.length > 0 && (
+        <div
+          className="px-4 py-3 border-t flex flex-col sm:flex-row items-center justify-between gap-4"
+          style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-card)' }}
+        >
           <div className="flex items-center gap-4 flex-wrap">
-            <span className="text-sm text-slate-600 dark:text-slate-400">
+            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               Mostrando {((paginationState.page - 1) * paginationState.pageSize) + 1} a {Math.min(paginationState.page * paginationState.pageSize, filteredData.length)} de {filteredData.length}
             </span>
-            {pagination?.showPageSize && (
+            {effectivePagination.showPageSize && (
               <select
                 value={paginationState.pageSize}
                 onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                className="px-3 py-1 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="px-3 py-1 text-sm border rounded-lg focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text-primary)',
+                }}
               >
-                {pagination.pageSizeOptions?.map((size) => (
+                {effectivePagination.pageSizeOptions?.map((size) => (
                   <option key={size} value={size}>
                     {size} por página
                   </option>
@@ -433,17 +456,19 @@ export const DataTable = forwardRef<HTMLTableElement, TableProps>(
             <button
               onClick={() => handlePageChange(paginationState.page - 1)}
               disabled={paginationState.page === 1}
-              className="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="px-3 py-1.5 text-sm border rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' }}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-3 py-1.5 text-sm text-slate-600 dark:text-slate-400">
+            <span className="px-3 py-1.5 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               Página {paginationState.page} de {totalPages}
             </span>
             <button
               onClick={() => handlePageChange(paginationState.page + 1)}
               disabled={paginationState.page === totalPages}
-              className="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="px-3 py-1.5 text-sm border rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' }}
             >
               <ChevronRight className="w-4 h-4" />
             </button>

@@ -145,6 +145,8 @@ class Visita(SedeModelBase):
     sede_unidad = models.ForeignKey('tenants.SedeUnidad', on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas')
     origen = models.CharField(max_length=20, choices=ORIGENES, default='PREREGISTRO')
     placa_vehiculo = models.CharField(max_length=20, blank=True, default='')
+    vehiculo_marca_modelo = models.CharField(max_length=80, blank=True, default='')
+    vehiculo_color = models.CharField(max_length=40, blank=True, default='')
     rol_vehiculo = models.CharField(max_length=15, choices=ROLES_VEHICULO, default='N/A')
     grupo_vehiculo_id = models.UUIDField(null=True, blank=True, db_index=True)
     equipos_declarados = models.JSONField(default=list, blank=True)
@@ -253,3 +255,64 @@ class OutboxSyncLog(models.Model):
         indexes = [
             models.Index(fields=['sede', 'procesado_en']),
         ]
+
+
+class MarcaVehiculo(TimeStampedModel):
+    """Catálogo de marcas de vehículos agrupadas por tipo (Automóvil, Camioneta, SUV, Moto, Carga)."""
+    TIPOS_VEHICULO = [
+        ('AUTOMOVIL', 'Automóvil'),
+        ('CAMIONETA', 'Camioneta / Pickup'),
+        ('SUV', 'SUV / Rústico'),
+        ('MOTO', 'Motocicleta'),
+        ('CARGA', 'Carga / Camión'),
+        ('OTRO', 'Otro'),
+    ]
+
+    tipo_vehiculo = models.CharField(
+        max_length=20,
+        choices=TIPOS_VEHICULO,
+        default='AUTOMOVIL',
+        db_index=True,
+        verbose_name='Tipo de Vehículo',
+    )
+    nombre = models.CharField(max_length=60, verbose_name='Marca')
+    activa = models.BooleanField(default=True)
+
+    class Meta(TimeStampedModel.Meta):
+        db_table = 'catalogo_marca_vehiculo'
+        verbose_name = 'Marca de Vehículo'
+        verbose_name_plural = 'Marcas de Vehículos'
+        ordering = ['tipo_vehiculo', 'nombre']
+        constraints = [
+            models.UniqueConstraint(fields=['tipo_vehiculo', 'nombre'], name='uq_marca_tipo_nombre')
+        ]
+
+    def save(self, *args, **kwargs):
+        self.nombre = ' '.join((self.nombre or '').split())
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_tipo_vehiculo_display()})"
+
+
+class ModeloVehiculo(TimeStampedModel):
+    """Catálogo de modelos pertenecientes a una MarcaVehiculo."""
+    marca = models.ForeignKey(MarcaVehiculo, on_delete=models.CASCADE, related_name='modelos')
+    nombre = models.CharField(max_length=80, verbose_name='Modelo')
+    activo = models.BooleanField(default=True)
+
+    class Meta(TimeStampedModel.Meta):
+        db_table = 'catalogo_modelo_vehiculo'
+        verbose_name = 'Modelo de Vehículo'
+        verbose_name_plural = 'Modelos de Vehículos'
+        ordering = ['nombre']
+        constraints = [
+            models.UniqueConstraint(fields=['marca', 'nombre'], name='uq_modelo_marca_nombre')
+        ]
+
+    def save(self, *args, **kwargs):
+        self.nombre = ' '.join((self.nombre or '').split())
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.marca.nombre} {self.nombre}"

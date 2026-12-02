@@ -26,7 +26,6 @@ urlpatterns = [
     path('api/sedes/<uuid:sede_id>/', include('apps.visitors.urls')),
     path('api/sedes/<uuid:sede_id>/carnets/', include('apps.badges.urls')),
     path('api/sedes/<uuid:sede_id>/estacionamiento/', include('apps.parking.urls')),
-    path('api/sedes/<uuid:sede_id>/alertas/', include('apps.alerts.urls')),
     path('api/sedes/<uuid:sede_id>/auditoria/', include('apps.audit.urls')),
     path('api/sedes/<uuid:sede_id>/novedades/', include('apps.novedades.urls')),
     path('api/sedes/<uuid:sede_id>/notificaciones/', include('apps.notifications.urls')),

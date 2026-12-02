@@ -3,8 +3,8 @@ import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Input, Select } from '../../design-system';
 import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2 } from 'lucide-react';
 import { preRegistrarVisita, listVisitas, listEmpresas, createEmpresa, type EmpresaItem } from '../../api/visitors';
-import { listDepartamentos } from '../../api/config';
-import type { Departamento, Visita } from '../../types';
+import { listDepartamentos, getTerritorioCascade } from '../../api/config';
+import type { Departamento, Visita, TerritorioEstado } from '../../types';
 
 export const PreRegistroPortalPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
@@ -12,6 +12,9 @@ export const PreRegistroPortalPage: React.FC = () => {
   const userDeptoId = user?.rol_global !== 'super_admin' ? user?.departamento_id || user?.departamento || '' : '';
 
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
+  const [territorio, setTerritorio] = useState<TerritorioEstado[]>([]);
+  const [selectedEstado, setSelectedEstado] = useState<string>('');
+  const [selectedSedeId, setSelectedSedeId] = useState<string>('');
   const [empresas, setEmpresas] = useState<EmpresaItem[]>([]);
   const [empresaSearch, setEmpresaSearch] = useState('');
   const [showNewEmpresa, setShowNewEmpresa] = useState(false);
@@ -31,6 +34,7 @@ export const PreRegistroPortalPage: React.FC = () => {
     nombre_completo: '',
     telefono_e164: '+58',
     departamento: '',
+    sede_unidad: '',
     anfitrion_nombre: user?.nombre_completo || user?.username || '',
     motivo_categoria: 'EMPRESA' as 'EMPRESA' | 'PERSONAL' | 'MEDICA',
     empresa: '',
@@ -45,15 +49,41 @@ export const PreRegistroPortalPage: React.FC = () => {
     consentimiento_datos: true,
   });
 
+  const targetSedeId = selectedSedeId || sedeId;
+
+  const sedesDelEstado =
+    territorio.find((e) => e.estado === selectedEstado)?.sedes || [];
+  const sedeDestinoObj = sedesDelEstado.find((s) => s.id === targetSedeId) || sedesDelEstado[0];
+  const unidadesDestino = sedeDestinoObj?.unidades || [];
+
   const loadData = useCallback(async () => {
-    if (!sedeId) return;
+    const activeId = selectedSedeId || sedeId;
+    if (!activeId) return;
     setLoading(true);
     try {
-      const [deptosRes, visitasRes, empresasRes] = await Promise.allSettled([
-        listDepartamentos(sedeId, { page_size: 100 }),
-        listVisitas(sedeId, { page_size: 100 }),
-        listEmpresas(sedeId),
+      const [deptosRes, visitasRes, empresasRes, terrRes] = await Promise.allSettled([
+        listDepartamentos(activeId, { page_size: 100 }),
+        listVisitas(activeId, { page_size: 100 }),
+        listEmpresas(activeId),
+        getTerritorioCascade(),
       ]);
+      if (terrRes.status === 'fulfilled' && Array.isArray(terrRes.value?.estados)) {
+        const estadosList = terrRes.value.estados;
+        setTerritorio(estadosList);
+        if (!selectedSedeId && estadosList.length > 0) {
+          const matchEstado =
+            estadosList.find((est) => est.sedes.some((s) => s.id === activeId)) || estadosList[0];
+          const matchSede =
+            matchEstado.sedes.find((s) => s.id === activeId) || matchEstado.sedes[0];
+          setSelectedEstado(matchEstado.estado);
+          if (matchSede) {
+            setSelectedSedeId(matchSede.id);
+            if (matchSede.unidades.length > 0 && !form.sede_unidad) {
+              setForm((f) => ({ ...f, sede_unidad: matchSede.unidades[0].id }));
+            }
+          }
+        }
+      }
       if (empresasRes.status === 'fulfilled') {
         setEmpresas(Array.isArray(empresasRes.value) ? empresasRes.value : []);
       }
@@ -77,7 +107,7 @@ export const PreRegistroPortalPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [sedeId]);
+  }, [sedeId, selectedSedeId]);
 
   useEffect(() => {
     loadData();
@@ -93,7 +123,7 @@ export const PreRegistroPortalPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sedeId) return;
+    if (!targetSedeId) return;
     setErrorMsg(null);
     setCreatedCode(null);
     setSubmitting(true);
@@ -101,11 +131,14 @@ export const PreRegistroPortalPage: React.FC = () => {
       const validAcomp = acompanantes.filter((a) => a.dni.trim() && a.nombre_completo.trim());
       const dniClean = form.dni.trim().toUpperCase();
       const formattedDni = dniClean.includes('-') ? dniClean : `${form.tipo_documento}-${dniClean}`;
-      const res: any = await preRegistrarVisita(sedeId, {
+      const payloadBase: any = {
         ...form,
         dni: formattedDni,
+        sede_unidad: form.sede_unidad || undefined,
+        departamento: form.sede_unidad ? undefined : (form.departamento || undefined),
         numero_acompanantes: validAcomp.length,
-      } as any);
+      };
+      const res: any = await preRegistrarVisita(targetSedeId, payloadBase);
       const codes: string[] = [res?.data?.codigo_visita || res?.codigo_visita || 'OK'];
 
       // Registrar cada acompañante de forma individual (misma empresa/destino, sin compartir vehículo)
@@ -113,8 +146,8 @@ export const PreRegistroPortalPage: React.FC = () => {
         const acDniClean = ac.dni.trim().toUpperCase();
         const acFormattedDni = acDniClean.includes('-') ? acDniClean : `${ac.tipo_documento}-${acDniClean}`;
         const obsBase = form.observaciones_recepcion ? `${form.observaciones_recepcion} · ` : '';
-        const acRes: any = await preRegistrarVisita(sedeId, {
-          ...form,
+        const acRes: any = await preRegistrarVisita(targetSedeId, {
+          ...payloadBase,
           tipo_documento: ac.tipo_documento,
           dni: acFormattedDni,
           nombre_completo: ac.nombre_completo.trim(),
@@ -239,30 +272,109 @@ export const PreRegistroPortalPage: React.FC = () => {
               required
             />
 
-            <div>
-              <Select
-                label="Gerencia / Departamento Destino"
-                value={userDeptoId || form.departamento}
-                onChange={(val) => {
-                  if (!userDeptoId) setForm((f) => ({ ...f, departamento: val }));
-                }}
-                disabled={!!userDeptoId}
-                options={
-                  departamentos.length > 0
-                    ? (userDeptoId
-                        ? departamentos.filter((d) => d.id === userDeptoId)
-                        : departamentos
-                      ).map((d) => ({ value: d.id, label: `${d.codigo} - ${d.nombre}` }))
-                    : [{ value: '', label: 'Sin departamentos activos' }]
-                }
-                required
-              />
-              {userDeptoId && (
-                <p className="mt-1 text-[11px] text-blue-700 font-medium">
-                  Restringido por su perfil de usuario ({user?.departamento_codigo || 'Depto. asignado'}).
-                </p>
-              )}
-            </div>
+            {territorio.length > 0 && (
+              <div className="p-3 rounded-xl border space-y-2.5" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+                <span className="text-xs font-semibold block" style={{ color: 'var(--color-text-secondary)' }}>
+                  Ubicación Física (Estado → Sede) y Oficina Destino
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Select
+                    label="Estado"
+                    value={selectedEstado}
+                    onChange={(est) => {
+                      setSelectedEstado(est);
+                      const estObj = territorio.find((e) => e.estado === est);
+                      const firstSede = estObj?.sedes?.[0];
+                      if (firstSede) {
+                        setSelectedSedeId(firstSede.id);
+                        setForm((f) => ({
+                          ...f,
+                          sede_unidad: firstSede.unidades?.[0]?.id || '',
+                        }));
+                      }
+                    }}
+                    options={territorio.map((e) => ({ value: e.estado, label: e.estado }))}
+                  />
+                  <Select
+                    label="Sede Física (Garita)"
+                    value={targetSedeId}
+                    onChange={(sid) => {
+                      setSelectedSedeId(sid);
+                      const sObj = sedesDelEstado.find((s) => s.id === sid);
+                      setForm((f) => ({
+                        ...f,
+                        sede_unidad: sObj?.unidades?.[0]?.id || '',
+                      }));
+                    }}
+                    options={
+                      sedesDelEstado.length > 0
+                        ? sedesDelEstado.map((s) => ({ value: s.id, label: `${s.codigo} - ${s.nombre}` }))
+                        : [{ value: '', label: 'Sin sedes' }]
+                    }
+                  />
+                </div>
+
+                {unidadesDestino.length > 0 ? (
+                  <Select
+                    label="Oficina / Unidad Funcional (SedeUnidad)"
+                    value={form.sede_unidad}
+                    onChange={(val) => setForm((f) => ({ ...f, sede_unidad: val }))}
+                    options={unidadesDestino.map((u) => ({
+                      value: u.id,
+                      label: `${u.nombre_local} [${u.area_naturaleza}]`,
+                    }))}
+                    required
+                  />
+                ) : (
+                  <div>
+                    <Select
+                      label="Gerencia / Departamento Destino"
+                      value={userDeptoId || form.departamento}
+                      onChange={(val) => {
+                        if (!userDeptoId) setForm((f) => ({ ...f, departamento: val }));
+                      }}
+                      disabled={!!userDeptoId}
+                      options={
+                        departamentos.length > 0
+                          ? (userDeptoId
+                              ? departamentos.filter((d) => d.id === userDeptoId)
+                              : departamentos
+                            ).map((d) => ({ value: d.id, label: `${d.codigo} - ${d.nombre}` }))
+                          : [{ value: '', label: 'Sin departamentos activos' }]
+                      }
+                      required
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {territorio.length === 0 && (
+              <div>
+                <Select
+                  label="Gerencia / Departamento Destino"
+                  value={userDeptoId || form.departamento}
+                  onChange={(val) => {
+                    if (!userDeptoId) setForm((f) => ({ ...f, departamento: val }));
+                  }}
+                  disabled={!!userDeptoId}
+                  options={
+                    departamentos.length > 0
+                      ? (userDeptoId
+                          ? departamentos.filter((d) => d.id === userDeptoId)
+                          : departamentos
+                        ).map((d) => ({ value: d.id, label: `${d.codigo} - ${d.nombre}` }))
+                      : [{ value: '', label: 'Sin departamentos activos' }]
+                  }
+                  required
+                />
+                {userDeptoId && (
+                  <p className="mt-1 text-[11px] text-blue-700 font-medium">
+                    Restringido por su perfil de usuario ({user?.departamento_codigo || 'Depto. asignado'}).
+                  </p>
+                )}
+              </div>
+            )}
 
             <Input
               label="Responsable / Anfitrión"
@@ -588,8 +700,14 @@ export const PreRegistroPortalPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs">
-                        <div className="font-medium flex items-center gap-1">
-                          <Building2 className="w-3 h-3 text-slate-400" /> {v.departamento_nombre || (v.departamento && typeof v.departamento === 'object' ? (v.departamento as { nombre?: string }).nombre : '') || '—'}
+                        <div className="font-medium flex items-center gap-1 flex-wrap">
+                          <Building2 className="w-3 h-3 text-slate-400" />{' '}
+                          {v.sede_unidad_nombre || v.departamento_nombre || (v.departamento && typeof v.departamento === 'object' ? (v.departamento as { nombre?: string }).nombre : '') || '—'}
+                          {v.area_naturaleza && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">
+                              {v.area_naturaleza}
+                            </span>
+                          )}
                         </div>
                         <div className="text-slate-500 flex items-center gap-1">
                           <User className="w-3 h-3 text-slate-400" /> {v.anfitrion_nombre}

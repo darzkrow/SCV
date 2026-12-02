@@ -1,6 +1,7 @@
 from django.urls import path, include
 from .views_branding import OrganizacionBrandingView, ConfiguracionEfectivaView
-from .views_users import UsuarioViewSet, UsuarioSedeViewSet, ConfiguracionSedeViewSet, DepartamentoViewSet, RolPermisoViewSet
+from .views_users import UsuarioViewSet, UsuarioSedeViewSet, ConfiguracionSedeViewSet, DepartamentoViewSet, RolPermisoViewSet, UserThemeConfigView
+from .urls_org import SedeUnidadesListCreateView, SedeUnidadDetailView
 
 # Usuarios
 usuario_list = UsuarioViewSet.as_view({'get': 'list', 'post': 'create'})
@@ -31,6 +32,7 @@ urlpatterns = [
     path('sedes/<uuid:sede_id>/configuracion-efectiva/', ConfiguracionEfectivaView.as_view(), name='sede-config-efectiva'),
     
     # Usuarios
+    path('usuarios/me/tema/', UserThemeConfigView.as_view(), name='usuario-me-tema'),
     path('usuarios/', usuario_list, name='usuario-list'),
     path('usuarios/<uuid:pk>/', usuario_detail, name='usuario-detail'),
     path('usuarios/<uuid:pk>/reset-password/', usuario_reset_password, name='usuario-reset-password'),
@@ -46,6 +48,10 @@ urlpatterns = [
     # Departamentos
     path('sedes/<uuid:sede_id>/departamentos/', departamento_list, name='departamento-list'),
     path('sedes/<uuid:sede_id>/departamentos/<uuid:pk>/', departamento_detail, name='departamento-detail'),
+
+    # Unidades Funcionales por Sede (Matriz Territorial)
+    path('sedes/<uuid:sede_id>/unidades/', SedeUnidadesListCreateView.as_view(), name='sede-unidades-list'),
+    path('sedes/<uuid:sede_id>/unidades/<uuid:pk>/', SedeUnidadDetailView.as_view(), name='sede-unidad-detail'),
 
     # Roles y Permisos parametrizables
     path('roles-permisos/', rol_permiso_list, name='rol-permiso-list'),

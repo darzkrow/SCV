@@ -33,15 +33,6 @@ export {
   liberarPuesto,
 } from './parking';
 
-// Alerts
-export type { Alerta, AlertaPaginada } from './alerts';
-export {
-  listAlertas,
-  getAlerta,
-  resolverAlerta,
-  getAlertasActivas,
-} from './alerts';
-
 // Novedades
 export type { TurnoGuardia } from './novedades';
 export {
@@ -52,10 +43,6 @@ export {
   crearEntrada,
   validarQR,
 } from './novedades';
-
-// Notifications (SMS/WhatsApp)
-export type { NotificationConfig, NotificationResult } from './notifications';
-export { sendNotification, getNotificationConfig } from './notifications';
 
 // Branding
 export { getBrandingActivo, getConfigEfectiva } from './branding';

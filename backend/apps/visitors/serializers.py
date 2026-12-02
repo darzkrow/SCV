@@ -51,7 +51,8 @@ class PreRegistroSerializer(serializers.Serializer):
     nombre_completo = serializers.CharField(max_length=150)
     telefono_e164 = serializers.CharField(max_length=25, validators=[e164_phone_validator])
     consentimiento_datos = serializers.BooleanField()
-    departamento = serializers.UUIDField()
+    departamento = serializers.UUIDField(required=False, allow_null=True)
+    sede_unidad = serializers.UUIDField(required=False, allow_null=True)
     anfitrion_nombre = serializers.CharField(max_length=120)
     motivo_categoria = serializers.ChoiceField(choices=Visita.MOTIVOS_VISITA, default='PERSONAL')
     empresa = serializers.UUIDField(required=False, allow_null=True)
@@ -71,6 +72,8 @@ class PreRegistroSerializer(serializers.Serializer):
 
     def validate_departamento(self, value):
         """Valida que el departamento pertenezca a la sede y al perfil del usuario si tiene uno asignado."""
+        if not value:
+            return None
         request = self.context.get('request')
         sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
         if sede_id:
@@ -85,8 +88,26 @@ class PreRegistroSerializer(serializers.Serializer):
                     )
         return value
 
+    def validate_sede_unidad(self, value):
+        """Valida que la SedeUnidad exista y pertenezca a la sede física destino."""
+        if not value:
+            return None
+        from apps.tenants.models import SedeUnidad
+        request = self.context.get('request')
+        sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
+        qs = SedeUnidad.objects.filter(id=value, activa=True)
+        if sede_id:
+            qs = qs.filter(sede_id=sede_id)
+        if not qs.exists():
+            raise serializers.ValidationError("La oficina/unidad no existe o no está habilitada en esta sede.")
+        return value
+
     def validate(self, attrs):
-        """Validación a nivel de objeto: unicidad DNI por org + fecha + sede (RN-01)."""
+        """Validación a nivel de objeto: unidad/departamento requerido y unicidad DNI por org + fecha + sede (RN-01)."""
+        if not attrs.get('sede_unidad') and not attrs.get('departamento'):
+            raise serializers.ValidationError({
+                'sede_unidad': "Debe seleccionar una oficina (SedeUnidad) o un departamento destino."
+            })
         request = self.context.get('request')
         sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
         if sede_id:
@@ -318,22 +339,31 @@ class VisitaListSerializer(serializers.ModelSerializer):
     visitante_tipo_documento = serializers.CharField(source='visitante.tipo_documento', read_only=True)
     sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
     sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
+    sede_estado = serializers.CharField(source='sede.estado', read_only=True)
+    sede_unidad_nombre = serializers.CharField(source='sede_unidad.nombre_local', read_only=True, default=None)
+    area_id = serializers.UUIDField(source='sede_unidad.area_id', read_only=True, default=None)
+    area_nombre = serializers.CharField(source='sede_unidad.area.nombre', read_only=True, default=None)
+    area_naturaleza = serializers.CharField(source='sede_unidad.area.naturaleza', read_only=True, default=None)
     departamento_codigo = serializers.CharField(source='departamento.codigo', read_only=True)
     departamento_nombre = serializers.CharField(source='departamento.nombre', read_only=True)
     carnet_numero = serializers.CharField(source='carnet.numero', read_only=True)
     puesto_codigo = serializers.SerializerMethodField()
     placa = serializers.SerializerMethodField()
+    vehiculo_marca_modelo = serializers.SerializerMethodField()
+    vehiculo_color = serializers.SerializerMethodField()
 
     class Meta:
         model = Visita
         fields = [
             'id', 'codigo_visita', 'visitante_nombre', 'visitante_dni', 'visitante_tipo_documento',
-            'sede', 'sede_codigo', 'sede_nombre',
+            'sede', 'sede_codigo', 'sede_nombre', 'sede_estado',
+            'sede_unidad', 'sede_unidad_nombre', 'area_id', 'area_nombre', 'area_naturaleza',
             'departamento', 'departamento_codigo', 'departamento_nombre', 'anfitrion_nombre',
             'motivo_categoria', 'empresa_procedencia', 'familiar_de_empleado', 'parentesco',
             'fecha_cita', 'hora_cita_estimada',
             'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'numero_acompanantes',
-            'carnet_numero', 'puesto_codigo', 'placa', 'observaciones_recepcion', 'creado_en'
+            'carnet_numero', 'puesto_codigo', 'placa', 'vehiculo_marca_modelo', 'vehiculo_color',
+            'observaciones_recepcion', 'creado_en'
         ]
 
     def get_puesto_codigo(self, obj):
@@ -342,7 +372,15 @@ class VisitaListSerializer(serializers.ModelSerializer):
 
     def get_placa(self, obj):
         est = getattr(obj, 'estacionamiento', None)
-        return est.placa if est else None
+        return est.placa if est else (obj.placa_vehiculo or None)
+
+    def get_vehiculo_marca_modelo(self, obj):
+        est = getattr(obj, 'estacionamiento', None)
+        return est.marca_modelo if (est and est.marca_modelo) else (obj.vehiculo_marca_modelo or None)
+
+    def get_vehiculo_color(self, obj):
+        est = getattr(obj, 'estacionamiento', None)
+        return est.color if (est and est.color) else (obj.vehiculo_color or None)
 
 
 class EstacionamientoSerializer(serializers.ModelSerializer):

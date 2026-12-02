@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { VehiculoCatalogoResponse } from './visitors';
 
 export interface GaritaPreRegistro {
   id: string;
@@ -12,6 +13,8 @@ export interface GaritaPreRegistro {
   anfitrion_nombre: string;
   motivo_categoria: string;
   placa_vehiculo: string;
+  vehiculo_marca_modelo?: string;
+  vehiculo_color?: string;
   tipo_ingreso: 'PEATONAL' | 'VEHICULAR' | 'ACOMPAÑADO';
 }
 
@@ -27,6 +30,8 @@ export interface GaritaVisitaActiva {
   carnet_id: string | null;
   carnet_numero: string | null;
   placa_vehiculo: string;
+  vehiculo_marca_modelo?: string;
+  vehiculo_color?: string;
   rol_vehiculo: 'N/A' | 'CONDUCTOR' | 'ACOMPANANTE';
   grupo_vehiculo_id: string | null;
   equipos_declarados: string[];
@@ -72,6 +77,7 @@ export interface GaritaBundle {
   sede_unidades: GaritaSedeUnidad[];
   departamentos: Array<{ id: string; sede_id: string; nombre: string }>;
   seed_local: SeedNacionalRecord[];
+  vehiculos_catalogo?: VehiculoCatalogoResponse;
 }
 
 export interface OutboxEventoPayload {
@@ -93,6 +99,8 @@ export interface KpisResumen {
   pre_registros_hoy: number;
   contingencias_hoy: number;
   tiempo_excedido: number;
+  alerta_estadia_activa?: boolean;
+  tiempo_max_visita_min?: number;
 }
 
 export const getGaritaBundle = async (sedeId: string): Promise<GaritaBundle> => {

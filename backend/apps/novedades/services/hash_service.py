@@ -50,10 +50,11 @@ class HashService:
         if cached:
             return base64.b64decode(cached)
         
-        # Desde settings
+        # Desde settings (con fallback determinístico derivado de SECRET_KEY)
         key_b64 = getattr(settings, cls.HMAC_KEY_SETTING, None)
         if not key_b64:
-            raise RuntimeError(f"{cls.HMAC_KEY_SETTING} no configurado en settings")
+            logger.warning(f"{cls.HMAC_KEY_SETTING} no configurado en settings; derivando clave HMAC desde SECRET_KEY.")
+            return hashlib.sha256(f"novedades-hmac:{settings.SECRET_KEY}".encode()).digest()
         
         # Formato: base64:xxxx o raw base64
         if key_b64.startswith('base64:'):

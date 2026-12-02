@@ -14,9 +14,9 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import IsAuthenticated
-from apps.core.permissions import HasSedePermission, normalize_role
+from apps.core.permissions import HasSedePermission, normalize_role, apply_scope_filter
 
-from .models import Visitante, Visita, Empresa, normalizar_nombre_empresa
+from .models import Visitante, Visita, Empresa, normalizar_nombre_empresa, MarcaVehiculo, ModeloVehiculo
 from .serializers import (
     PreRegistroSerializer, PreRegistroResponseSerializer,
     CheckInSerializer, CheckOutSerializer,
@@ -25,7 +25,7 @@ from .serializers import (
 from apps.badges.models import Carnet
 from apps.parking.models import Estacionamiento
 from apps.audit.models import Incidente
-from apps.tenants.models import Departamento, Sede, ConfiguracionSede
+from apps.tenants.models import Departamento, Sede, ConfiguracionSede, SedeUnidad
 from apps.core.services import (
     sanitizar_y_cifrar_foto, descifrar_foto, verificar_integridad_foto,
     redis_zadd, redis_zrem, redis_zrange, redis_zcard, get_redis_client
@@ -52,15 +52,22 @@ def programar_alerta_carnet(visita, carnet):
     """
     Programa una alerta en Redis ZSET para recordatorio de devolución de carnet.
     Score = timestamp de expiración (now + tiempo_gracia).
+    Si la alerta de estadía está apagada en la sede, omite la programación.
     """
     try:
+        from .views_garita import get_alerta_estadia_settings
+        estadia_cfg = get_alerta_estadia_settings(visita.sede_id)
+        if not estadia_cfg['activa']:
+            logger.info(f"Alerta de estadía desactivada en sede {visita.sede_id}; omitiendo programación para {visita.codigo_visita}")
+            return
+
         r = get_redis_client()
         if r is None:
             logger.warning("Redis no disponible, no se pudo programar alerta")
             return
         
-        # Obtener tiempo de gracia de configuración de sede (default 30 min)
-        tiempo_gracia_minutos = 30
+        # Obtener tiempo de gracia de configuración de sede (default al umbral de estadía o 30 min)
+        tiempo_gracia_minutos = estadia_cfg.get('tiempo_max_minutos', 120)
         try:
             config = ConfiguracionSede.objects.filter(
                 sede_id=visita.sede_id, clave='TIEMPO_GRACIA_CARNET_MINUTOS'
@@ -201,8 +208,21 @@ class PreRegistroView(APIView):
                         'actualizado_en'
                     ])
                 
-                # Obtener departamento
-                departamento = Departamento.objects.get(id=data['departamento'])
+                # Resolver SedeUnidad y Departamento (compatibilidad dual matriz + departamentos)
+                sede_unidad = None
+                if data.get('sede_unidad'):
+                    sede_unidad = SedeUnidad.objects.select_related('area').get(id=data['sede_unidad'], sede=sede)
+
+                if data.get('departamento'):
+                    departamento = Departamento.objects.get(id=data['departamento'])
+                elif sede_unidad:
+                    departamento, _ = Departamento.objects.get_or_create(
+                        sede=sede,
+                        codigo=sede_unidad.area.codigo[:20],
+                        defaults={'nombre': sede_unidad.nombre_local[:100], 'activo': True},
+                    )
+                else:
+                    raise Departamento.DoesNotExist("No se indicó departamento ni sede_unidad.")
 
                 # Resolver empresa del catálogo normalizado si aplica
                 empresa_obj = None
@@ -226,6 +246,7 @@ class PreRegistroView(APIView):
                 # Crear Visita (sin carnet ni puesto; se asignan en Recepción durante Check-in)
                 visita = Visita.objects.create(
                     sede=sede,
+                    sede_unidad=sede_unidad,
                     visitante=visitante,
                     departamento=departamento,
                     anfitrion_nombre=data['anfitrion_nombre'],
@@ -747,9 +768,10 @@ class VisitasActivasListView(APIView):
     def get(self, request, sede_id):
         visitas = (
             Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES')
-            .select_related('sede', 'visitante', 'departamento', 'carnet', 'estacionamiento')
+            .select_related('sede', 'sede_unidad', 'sede_unidad__area', 'visitante', 'departamento', 'carnet', 'estacionamiento')
             .order_by('-hora_entrada', '-creado_en')
         )
+        visitas = apply_scope_filter(visitas, request.user, sede_id=str(sede_id))
         serializer = VisitaListSerializer(visitas, many=True)
         return Response({"data": serializer.data})
 
@@ -762,9 +784,10 @@ class VisitaListView(APIView):
     def get(self, request, sede_id):
         qs = (
             Visita.objects.filter(sede_id=sede_id)
-            .select_related('sede', 'visitante', 'departamento', 'carnet', 'estacionamiento')
+            .select_related('sede', 'sede_unidad', 'sede_unidad__area', 'visitante', 'departamento', 'carnet', 'estacionamiento')
             .order_by('-creado_en')
         )
+        qs = apply_scope_filter(qs, request.user, sede_id=str(sede_id))
         
         # Filtros
         estado = request.query_params.get('estado')
@@ -1397,3 +1420,83 @@ class AutoridadVIPSalidaDirectaView(APIView):
                     visita.carnet.save(update_fields=['estado', 'actualizado_en'])
 
         return Response({"data": _serialize_vip(visitante, sede_id)}, status=status.HTTP_200_OK)
+
+
+class VehiculoCatalogoView(APIView):
+    """
+    GET /api/sedes/{sede_id}/vehiculos/catalogo/?tipo_vehiculo=MOTO
+    POST /api/sedes/{sede_id}/vehiculos/catalogo/  -> Crea/activa marca y modelo
+    Retorna el catálogo estructurado de Tipos de Vehículo -> Marcas -> Modelos.
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, sede_id):
+        tipo = (request.query_params.get('tipo_vehiculo') or '').strip().upper()
+        qs = MarcaVehiculo.objects.filter(activa=True).prefetch_related(
+            models.Prefetch('modelos', queryset=ModeloVehiculo.objects.filter(activo=True).order_by('nombre'))
+        ).order_by('tipo_vehiculo', 'nombre')
+        if tipo:
+            qs = qs.filter(tipo_vehiculo=tipo)
+
+        tipos = [{"value": code, "label": label} for code, label in MarcaVehiculo.TIPOS_VEHICULO]
+        marcas = [
+            {
+                "id": str(m.id),
+                "tipo_vehiculo": m.tipo_vehiculo,
+                "nombre": m.nombre,
+                "modelos": [{"id": str(mod.id), "nombre": mod.nombre} for mod in m.modelos.all()],
+            }
+            for m in qs
+        ]
+        return Response({"data": {"tipos": tipos, "marcas": marcas}}, status=status.HTTP_200_OK)
+
+    def post(self, request, sede_id):
+        tipo = (request.data.get('tipo_vehiculo') or 'AUTOMOVIL').strip().upper()
+        valid_tipos = {code for code, _ in MarcaVehiculo.TIPOS_VEHICULO}
+        if tipo not in valid_tipos:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Tipo de vehículo inválido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        marca_nombre = ' '.join((request.data.get('marca') or '').split())
+        modelo_nombre = ' '.join((request.data.get('modelo') or '').split())
+        if not marca_nombre:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "La marca es obligatoria."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        marca, _ = MarcaVehiculo.objects.get_or_create(
+            tipo_vehiculo=tipo,
+            nombre__iexact=marca_nombre,
+            defaults={'nombre': marca_nombre, 'activa': True},
+        ) if MarcaVehiculo.objects.filter(tipo_vehiculo=tipo, nombre__iexact=marca_nombre).exists() else (
+            MarcaVehiculo.objects.create(tipo_vehiculo=tipo, nombre=marca_nombre, activa=True), True
+        )
+        if not marca.activa:
+            marca.activa = True
+            marca.save(update_fields=['activa', 'actualizado_en'])
+
+        modelo_data = None
+        if modelo_nombre:
+            existing_mod = ModeloVehiculo.objects.filter(marca=marca, nombre__iexact=modelo_nombre).first()
+            if existing_mod:
+                if not existing_mod.activo:
+                    existing_mod.activo = True
+                    existing_mod.save(update_fields=['activo', 'actualizado_en'])
+                modelo = existing_mod
+            else:
+                modelo = ModeloVehiculo.objects.create(marca=marca, nombre=modelo_nombre, activo=True)
+            modelo_data = {"id": str(modelo.id), "nombre": modelo.nombre}
+
+        return Response(
+            {
+                "data": {
+                    "marca": {"id": str(marca.id), "tipo_vehiculo": marca.tipo_vehiculo, "nombre": marca.nombre},
+                    "modelo": modelo_data,
+                }
+            },
+            status=status.HTTP_201_CREATED,
+        )

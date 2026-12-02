@@ -3,8 +3,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
-from .models import Organizacion, Sede, OrganizacionConfig
-from .serializers import SedeSerializer
+from .models import Organizacion, Sede, AreaFuncional, SedeUnidad, OrganizacionConfig
+from .serializers import SedeSerializer, AreaFuncionalSerializer, SedeUnidadSerializer
 from .views_branding import OrganizacionInfoView
 
 class SedesListView(APIView):
@@ -126,14 +126,19 @@ class OrganizacionConfigView(APIView):
             'pais_codigo_iso': cfg.pais_codigo_iso,
             'zona_horaria_default': cfg.zona_horaria_default,
             'formato_hora_12h': cfg.formato_hora_12h,
+            'idioma_default': cfg.idioma_default,
+            'tipos_documento_validos': cfg.tipos_documento_validos,
+            'regex_documento_por_tipo': cfg.regex_documento_por_tipo,
+            'prefijos_telefono_permitidos': cfg.prefijos_telefono_permitidos,
             'retencion_fotos_dias': cfg.retencion_fotos_dias,
             'retencion_visitas_dias': cfg.retencion_visitas_dias,
             'retencion_auditoria_dias': cfg.retencion_auditoria_dias,
             'retencion_novedades_dias': cfg.retencion_novedades_dias,
+            'anonimizar_despues_retencion': cfg.anonimizar_despues_retencion,
             'max_visitas_dia_por_sede': cfg.max_visitas_dia_por_sede,
             'max_carnets_por_sede': cfg.max_carnets_por_sede,
             'tiempo_gracia_alerta_minutos': cfg.tiempo_gracia_alerta_minutos,
-            'max_intentos_whatsapp': cfg.max_intentos_whatsapp,
+            'webhook_urls': cfg.webhook_urls,
         }
         return Response(data)
 
@@ -151,9 +156,10 @@ class OrganizacionConfigView(APIView):
             'nombre_corto', 'nombre_completo', 'logo_url', 'favicon_url',
             'color_primario', 'color_secundario', 'color_acento', 'color_fondo', 'color_texto', 'fuente_url',
             'dominio_personalizado', 'subdominio_default', 'pais_codigo_iso', 'zona_horaria_default',
-            'formato_hora_12h', 'retencion_fotos_dias', 'retencion_visitas_dias',
-            'retencion_auditoria_dias', 'retencion_novedades_dias', 'max_visitas_dia_por_sede',
-            'max_carnets_por_sede', 'tiempo_gracia_alerta_minutos', 'max_intentos_whatsapp',
+            'formato_hora_12h', 'idioma_default', 'tipos_documento_validos', 'regex_documento_por_tipo',
+            'prefijos_telefono_permitidos', 'retencion_fotos_dias', 'retencion_visitas_dias',
+            'retencion_auditoria_dias', 'retencion_novedades_dias', 'anonimizar_despues_retencion',
+            'max_visitas_dia_por_sede', 'max_carnets_por_sede', 'tiempo_gracia_alerta_minutos', 'webhook_urls',
         ]
         for field in updatable:
             if field in request.data and request.data[field] is not None:
@@ -163,9 +169,197 @@ class OrganizacionConfigView(APIView):
         return Response({"status": "ok", "nombre_corto": cfg.nombre_corto})
 
 
+class AreasListCreateView(APIView):
+    """Catálogo maestro de Unidades Funcionales (Áreas) de la organización."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        org = request.user.organizacion or Organizacion.objects.filter(activa=True).first()
+        if not org:
+            return Response({"data": []})
+        qs = AreaFuncional.objects.filter(organizacion=org, activa=True).order_by('nombre')
+        naturaleza = request.query_params.get('naturaleza')
+        if naturaleza:
+            qs = qs.filter(naturaleza=naturaleza.upper())
+        return Response({"data": AreaFuncionalSerializer(qs, many=True).data})
+
+    def post(self, request):
+        if request.user.rol_global != 'super_admin':
+            return Response({"error": "Solo super_admin puede crear áreas funcionales."}, status=status.HTTP_403_FORBIDDEN)
+        org = request.user.organizacion or Organizacion.objects.filter(activa=True).first()
+        if not org:
+            return Response({"error": "No existe una organización activa."}, status=status.HTTP_400_BAD_REQUEST)
+        serializer = AreaFuncionalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        area = serializer.save(organizacion=org)
+        return Response({"data": AreaFuncionalSerializer(area).data}, status=status.HTTP_201_CREATED)
+
+
+class AreaDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        if request.user.rol_global != 'super_admin':
+            return Response({"error": "Solo super_admin puede editar áreas funcionales."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            area = AreaFuncional.objects.get(id=pk)
+        except AreaFuncional.DoesNotExist:
+            return Response({"error": "Área funcional no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = AreaFuncionalSerializer(area, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        area = serializer.save()
+        return Response({"data": AreaFuncionalSerializer(area).data})
+
+    def delete(self, request, pk):
+        if request.user.rol_global != 'super_admin':
+            return Response({"error": "Solo super_admin puede desactivar áreas funcionales."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            area = AreaFuncional.objects.get(id=pk)
+        except AreaFuncional.DoesNotExist:
+            return Response({"error": "Área funcional no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        area.activa = False
+        area.save(update_fields=['activa'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SedeUnidadesListCreateView(APIView):
+    """Oficinas reales (SedeUnidad) habilitadas dentro de una Sede física."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, sede_id):
+        qs = SedeUnidad.objects.filter(sede_id=sede_id, activa=True).select_related('sede', 'area').order_by('nombre_local')
+        area_id = request.query_params.get('area')
+        if area_id:
+            qs = qs.filter(area_id=area_id)
+        return Response({"data": SedeUnidadSerializer(qs, many=True).data})
+
+    def post(self, request, sede_id):
+        if request.user.rol_global != 'super_admin':
+            has_admin = request.user.sedes_asignadas.filter(
+                sede_id=sede_id, rol__in=['admin_sede', 'admin_it']
+            ).exists()
+            if not has_admin:
+                return Response({"error": "No tiene permisos para crear oficinas en esta sede."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            sede = Sede.objects.get(id=sede_id, activa=True)
+        except Sede.DoesNotExist:
+            return Response({"error": "Sede no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = SedeUnidadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        unidad = serializer.save(sede=sede)
+        return Response({"data": SedeUnidadSerializer(unidad).data}, status=status.HTTP_201_CREATED)
+
+
+class SedeUnidadDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, sede_id, pk):
+        if request.user.rol_global != 'super_admin':
+            has_admin = request.user.sedes_asignadas.filter(
+                sede_id=sede_id, rol__in=['admin_sede', 'admin_it']
+            ).exists()
+            if not has_admin:
+                return Response({"error": "No tiene permisos para editar oficinas en esta sede."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            unidad = SedeUnidad.objects.get(id=pk, sede_id=sede_id)
+        except SedeUnidad.DoesNotExist:
+            return Response({"error": "Unidad no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = SedeUnidadSerializer(unidad, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        unidad = serializer.save()
+        return Response({"data": SedeUnidadSerializer(unidad).data})
+
+    def delete(self, request, sede_id, pk):
+        if request.user.rol_global != 'super_admin':
+            return Response({"error": "Solo super_admin puede desactivar oficinas."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            unidad = SedeUnidad.objects.get(id=pk, sede_id=sede_id)
+        except SedeUnidad.DoesNotExist:
+            return Response({"error": "Unidad no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        unidad.activa = False
+        unidad.save(update_fields=['activa'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TerritorioCascadeView(APIView):
+    """
+    Devuelve la cascada Estado -> Sede Física -> Unidades Funcionales (SedeUnidad)
+    para el selector de Pre-registro y vistas territoriales/funcionales.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        org = request.user.organizacion or Organizacion.objects.filter(activa=True).first()
+        sedes_qs = Sede.objects.filter(activa=True).select_related('sede_principal').order_by('estado', 'nombre')
+        if org:
+            sedes_qs = sedes_qs.filter(organizacion=org)
+
+        # Si el usuario no es global ni tiene alcance GLOBAL/AREA_FUNCIONAL, restringir a sus sedes/estados
+        is_global = request.user.rol_global in ('super_admin', 'auditor_global')
+        asignaciones = list(request.user.sedes_asignadas.all())
+        has_cross_sede = is_global or any(
+            a.tipo_alcance in ('GLOBAL', 'AREA_FUNCIONAL') for a in asignaciones
+        )
+        if not has_cross_sede:
+            estados_alcance = [a.estado_alcance for a in asignaciones if a.tipo_alcance == 'ESTADO' and a.estado_alcance]
+            sede_ids = [a.sede_id for a in asignaciones]
+            if estados_alcance:
+                from django.db.models import Q
+                sedes_qs = sedes_qs.filter(Q(id__in=sede_ids) | Q(estado__in=estados_alcance))
+            else:
+                sedes_qs = sedes_qs.filter(id__in=sede_ids)
+
+        sedes_list = list(sedes_qs)
+        sede_ids_list = [s.id for s in sedes_list]
+        unidades_qs = SedeUnidad.objects.filter(
+            sede_id__in=sede_ids_list, activa=True, area__activa=True
+        ).select_related('area', 'sede').order_by('nombre_local')
+
+        # Si el usuario tiene alcance AREA_FUNCIONAL (no global), priorizar o filtrar si se pide ?solo_mi_area=1
+        if request.query_params.get('solo_mi_area') == '1' and not is_global:
+            area_ids = [a.area_id for a in asignaciones if a.area_id]
+            if area_ids:
+                unidades_qs = unidades_qs.filter(area_id__in=area_ids)
+
+        unidades_by_sede = {}
+        for u in unidades_qs:
+            unidades_by_sede.setdefault(str(u.sede_id), []).append({
+                'id': str(u.id),
+                'sede': str(u.sede_id),
+                'area': str(u.area_id),
+                'area_codigo': u.area.codigo,
+                'area_nombre': u.area.nombre,
+                'area_naturaleza': u.area.naturaleza,
+                'nombre_local': u.nombre_local,
+                'piso_ubicacion': u.piso_ubicacion,
+            })
+
+        estados_map = {}
+        for s in sedes_list:
+            est = s.estado or 'Sin Estado'
+            estados_map.setdefault(est, []).append({
+                'id': str(s.id),
+                'codigo': s.codigo,
+                'nombre': s.nombre,
+                'estado': est,
+                'tipo_sede': s.tipo_sede,
+                'sede_principal': str(s.sede_principal_id) if s.sede_principal_id else None,
+                'unidades': unidades_by_sede.get(str(s.id), []),
+            })
+
+        estados_payload = [
+            {'estado': est, 'sedes': sedes_arr}
+            for est, sedes_arr in estados_map.items()
+        ]
+        return Response({'estados': estados_payload})
+
+
 urlpatterns = [
     path('', OrganizacionInfoView.as_view(), name='org-info'),
     path('config/', OrganizacionConfigView.as_view(), name='org-config'),
     path('sedes/', SedesListView.as_view(), name='org-sedes-list'),
     path('sedes/<uuid:pk>/', SedeDetailView.as_view(), name='org-sede-detail'),
+    path('areas/', AreasListCreateView.as_view(), name='org-areas-list'),
+    path('areas/<uuid:pk>/', AreaDetailView.as_view(), name='org-area-detail'),
+    path('territorio/', TerritorioCascadeView.as_view(), name='org-territorio'),
 ]

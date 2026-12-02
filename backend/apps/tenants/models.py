@@ -422,3 +422,37 @@ class AreaSede(UUIDModel):
     
     def __str__(self):
         return f"{self.nombre} ({self.sede.codigo})"
+
+
+class UserThemeConfig(UUIDModel):
+    """Preferencias individuales de apariencia y tema visual por usuario."""
+    MODES = [
+        ('light', 'Claro'),
+        ('dark', 'Oscuro'),
+        ('system', 'Sistema'),
+    ]
+    RADII = [
+        ('sm', 'Recto (4px)'),
+        ('md', 'Moderno (12px)'),
+        ('lg', 'Suave (20px)'),
+    ]
+    DENSITIES = [
+        ('compact', 'Compacta'),
+        ('spacious', 'Espaciosa'),
+    ]
+
+    usuario = models.OneToOneField(Usuario, on_delete=models.CASCADE, related_name='theme_config')
+    preset_id = models.CharField(max_length=50, default='corporate-blue')
+    mode = models.CharField(max_length=10, choices=MODES, default='system')
+    primary_color = models.CharField(max_length=16, default='#1e3a8a')
+    border_radius = models.CharField(max_length=10, choices=RADII, default='md')
+    density = models.CharField(max_length=15, choices=DENSITIES, default='spacious')
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta(UUIDModel.Meta):
+        db_table = 'user_theme_config'
+        verbose_name = 'Tema de Usuario'
+        verbose_name_plural = 'Temas de Usuarios'
+
+    def __str__(self):
+        return f"{self.usuario.username} ({self.preset_id} / {self.mode})"

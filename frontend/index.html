@@ -12,8 +12,26 @@
     <meta name="apple-mobile-web-app-title" content="SCGV" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>SCGV - Sistema de Control y Gestión de Visitantes</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('scv_theme_last');
+          if (!raw) return;
+          var cfg = JSON.parse(raw);
+          var isDark = cfg.mode === 'dark' || (cfg.mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var r = document.documentElement;
+          r.setAttribute('data-theme', isDark ? 'dark' : 'light');
+          r.setAttribute('data-density', cfg.density || 'spacious');
+          if (isDark) r.classList.add('dark');
+          r.style.setProperty('--color-surface', isDark ? '#0f172a' : '#f8fafc');
+          r.style.setProperty('--color-surface-card', isDark ? '#1a2336' : '#ffffff');
+          r.style.setProperty('--color-text-primary', isDark ? '#f1f5f9' : '#0f172a');
+          if (cfg.primary_color) r.style.setProperty('--color-primary', cfg.primary_color);
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
+  <body class="antialiased" style="background-color: var(--color-surface); color: var(--color-text-primary);">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

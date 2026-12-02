@@ -1137,3 +1137,55 @@ class RolPermisoViewSet(ViewSet):
             datos_nuevos={'action': 'update_rol_permiso', 'rol': rol_obj.rol, 'permisos_count': len(rol_obj.permisos)},
         )
         return Response({"data": RolPermisoSerializer(rol_obj).data})
+
+
+class UserThemeConfigView(APIView):
+    """
+    GET /api/usuarios/me/tema/ -> Obtiene la configuración de tema personal del usuario.
+    PUT /api/usuarios/me/tema/ -> Guarda o actualiza la configuración de tema del usuario.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _serialize(self, cfg):
+        return {
+            'user_id': str(cfg.usuario_id),
+            'preset_id': cfg.preset_id,
+            'mode': cfg.mode,
+            'primary_color': cfg.primary_color,
+            'border_radius': cfg.border_radius,
+            'density': cfg.density,
+            'actualizado_en': cfg.actualizado_en.isoformat() if cfg.actualizado_en else None,
+        }
+
+    def get(self, request):
+        from .models import UserThemeConfig
+        cfg, _ = UserThemeConfig.objects.get_or_create(usuario=request.user)
+        return Response({"data": self._serialize(cfg)})
+
+    def put(self, request):
+        import re
+        from .models import UserThemeConfig
+        cfg, _ = UserThemeConfig.objects.get_or_create(usuario=request.user)
+
+        preset_id = request.data.get('preset_id', cfg.preset_id)
+        mode = request.data.get('mode', cfg.mode)
+        primary_color = request.data.get('primary_color', cfg.primary_color)
+        border_radius = request.data.get('border_radius', cfg.border_radius)
+        density = request.data.get('density', cfg.density)
+
+        if mode not in ('light', 'dark', 'system'):
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "Modo inválido."}}, status=400)
+        if border_radius not in ('sm', 'md', 'lg'):
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "Radio de borde inválido."}}, status=400)
+        if density not in ('compact', 'spacious'):
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "Densidad inválida."}}, status=400)
+        if not re.match(r'^#[0-9a-fA-F]{6}$', str(primary_color)):
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "Color primario debe ser HEX (#RRGGBB)."}}, status=400)
+
+        cfg.preset_id = str(preset_id)[:50]
+        cfg.mode = mode
+        cfg.primary_color = primary_color.lower()
+        cfg.border_radius = border_radius
+        cfg.density = density
+        cfg.save()
+        return Response({"data": self._serialize(cfg)})

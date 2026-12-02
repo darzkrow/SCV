@@ -219,3 +219,63 @@ export const salidaDirectaVIP = async (sedeId: string, id: string): Promise<Auto
   ).data;
   return resp.data;
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Catálogo Estructurado de Vehículos (Tipo -> Marca -> Modelo)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type VehiculoTipoCode = 'AUTOMOVIL' | 'CAMIONETA' | 'SUV' | 'MOTO' | 'CARGA' | 'OTRO';
+
+export interface VehiculoTipoOption {
+  value: VehiculoTipoCode;
+  label: string;
+}
+
+export interface VehiculoCatalogoModelo {
+  id: string;
+  nombre: string;
+}
+
+export interface VehiculoCatalogoMarca {
+  id: string;
+  tipo_vehiculo: VehiculoTipoCode;
+  nombre: string;
+  modelos: VehiculoCatalogoModelo[];
+}
+
+export interface VehiculoCatalogoResponse {
+  tipos: VehiculoTipoOption[];
+  marcas: VehiculoCatalogoMarca[];
+}
+
+export const getVehiculoCatalogo = async (
+  sedeId: string,
+  tipoVehiculo?: VehiculoTipoCode
+): Promise<VehiculoCatalogoResponse> => {
+  const params = tipoVehiculo ? { tipo_vehiculo: tipoVehiculo } : undefined;
+  const resp = (
+    await apiClient.get<{ data: VehiculoCatalogoResponse }>(
+      `/sedes/${sedeId}/vehiculos/catalogo/`,
+      { params }
+    )
+  ).data;
+  return resp.data;
+};
+
+export const addVehiculoCatalogo = async (
+  sedeId: string,
+  payload: { tipo_vehiculo: VehiculoTipoCode; marca: string; modelo?: string }
+): Promise<{
+  marca: { id: string; tipo_vehiculo: VehiculoTipoCode; nombre: string };
+  modelo: VehiculoCatalogoModelo | null;
+}> => {
+  const resp = (
+    await apiClient.post<{
+      data: {
+        marca: { id: string; tipo_vehiculo: VehiculoTipoCode; nombre: string };
+        modelo: VehiculoCatalogoModelo | null;
+      };
+    }>(`/sedes/${sedeId}/vehiculos/catalogo/`, payload)
+  ).data;
+  return resp.data;
+};

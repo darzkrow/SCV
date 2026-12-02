@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCGV v2.0.0 — Presentación Ejecutiva</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: #111a2e;
+      --card: #17233b;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --accent: #10b981;
+      --amber: #f59e0b;
+      --violet: #8b5cf6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 15% 15%, #172554 0%, #0b1220 55%, #070b14 100%);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    /* Progress bar */
+    .progress-track {
+      position: fixed; top: 0; left: 0; right: 0; height: 4px;
+      background: rgba(255,255,255,0.08); z-index: 50;
+    }
+    .progress-fill {
+      height: 100%; width: 11.1%;
+      background: linear-gradient(90deg, var(--primary), var(--accent));
+      transition: width 0.35s cubic-bezier(.4,0,.2,1);
+    }
+
+    /* Deck & Slides */
+    .deck { position: relative; width: 100%; height: 100%; }
+    .slide {
+      position: absolute; inset: 0;
+      padding: 46px 64px 76px;
+      display: flex; flex-direction: column; justify-content: center;
+      opacity: 0; transform: translateX(36px); pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .slide.active { opacity: 1; transform: translateX(0); pointer-events: auto; }
+
+    /* Typography */
+    .eyebrow {
+      font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 10px;
+    }
+    h1 { font-size: clamp(34px, 4.4vw, 56px); font-weight: 800; line-height: 1.08; letter-spacing: -0.02em; }
+    h2 { font-size: clamp(24px, 3vw, 38px); font-weight: 800; line-height: 1.15; margin-bottom: 14px; }
+    .subtitle { font-size: clamp(15px, 1.5vw, 19px); color: var(--muted); line-height: 1.5; max-width: 780px; }
+
+    /* Badges */
+    .badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+    .badge {
+      padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.35); color: #bfdbfe;
+    }
+    .badge.green { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.35); color: #a7f3d0; }
+    .badge.amber { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.35); color: #fde68a; }
+
+    /* Grids & Cards */
+    .grid-2 { display: grid; grid-template-columns: 1.05fr 1.25fr; gap: 36px; align-items: center; margin-top: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 24px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 22px; box-shadow: 0 18px 40px rgba(0,0,0,0.28);
+    }
+    .card h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; color: #fff; }
+    .card p { font-size: 14px; color: var(--muted); line-height: 1.55; }
+
+    /* Bullet list */
+    .bullets { list-style: none; display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+    .bullets li {
+      display: flex; gap: 12px; align-items: flex-start;
+      background: rgba(23,35,59,0.72); border: 1px solid var(--border);
+      padding: 14px 16px; border-radius: 12px; font-size: 14.5px; line-height: 1.45;
+    }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%; background: var(--primary);
+      margin-top: 6px; flex-shrink: 0; box-shadow: 0 0 10px var(--primary);
+    }
+    .dot.green { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .dot.amber { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+
+    /* Browser frame */
+    .browser {
+      background: #0f172a; border: 1px solid rgba(148,163,184,0.25);
+      border-radius: 14px; overflow: hidden; box-shadow: 0 24px 55px rgba(0,0,0,0.5);
+    }
+    .browser-bar {
+      display: flex; align-items: center; gap: 8px; padding: 9px 14px;
+      background: #1e293b; border-bottom: 1px solid rgba(148,163,184,0.16);
+    }
+    .win-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .win-r { background: #ef4444; } .win-y { background: #f59e0b; } .win-g { background: #10b981; }
+    .browser-url {
+      margin-left: 8px; font-size: 11px; font-family: monospace; color: #94a3b8;
+      background: rgba(15,23,42,0.7); padding: 3px 10px; border-radius: 6px;
+    }
+    .browser img { display: block; width: 100%; height: auto; max-height: 54vh; object-fit: cover; object-position: top; }
+    .browser.compact img { max-height: 27vh; }
+
+    /* Architecture diagram */
+    .arch-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 24px;
+    }
+    .arch-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      position: relative;
+    }
+    .arch-box .tag {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
+      color: var(--primary); margin-bottom: 8px; display: block;
+    }
+    .arch-box ul { list-style: none; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+
+    /* Footer controls */
+    .controls {
+      position: fixed; bottom: 18px; left: 64px; right: 64px;
+      display: flex; align-items: center; justify-content: space-between; z-index: 40;
+    }
+    .ctrl-group { display: flex; align-items: center; gap: 10px; }
+    .btn {
+      background: rgba(23,35,59,0.88); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .btn:hover { background: #223354; }
+    .btn:active { transform: scale(0.97); }
+    .counter { font-size: 13px; font-family: monospace; color: var(--muted); padding: 0 8px; }
+  </style>
+</head>
+<body>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <main class="deck" id="deck">
+    <!-- SLIDE 1: PORTADA -->
+    <section class="slide active">
+      <div class="eyebrow">Presentación Ejecutiva de Plataforma · HIDROVEN</div>
+      <h1>SCGV · Control y Gestión de Visitantes</h1>
+      <p class="subtitle" style="margin-top: 16px;">
+        Plataforma institucional multi-sede para control de acceso en <strong>10 segundos</strong>,
+        arquitectura matricial territorial/funcional, libro digital de novedades inmutable y motor de temas personalizable por usuario.
+      </p>
+      <div class="badges">
+        <span class="badge">Versión 2.0.0</span>
+        <span class="badge green">React 18.3 · TypeScript · Vite · PWA Offline-First</span>
+        <span class="badge">Django 5.0 · DRF 3.17 · Celery</span>
+        <span class="badge amber">PostgreSQL 16 · Redis 7 · Nginx TLS</span>
+      </div>
+      <div class="grid-3" style="margin-top: 38px;">
+        <div class="card"><h3>4 Sedes Activas</h3><p>HV-ADM, HV-OPE, HV-ANX (Distrito Capital) y VAL-OPE (Carabobo).</p></div>
+        <div class="card"><h3>Motor de Temas WCAG</h3><p>5 plantillas + Color Picker libre, modo claro/oscuro/sistema y sincronización por usuario.</p></div>
+        <div class="card"><h3>Calidad Verificada</h3><p>28 tests backend, 108 tests unitarios frontend y 7 flujos E2E en Chromium.</p></div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: PROPÓSITO Y PROBLEMA -->
+    <section class="slide">
+      <div class="eyebrow">01 · Propósito y Problema Operativo</div>
+      <h2>¿Qué necesidad operativa resuelve SCGV?</h2>
+      <p class="subtitle">Diseñado para eliminar cuellos de botella en garita, desorden organizacional y bitácoras vulnerables.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>1. Lentitud y Cortes de Red en Garita</h3>
+          <p>El registro manual tarda minutos y se detiene sin internet. <strong>Garita Rápida 10s</strong> autocompleta con Seed Nacional, opera 100% offline en IndexedDB y sincroniza por Outbox idempotente.</p>
+        </div>
+        <div class="card">
+          <h3>2. Oficinas Desconcentradas</h3>
+          <p>Mezclar sedes físicas con áreas duplica departamentos. El <strong>Modelo Matricial</strong> separa <em>Estado → Sede</em> de <em>Área Funcional</em> unidos por <code>SedeUnidad</code> y alcance granular.</p>
+        </div>
+        <div class="card">
+          <h3>3. Bitácoras Alterables y Fatiga Visual</h3>
+          <p>Los libros físicos se pierden o tachan. El <strong>Libro Digital de Novedades</strong> sella cada asiento con SHA-256 + Fe de Erratas, mientras el <strong>Motor de Temas</strong> adapta contraste y confort visual.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: ARQUITECTURA Y STACK -->
+    <section class="slide">
+      <div class="eyebrow">02 · Arquitectura y Stack Tecnológico</div>
+      <h2>Arquitectura Desacoplada, Offline-First y Multi-Sede</h2>
+      <div class="arch-grid">
+        <div class="arch-box">
+          <span class="tag">Frontend PWA</span>
+          <ul>
+            <li>• React 18.3 + TypeScript 5.4</li>
+            <li>• Tailwind CSS 3.4 + Tokens CSS</li>
+            <li>• Zustand 4.5 + SweetAlert2</li>
+            <li>• IndexedDB (idb) + Service Worker</li>
+            <li>• <code>ThemeProvider</code> sin FOUC</li>
+          </ul>
+        </div>
+        <div class="arch-box">
+          <span class="tag">Gateway & API REST</span>
+          <ul>
+            <li>• Nginx Proxy Inverso TLS</li>
+            <li>• Django 5.0.14 + DRF 3.17.2</li>
+            <li>• SimpleJWT + RBAC por Sede</li>
+            <li>• Scope Engine (5 alcances)</li>
+            <li>• Celery + Celery Beat</li>
+          </ul>
+        </div>
+        <div class="arch-box">
+          <span class="tag">Datos & Caché</span>
+          <ul>
+            <li>• PostgreSQL 16 + <code>pgcrypto</code></li>
+            <li>• Triggers inmutables de Auditoría</li>
+            <li>• Redis 7 (KPIs por alcance)</li>
+            <li>• Redis ZSET (alertas de estadía)</li>
+            <li>• Pillow + Ed25519 QR PDF</li>
+          </ul>
+        </div>
+        <div class="arch-box">
+          <span class="tag">Persistencia por Usuario</span>
+          <ul>
+            <li>• <code>localStorage</code> por <code>user_id</code></li>
+            <li>• Modelo <code>UserThemeConfig</code> en BD</li>
+            <li>• <code>GET/PUT /usuarios/me/tema/</code></li>
+            <li>• Caché local de croquis y outbox</li>
+            <li>• Cifrado AES-256-GCM en fotos</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card" style="margin-top: 22px; display: flex; justify-content: space-between; align-items: center; gap: 20px;">
+        <div>
+          <h3>Flujo de Alcance y Matriz Territorial</h3>
+          <p><code>Estado</code> → <code>Sede Física / Sub-sede</code> ↔ <code>SedeUnidad</code> ↔ <code>AreaFuncional (CENTRAL / DESCONCENTRADA / ADJUNTA)</code></p>
+        </div>
+        <span class="badge green">7 Contenedores Docker</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: GARITA RÁPIDA Y PRE-REGISTRO -->
+    <section class="slide">
+      <div class="eyebrow">03 · Módulo Operativo</div>
+      <h2>Garita Rápida (10s) y Pre-Registro en Cascada</h2>
+      <div class="grid-2">
+        <div>
+          <ul class="bullets">
+            <li><span class="dot"></span><div><strong>Entrada en 10s y Salida en 3–5s:</strong> Autocompletado instantáneo desde el Padrón Seed Nacional, selección en un toque de <code>SedeUnidad</code> y soporte de salida grupal.</div></li>
+            <li><span class="dot green"></span><div><strong>Resiliencia Offline-First:</strong> Opera sin conexión guardando eventos en IndexedDB y sincronizando automáticamente al recuperar red vía <code>/sync/outbox/</code>.</div></li>
+            <li><span class="dot amber"></span><div><strong>Pre-registro Matricial:</strong> Cascada <code>Estado → Sede Física → Oficina (SedeUnidad)</code> para autorizar citas locales o en sedes desconcentradas.</div></li>
+          </ul>
+        </div>
+        <div style="display: grid; gap: 12px;">
+          <div class="browser compact">
+            <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">https://localhost/garita</span></div>
+            <img src="assets/garita_rapida.png" alt="Garita Rápida Offline-First" />
+          </div>
+          <div class="browser compact">
+            <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">https://localhost/pre-registro</span></div>
+            <img src="assets/preregistro_cascada.png" alt="Pre-registro en cascada" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: LIBRO DE NOVEDADES -->
+    <section class="slide">
+      <div class="eyebrow">04 · Módulo de Seguridad</div>
+      <h2>Libro Digital de Novedades (Folio Inmutable)</h2>
+      <div class="grid-2">
+        <div>
+          <ul class="bullets">
+            <li><span class="dot"></span><div><strong>Inmutabilidad Criptográfica:</strong> Cada asiento queda bloqueado al crearse con hash SHA-256 (<code>entry_hash</code>), y las correcciones solo se asientan mediante <strong>Fe de Erratas</strong> formal.</div></li>
+            <li><span class="dot green"></span><div><strong>Vigilante en Ronda vs. Supervisor:</strong> Registra al usuario activo o permite al supervisor asentar la novedad indicando el vigilante en ronda (nombre y cédula desde cronograma).</div></li>
+            <li><span class="dot amber"></span><div><strong>Detalle y PDF Oficial por Asiento o Folio:</strong> Modal de inspección completa y descarga instantánea de PDF con QR Ed25519 y sello HMAC (LMDFE Art. 16).</div></li>
+          </ul>
+        </div>
+        <div class="browser">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">https://localhost/novedades</span></div>
+          <img src="assets/novedades_detalle.png" alt="Libro de Novedades Detalle del Asiento" />
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: ESTACIONAMIENTO Y ALERTA DE ESTADÍA -->
+    <section class="slide">
+      <div class="eyebrow">05 · Infraestructura y Confort Operativo</div>
+      <h2>Sub-Estacionamientos y Alerta de Estadía Configurable</h2>
+      <div class="grid-2">
+        <div>
+          <ul class="bullets">
+            <li><span class="dot"></span><div><strong>Múltiples Sub-Estacionamientos por Sede:</strong> Cada sede o sucursal gestiona varios planos independientes (<em>Sótano 1, Patio del Frente, Edificio, Anexo</em>) sin colisión de puestos.</div></li>
+            <li><span class="dot green"></span><div><strong>Croquis Vectorial SVG:</strong> Editor interactivo por sub-estacionamiento con sincronización automática de zonas y puestos en PostgreSQL.</div></li>
+            <li><span class="dot amber"></span><div><strong>Módulo de Alerta de Estadía:</strong> Interruptor por sede para <strong>Apagar / Activar</strong> las notificaciones y ajustar el umbral (120m, 240m, 480m, 720m) para reuniones prolongadas.</div></li>
+          </ul>
+        </div>
+        <div class="browser">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">https://localhost/estacionamiento</span></div>
+          <img src="assets/estacionamiento_subs.png" alt="Estacionamiento con múltiples sub-estacionamientos" />
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: SISTEMA DE TEMAS Y CONFORT VISUAL -->
+    <section class="slide">
+      <div class="eyebrow">06 · Design System & Experiencia de Usuario</div>
+      <h2>Motor de Temas Dinámico, WCAG y Confort Visual</h2>
+      <p class="subtitle">Cero colores estáticos: tokens semánticos, modo oscuro sin <code>#000000</code> puro, 5 plantillas + Color Picker libre y vista previa en vivo.</p>
+      <div class="grid-4">
+        <div class="browser compact">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">Modo Claro · Corporativo Azul</span></div>
+          <img src="assets/dashboard_light.png" alt="Modo Claro" />
+        </div>
+        <div class="browser compact">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">Modo Oscuro · Superficies Profundas</span></div>
+          <img src="assets/dashboard_dark.png" alt="Modo Oscuro" />
+        </div>
+        <div class="browser compact">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">Plantilla Esmeralda + Panel Apariencia</span></div>
+          <img src="assets/appearance_modal.png" alt="Panel Personalizar Apariencia" />
+        </div>
+        <div class="browser compact">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">Modo Oscuro · Ámbar Cálido</span></div>
+          <img src="assets/dashboard_amber.png" alt="Ámbar Cálido Oscuro" />
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: SEGURIDAD Y PERSISTENCIA -->
+    <section class="slide">
+      <div class="eyebrow">07 · Seguridad, Integridad y Persistencia</div>
+      <h2>Cada Usuario Conserva su Tema y Datos Protegidos</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Persistencia Dual Sin FOUC</h3>
+          <p>Al guardar, <code>ThemeProvider</code> persiste al instante en <code>localStorage</code> por <code>user_id</code> (pintado inmediato sin parpadeo blanco) y sincroniza con PostgreSQL vía <code>PUT /api/usuarios/me/tema/</code>.</p>
+        </div>
+        <div class="card">
+          <h3>RBAC y Alcance Matricial</h3>
+          <p>Permisos por rol + overrides por sede y 5 niveles de visibilidad (<code>GLOBAL</code>, <code>ESTADO</code>, <code>SEDE</code>, <code>AREA_FUNCIONAL</code>, <code>OFICINA_LOCAL</code>) aplicados en consultas y KPIs.</p>
+        </div>
+        <div class="card">
+          <h3>Integridad y Privacidad</h3>
+          <p>Auditoría inmutable con hash encadenado en PostgreSQL, fotografías cifradas con <strong>AES-256-GCM</strong> y constancias PDF firmadas con <strong>HMAC-SHA256</strong> y QR Ed25519.</p>
+        </div>
+      </div>
+      <div class="card" style="margin-top: 22px;">
+        <h3>Opciones de Confort en Panel de Apariencia</h3>
+        <p>Modos <strong>Claro / Oscuro / Sistema</strong> · Radios de borde (<strong>4px / 12px / 20px</strong>) · Densidad visual (<strong>Compacta / Espaciosa</strong>) · Contraste automático <strong>WCAG</strong> sobre botones y badges.</p>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: CIERRE Y PRÓXIMOS PASOS -->
+    <section class="slide">
+      <div class="eyebrow">08 · Resumen y Hoja de Ruta</div>
+      <h2>Plataforma Lista para Operación Multi-Sede</h2>
+      <div class="grid-2">
+        <div>
+          <ul class="bullets">
+            <li><span class="dot green"></span><div><strong>Validación Automatizada:</strong> 28 pruebas backend (<code>pytest</code>), 108 pruebas unitarias frontend (<code>vitest</code>) y 7 flujos E2E reales en Chromium (<code>Playwright</code>) aprobados.</div></li>
+            <li><span class="dot"></span><div><strong>Despliegue Contenerizado:</strong> 7 servicios orquestados con Docker Compose, migraciones limpias e inicialización completa HIDROVEN (<code>seed_presentacion</code>).</div></li>
+            <li><span class="dot amber"></span><div><strong>Próximos Pasos:</strong> Integración con lectores físicos de cédula/QR, analítica histórica comparativa entre estados y respaldo automatizado S3/GCS.</div></li>
+          </ul>
+        </div>
+        <div class="browser">
+          <div class="browser-bar"><span class="win-dot win-r"></span><span class="win-dot win-y"></span><span class="win-dot win-g"></span><span class="browser-url">https://localhost/dashboard (Esmeralda)</span></div>
+          <img src="assets/dashboard_emerald.png" alt="Dashboard Esmeralda" />
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="controls">
+    <div class="ctrl-group">
+      <button class="btn" id="prevBtn">← Anterior</button>
+      <span class="counter" id="counter">1 / 9</span>
+      <button class="btn" id="nextBtn">Siguiente →</button>
+    </div>
+    <div class="ctrl-group">
+      <button class="btn" id="fsBtn">⛶ Pantalla Completa</button>
+    </div>
+  </footer>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const counter = document.getElementById('counter');
+    const progressFill = document.getElementById('progressFill');
+    let idx = 0;
+
+    function go(next) {
+      idx = Math.max(0, Math.min(slides.length - 1, next));
+      slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+      counter.textContent = `${idx + 1} / ${slides.length}`;
+      progressFill.style.width = `${((idx + 1) / slides.length) * 100}%`;
+    }
+
+    document.getElementById('prevBtn').addEventListener('click', () => go(idx - 1));
+    document.getElementById('nextBtn').addEventListener('click', () => go(idx + 1));
+    document.getElementById('fsBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(idx + 1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); go(idx - 1); }
+      if (e.key === 'Home') go(0);
+      if (e.key === 'End') go(slides.length - 1);
+      if (e.key.toLowerCase() === 'f') document.getElementById('fsBtn').click();
+    });
+
+    go(0);
+  </script>
+</body>
+</html>
