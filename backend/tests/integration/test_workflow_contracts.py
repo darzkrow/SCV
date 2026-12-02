@@ -1,0 +1,286 @@
+"""
+Integration tests verifying end-to-end backend-frontend workflow contracts:
+- Novedades QR validation (per-sede & global)
+- CheckOut sin_carnet vehicular releasing Estacionamiento (hora_liberacion)
+- SalidaGrupalView & OutboxSyncView INCIDENCIA_CARNET multi-occupant + parking release
+- UsuarioSedeViewSet partial_update for permisos_extra / permisos_denegados without rol
+"""
+import uuid
+import pytest
+from django.utils import timezone
+from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from apps.badges.models import Carnet
+from apps.parking.models import Estacionamiento
+from apps.tenants.models import Departamento, Usuario, UsuarioSede
+from apps.visitors.models import Visitante, Visita
+
+
+def _client_for(user, sede_id=None):
+    c = APIClient()
+    refresh = RefreshToken.for_user(user)
+    headers = {'HTTP_AUTHORIZATION': f'Bearer {refresh.access_token}'}
+    if sede_id:
+        headers['HTTP_X_SEDE_ID'] = str(sede_id)
+    c.credentials(**headers)
+    return c
+
+
+def _make_user(organizacion, sede, rol_sede='recepcion', rol_global='por_sede'):
+    suffix = uuid.uuid4().hex[:8]
+    u = Usuario.objects.create_user(
+        username=f'wf_{rol_sede}_{suffix}',
+        email=f'wf_{suffix}@example.com',
+        password='TestPassword123!',
+        nombre_completo=f'Operador {rol_sede}',
+        rol_global=rol_global,
+        organizacion=organizacion,
+    )
+    if sede:
+        UsuarioSede.objects.create(usuario=u, sede=sede, rol=rol_sede)
+    return u
+
+
+@pytest.mark.integration
+class TestWorkflowContracts:
+    def test_novedades_qr_validation_folio_only(self, db, organizacion, sede, sede2):
+        seg = _make_user(organizacion, sede, 'seguridad')
+        adm = _make_user(organizacion, sede, 'admin_sede')
+        c_seg = _client_for(seg, sede.id)
+        c_adm = _client_for(adm, sede.id)
+
+        r_open = c_seg.post(f'/api/sedes/{sede.id}/novedades/turnos/', {'guardia_id': ''}, format='json')
+        assert r_open.status_code == 201
+        turno = r_open.json()['data']
+        folio = turno['numero_folio']
+
+        r_close = c_adm.post(f'/api/sedes/{sede.id}/novedades/turnos/{turno["id"]}/cerrar/', {'supervisor_id': ''}, format='json')
+        assert r_close.status_code == 200
+
+        r_val = c_seg.get(f'/api/sedes/{sede.id}/novedades/validate/{folio}/')
+        assert r_val.status_code == 200, r_val.content
+        body = r_val.json()
+        assert body['valid'] is True
+        assert body['data']['turno']['numero_folio'] == folio
+
+        # Anónimo sin token -> 401
+        r_anon = APIClient().get(f'/api/sedes/{sede.id}/novedades/validate/{folio}/')
+        assert r_anon.status_code == 401
+
+        # Usuario de otra sede sin token -> 403
+        otro_seg = _make_user(organizacion, sede2, 'seguridad')
+        r_cross = _client_for(otro_seg, sede2.id).get(f'/api/sedes/{sede.id}/novedades/validate/{folio}/')
+        assert r_cross.status_code == 403
+
+    def test_checkout_sin_carnet_vehicular_releases_estacionamiento(self, db, organizacion, sede):
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+        dept = Departamento.objects.create(sede=sede, nombre='Logística', activo=True)
+        vis = Visitante.objects.create(
+            organizacion=organizacion, dni='V-15111222', nombre_completo='Conductor Prueba', telefono_e164='+584141112233'
+        )
+        visita = Visita.objects.create(
+            sede=sede,
+            departamento=dept,
+            visitante=vis,
+            estado='EN_INSTALACIONES',
+            tipo_ingreso='VEHICULAR',
+            placa_vehiculo='XYZ-123',
+            fecha_cita=timezone.localdate(),
+            hora_entrada=timezone.now(),
+        )
+        est = Estacionamiento.objects.create(
+            sede=sede,
+            visita=visita,
+            placa='XYZ-123',
+            marca_modelo='Toyota',
+            color='Blanco',
+            zona='VISITAS',
+            nivel='PB',
+            plaza_numero='A-01',
+            estado='OCUPADO',
+        )
+
+        r_out = c_rec.post(
+            f'/api/sedes/{sede.id}/visitas/{visita.id}/check-out/',
+            {'estado_carnet': 'DEVUELTO'},
+            format='json',
+        )
+        assert r_out.status_code == 200, r_out.content
+        est.refresh_from_db()
+        assert est.estado == 'LIBERADO'
+        assert est.hora_liberacion is not None
+
+    def test_salida_grupal_y_outbox_incidencia_multi_ocupante(self, db, organizacion, sede):
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+        dept = Departamento.objects.create(sede=sede, nombre='Presidencia', activo=True)
+
+        c1 = Carnet.objects.create(sede=sede, numero='G-001', estado='ASIGNADO')
+        c2 = Carnet.objects.create(sede=sede, numero='G-002', estado='ASIGNADO')
+        v1_p = Visitante.objects.create(organizacion=organizacion, dni='V-11111111', nombre_completo='Ocupante Uno', telefono_e164='+584141111111')
+        v2_p = Visitante.objects.create(organizacion=organizacion, dni='V-22222222', nombre_completo='Ocupante Dos', telefono_e164='+584142222222')
+
+        v1 = Visita.objects.create(
+            sede=sede, departamento=dept, visitante=v1_p, carnet=c1,
+            estado='EN_INSTALACIONES', tipo_ingreso='VEHICULAR', placa_vehiculo='GRP-01',
+            fecha_cita=timezone.localdate(), hora_entrada=timezone.now(),
+        )
+        v2 = Visita.objects.create(
+            sede=sede, departamento=dept, visitante=v2_p, carnet=c2,
+            estado='EN_INSTALACIONES', tipo_ingreso='VEHICULAR', placa_vehiculo='GRP-01',
+            fecha_cita=timezone.localdate(), hora_entrada=timezone.now(),
+        )
+        est = Estacionamiento.objects.create(
+            sede=sede, visita=v1, placa='GRP-01', marca_modelo='Ford', color='Gris',
+            zona='VISITAS', nivel='PB', plaza_numero='B-02', estado='OCUPADO',
+        )
+
+        r_sync = c_rec.post(
+            f'/api/sedes/{sede.id}/sync/outbox/',
+            {
+                'eventos': [
+                    {
+                        'evento_id': str(uuid.uuid4()),
+                        'tipo_evento': 'INCIDENCIA_CARNET',
+                        'timestamp_local': timezone.now().isoformat(),
+                        'payload': {'visita_ids': [str(v1.id), str(v2.id)], 'visita_id': str(v1.id)},
+                    }
+                ]
+            },
+            format='json',
+        )
+        assert r_sync.status_code == 200, r_sync.content
+        v1.refresh_from_db()
+        v2.refresh_from_db()
+        c1.refresh_from_db()
+        c2.refresh_from_db()
+        est.refresh_from_db()
+
+        assert v1.estado == 'FINALIZADA'
+        assert v2.estado == 'FINALIZADA'
+        assert c1.estado == 'EXTRAVIADO'
+        assert c2.estado == 'EXTRAVIADO'
+        assert est.estado == 'LIBERADO'
+
+    def test_usuario_sede_partial_update_permisos_sin_rol(self, db, organizacion, sede):
+        super_adm = _make_user(organizacion, None, rol_sede='admin_sede', rol_global='super_admin')
+        operador = _make_user(organizacion, sede, rol_sede='recepcion')
+        us = UsuarioSede.objects.get(usuario=operador, sede=sede)
+
+        c_sup = _client_for(super_adm)
+        r_patch = c_sup.patch(
+            f'/api/usuarios/{operador.id}/sedes/{us.id}/',
+            {'permisos_extra': ['carnets.crear'], 'permisos_denegados': ['visitantes.checkout']},
+            format='json',
+        )
+        assert r_patch.status_code == 200, r_patch.content
+        us.refresh_from_db()
+        assert us.rol == 'recepcion'
+        assert us.permisos_extra == ['carnets.crear']
+        assert us.permisos_denegados == ['visitantes.checkout']
+
+        # admin_sede NO puede escalar permisos_extra -> 403
+        adm = _make_user(organizacion, sede, rol_sede='admin_sede')
+        r_adm = _client_for(adm, sede.id).patch(
+            f'/api/usuarios/{operador.id}/sedes/{us.id}/',
+            {'permisos_extra': ['auditoria.integridad']},
+            format='json',
+        )
+        assert r_adm.status_code == 403
+
+        # Tipo inválido -> 400
+        r_bad = c_sup.patch(
+            f'/api/usuarios/{operador.id}/sedes/{us.id}/',
+            {'permisos_extra': 123},
+            format='json',
+        )
+        assert r_bad.status_code == 400
+
+    def test_salida_grupal_directa_releases_estacionamiento(self, db, organizacion, sede):
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+        dept = Departamento.objects.create(sede=sede, nombre='Operaciones', activo=True)
+        carnet = Carnet.objects.create(sede=sede, numero='SG-001', estado='ASIGNADO')
+        vis = Visitante.objects.create(organizacion=organizacion, dni='V-18888777', nombre_completo='Grupal Uno', telefono_e164='+584148887777')
+        visita = Visita.objects.create(
+            sede=sede, departamento=dept, visitante=vis, carnet=carnet,
+            estado='EN_INSTALACIONES', tipo_ingreso='VEHICULAR', placa_vehiculo='SAL-999',
+            fecha_cita=timezone.localdate(), hora_entrada=timezone.now(),
+        )
+        est = Estacionamiento.objects.create(
+            sede=sede, visita=visita, placa='SAL-999', marca_modelo='Chevrolet', color='Negro',
+            zona='VISITAS', nivel='PB', plaza_numero='C-03', estado='OCUPADO',
+        )
+        r_sg = c_rec.post(
+            f'/api/sedes/{sede.id}/visitas/salida-grupal/',
+            {'visita_ids': [str(visita.id)]},
+            format='json',
+        )
+        assert r_sg.status_code == 200, r_sg.content
+        est.refresh_from_db()
+        carnet.refresh_from_db()
+        assert est.estado == 'LIBERADO'
+        assert est.hora_liberacion is not None
+        assert carnet.estado == 'DISPONIBLE'
+
+    def test_org_config_restricts_non_super_admin_and_encrypts_api_keys(self, db, organizacion, sede):
+        rec = _make_user(organizacion, sede, 'recepcion')
+        r_rec = _client_for(rec, sede.id).get('/api/organizacion/config/')
+        assert r_rec.status_code == 403
+
+        sup = _make_user(organizacion, None, 'admin_sede', rol_global='super_admin')
+        c_sup = _client_for(sup)
+        r_patch = c_sup.patch(
+            '/api/organizacion/config/',
+            {'api_keys_externas': {'cedula_ve': 'SECRET_TOKEN_123456'}},
+            format='json',
+        )
+        assert r_patch.status_code == 200, r_patch.content
+        r_get = c_sup.get('/api/organizacion/config/')
+        assert r_get.status_code == 200
+        assert r_get.json()['api_keys_externas']['cedula_ve'] == 'enc:****'
+
+    def test_reportes_metricas_global_y_sede(self, db, organizacion, sede, sede2):
+        sup = _make_user(organizacion, None, 'admin_sede', rol_global='super_admin')
+        dept = Departamento.objects.create(sede=sede, nombre='Tecnología', activo=True)
+        vis = Visitante.objects.create(organizacion=organizacion, dni='V-19123456', nombre_completo='Métrica Test', telefono_e164='+584141234567')
+        Visita.objects.create(
+            sede=sede, departamento=dept, visitante=vis,
+            estado='EN_INSTALACIONES', tipo_ingreso='VEHICULAR',
+            fecha_cita=timezone.localdate(), hora_entrada=timezone.now(),
+        )
+        c_sup = _client_for(sup, sede.id)
+        for alcance in ('GLOBAL', 'SEDE'):
+            for periodo in ('HOY', 'SEMANA', 'MES'):
+                r = c_sup.get(f'/api/sedes/{sede.id}/reportes/metricas/?alcance={alcance}&periodo={periodo}')
+                assert r.status_code == 200, r.content
+                data = r.json()['data']
+                assert data['kpis']['total'] >= 1
+                assert len(data['hourly']) == 11
+                assert len(data['por_sede']) >= 1
+
+    def test_custom_error_pages_html_and_json(self, db):
+        from pathlib import Path
+        from django.conf import settings
+        from django.test import RequestFactory
+        from config.error_views import custom_400, custom_403, custom_404, custom_500
+
+        rf = RequestFactory()
+        templates_dir = Path(settings.BASE_DIR) / 'templates'
+        assert 'DarzKrow Tech' in (templates_dir / 'errors' / 'base_error.html').read_text(encoding='utf-8')
+
+        for fn, code in ((custom_400, 400), (custom_403, 403), (custom_404, 404), (custom_500, 500)):
+            tpl_text = (templates_dir / f'{code}.html').read_text(encoding='utf-8')
+            assert str(code) in tpl_text
+
+            req_html = rf.get('/ruta-inexistente/')
+            resp_html = fn(req_html)
+            assert resp_html.status_code == code
+            assert resp_html['Content-Type'].startswith('text/html')
+
+            req_api = rf.get('/api/ruta-inexistente/')
+            resp_api = fn(req_api)
+            assert resp_api.status_code == code
+            assert resp_api['Content-Type'].startswith('application/json')

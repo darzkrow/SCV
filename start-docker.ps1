@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Inicia SCGV completo en Docker (Desarrollo o Producción)
 
