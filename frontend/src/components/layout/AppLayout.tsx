@@ -16,11 +16,7 @@ export const AppLayout: React.FC = () => {
       <div className="flex flex-1">
         <Sidebar />
         <main
-          className="flex-1 p-6 overflow-y-auto max-w-7xl mx-auto w-full"
-          style={{
-            padding: 'var(--space-6)',
-            maxWidth: 'var(--container-max-width)',
-          }}
+          className="flex-1 p-4 sm:p-6 overflow-y-auto w-full min-w-0"
         >
           <Outlet />
         </main>
