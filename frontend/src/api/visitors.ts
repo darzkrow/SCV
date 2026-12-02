@@ -139,11 +139,13 @@ export interface AutoridadVIP {
   nombre_completo: string;
   cargo_institucional: string;
   telefono_e164: string;
-  carnet_permanente_id: string | null;
+  carnet_permanente?: string | null;
+  carnet_permanente_id?: string | null;
   carnet_permanente_numero: string | null;
   en_instalaciones: boolean;
   visita_activa_id: string | null;
-  ultima_entrada: string | null;
+  visita_activa_entrada?: string | null;
+  ultima_entrada?: string | null;
 }
 
 /** Listar autoridades / VIPs con pase directo */

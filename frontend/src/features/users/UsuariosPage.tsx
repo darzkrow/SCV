@@ -289,12 +289,8 @@ export const UsuariosPage: React.FC = () => {
                 options={[
                   { value: '', label: 'Todos' },
                   { value: 'super_admin', label: 'Super Admin' },
-                  { value: 'admin_sede', label: 'Admin Sede' },
-                  { value: 'por_sede', label: 'Por Sede' },
-                  { value: 'recepcion', label: 'Recepción' },
-                  { value: 'seguridad', label: 'Seguridad' },
-                  { value: 'auditor', label: 'Auditor' },
-                  { value: 'anfitrion', label: 'Anfitrión' },
+                  { value: 'auditor_global', label: 'Auditor Global' },
+                  { value: 'por_sede', label: 'Operador por Sede' },
                 ]}
               />
             </div>
@@ -361,7 +357,23 @@ export const UsuariosPage: React.FC = () => {
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex gap-1">
-                        <Button variant="ghost" size="sm" leftIcon={<Edit className="w-3.5 h-3.5" />} onClick={() => { setFormError(null); setEditUserData({}); setShowEditModal(usuario); }} aria-label="Editar" title="Editar usuario" />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leftIcon={<Edit className="w-3.5 h-3.5" />}
+                          onClick={() => {
+                            setFormError(null);
+                            setEditUserData({
+                              nombre_completo: usuario.nombre_completo,
+                              email: usuario.email,
+                              rol_global: usuario.rol_global,
+                              is_active: usuario.is_active,
+                            });
+                            setShowEditModal(usuario);
+                          }}
+                          aria-label="Editar"
+                          title="Editar usuario"
+                        />
                         <Button variant="ghost" size="sm" leftIcon={<KeyRound className="w-3.5 h-3.5" />} onClick={() => { setFormError(null); setResetPasswordVal(''); setShowResetModal(usuario); }} aria-label="Resetear contraseña" title="Resetear contraseña" className="text-amber-600" />
                         <Button variant="ghost" size="sm" leftIcon={<Trash2 className="w-3.5 h-3.5" />} onClick={() => setShowDeleteModal(usuario)} aria-label="Eliminar" title="Eliminar usuario" className="text-red-600" />
                       </div>

@@ -488,16 +488,14 @@ class OutboxSyncView(APIView):
 
         return ('CONFLICT', conflict_msg) if conflict_msg else ('SYNCED', '')
 
-    def _process_checkout(self, sede, user, payload, ts_local, tipo):
-        visita = None
-        if payload.get('visita_id'):
-            visita = Visita.objects.filter(id=payload['visita_id'], sede=sede).select_related('carnet').first()
-        if not visita and payload.get('cedula'):
-            norm = _normalize_cedula(payload['cedula'])
-            visita = Visita.objects.filter(sede=sede, visitante__dni=norm, estado='EN_INSTALACIONES').select_related('carnet').first()
+    def _liberar_estacionamiento(self, visita, ts_local):
+        est = getattr(visita, 'estacionamiento', None)
+        if est and est.estado == 'OCUPADO':
+            est.estado = 'LIBERADO'
+            est.hora_liberacion = ts_local
+            est.save(update_fields=['estado', 'hora_liberacion', 'actualizado_en'])
 
-        if not visita:
-            return 'CONFLICT', 'Visita no encontrada o ya finalizada previamente'
+    def _checkout_single_visita(self, sede, user, visita, ts_local, tipo):
         if visita.estado != 'EN_INSTALACIONES':
             return 'SYNCED', 'Ya cerrada administrativamente'
 
@@ -506,6 +504,7 @@ class OutboxSyncView(APIView):
         visita.hora_devolucion_carnet = ts_local
         visita.cerrado_por = user
         visita.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'actualizado_en'])
+        self._liberar_estacionamiento(visita, ts_local)
 
         if visita.carnet and visita.carnet.estado == 'ASIGNADO':
             visita.carnet.estado = 'EXTRAVIADO' if tipo == 'INCIDENCIA_CARNET' else 'DISPONIBLE'
@@ -528,6 +527,27 @@ class OutboxSyncView(APIView):
                 )
 
         return 'SYNCED', ''
+
+    def _process_checkout(self, sede, user, payload, ts_local, tipo):
+        visita_ids = payload.get('visita_ids')
+        if isinstance(visita_ids, list) and visita_ids:
+            qs = Visita.objects.filter(id__in=visita_ids, sede=sede).select_related('carnet', 'visitante', 'estacionamiento')
+            if not qs.exists():
+                return 'CONFLICT', 'Visitas no encontradas o ya finalizadas previamente'
+            for v in qs:
+                self._checkout_single_visita(sede, user, v, ts_local, tipo)
+            return 'SYNCED', f'{qs.count()} salidas procesadas'
+
+        visita = None
+        if payload.get('visita_id'):
+            visita = Visita.objects.filter(id=payload['visita_id'], sede=sede).select_related('carnet', 'visitante', 'estacionamiento').first()
+        if not visita and payload.get('cedula'):
+            norm = _normalize_cedula(payload['cedula'])
+            visita = Visita.objects.filter(sede=sede, visitante__dni=norm, estado='EN_INSTALACIONES').select_related('carnet', 'visitante', 'estacionamiento').first()
+
+        if not visita:
+            return 'CONFLICT', 'Visita no encontrada o ya finalizada previamente'
+        return self._checkout_single_visita(sede, user, visita, ts_local, tipo)
 
     def _process_group_checkout(self, sede, user, payload, ts_local):
         ids = payload.get('visita_ids') or []
@@ -556,7 +576,7 @@ class SalidaGrupalView(APIView):
         carnet_extraviado = bool(request.data.get('carnet_extraviado', False))
         motivo_incidencia = request.data.get('motivo_incidencia', '')
 
-        qs = Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').select_related('carnet')
+        qs = Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').select_related('carnet', 'estacionamiento')
         if visita_ids:
             qs = qs.filter(id__in=visita_ids)
         elif grupo_id:
@@ -578,6 +598,11 @@ class SalidaGrupalView(APIView):
                 if motivo_incidencia:
                     v.observaciones_seguridad = f"{v.observaciones_seguridad} | {motivo_incidencia}".strip(' |')
                 v.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'observaciones_seguridad', 'actualizado_en'])
+                est = getattr(v, 'estacionamiento', None)
+                if est and est.estado == 'OCUPADO':
+                    est.estado = 'LIBERADO'
+                    est.hora_liberacion = now
+                    est.save(update_fields=['estado', 'hora_liberacion', 'actualizado_en'])
                 if v.carnet and v.carnet.estado == 'ASIGNADO':
                     v.carnet.estado = 'EXTRAVIADO' if carnet_extraviado else 'DISPONIBLE'
                     v.carnet.save(update_fields=['estado', 'actualizado_en'])

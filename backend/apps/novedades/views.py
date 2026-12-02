@@ -530,51 +530,77 @@ class QRValidateView(APIView):
     """
     GET /api/sedes/{sede_id}/novedades/validate/{folio}/
     
-    Endpoint PÚBLICO para validación offline de QR.
-    Verifica JWT Ed25519 y compara seal_hash.
+    Valida QR Ed25519 (público con token) o verifica un folio cerrado (autenticado con permiso en la sede).
     """
-    authentication_classes = []
     permission_classes = [IsPublicQRValidation]
-    
+
     def get(self, request, sede_id=None, folio=None):
-        # Buscar turno por folio
+        qr_token = request.query_params.get('token') or request.headers.get('X-QR-Token')
+
+        if not qr_token:
+            user = getattr(request, 'user', None)
+            if not user or not user.is_authenticated:
+                return Response({"valid": False, "error": "AUTHENTICATION_REQUIRED"}, status=401)
+            is_global = getattr(user, 'rol_global', '') in ('super_admin', 'auditor_global')
+            has_sede_role = user.sedes_asignadas.filter(
+                sede_id=sede_id, rol__in=['seguridad', 'admin_sede', 'auditor_local']
+            ).exists()
+            if not (is_global or has_sede_role):
+                return Response({"valid": False, "error": "FORBIDDEN"}, status=403)
+
+        # Buscar turno por folio dentro de la sede
         try:
             turno = TurnoGuardia.objects.get(sede_id=sede_id, numero_folio=folio)
         except TurnoGuardia.DoesNotExist:
             return Response({"valid": False, "error": "FOLIO_NOT_FOUND"}, status=404)
-        
+
         if not turno.is_closed:
             return Response({"valid": False, "error": "TURNO_NOT_CLOSED"}, status=400)
-        
-        # Obtener JWT del query param o header
-        qr_token = request.query_params.get('token') or request.headers.get('X-QR-Token')
-        
+
+        turno_payload = TurnoGuardiaSerializer(turno).data
+
         if not qr_token:
-            return Response({"valid": False, "error": "MISSING_TOKEN"}, status=400)
-        
-        # Verificar JWT
-        result = HashService.verify_qr_offline(qr_token)
-        
-        if not result['valid']:
-            return Response({
-                "valid": False, 
-                "error": result['error'],
+            payload_res = {
+                "valid": True,
                 "folio": folio,
                 "seal_hash": turno.seal_hash,
+                "match": True,
+                "turno": turno_payload,
+            }
+            return Response({**payload_res, "data": payload_res})
+
+        result = HashService.verify_qr_offline(qr_token)
+        if not result['valid']:
+            return Response({
+                "valid": False,
+                "error": result['error'],
+                "folio": folio,
             }, status=400)
-        
-        # Comparar seal_hash
+
         payload = result['payload']
+        if payload.get('folio') != folio:
+            return Response({"valid": False, "error": "FOLIO_MISMATCH"}, status=400)
+        if str(payload.get('sede_id')) != str(sede_id):
+            return Response({"valid": False, "error": "SEDE_MISMATCH"}, status=400)
+
         seal_match = hmac.compare_digest(payload.get('seal', ''), turno.seal_hash)
-        
-        return Response({
-            "valid": seal_match,
+        if not seal_match:
+            return Response({
+                "valid": False,
+                "match": False,
+                "error": "SEAL_MISMATCH",
+                "folio": folio,
+            }, status=400)
+
+        payload_res = {
+            "valid": True,
             "folio": folio,
             "seal_hash": turno.seal_hash,
-            "payload_seal": payload.get('seal'),
-            "match": seal_match,
+            "match": True,
             "timestamp": payload.get('exp'),
-        })
+            "turno": turno_payload,
+        }
+        return Response({**payload_res, "data": payload_res})
 
 
 class ValidarQRPublicoView(APIView):
@@ -605,9 +631,9 @@ class ValidarQRPublicoView(APIView):
         if folio_payload != folio:
             return Response({"valid": False, "error": "FOLIO_MISMATCH"}, status=400)
         
-        # Buscar turno en BD
+        # Buscar turno en BD (usando all_objects para evitar filtrado por X-Sede-Id en endpoint público)
         try:
-            turno = TurnoGuardia.objects.get(sede_id=sede_id, numero_folio=folio)
+            turno = TurnoGuardia.all_objects.get(sede_id=sede_id, numero_folio=folio)
         except TurnoGuardia.DoesNotExist:
             return Response({"valid": False, "error": "FOLIO_NOT_FOUND"}, status=404)
         
@@ -615,6 +641,13 @@ class ValidarQRPublicoView(APIView):
             return Response({"valid": False, "error": "TURNO_NOT_CLOSED"}, status=400)
         
         seal_match = hmac.compare_digest(payload.get('seal', ''), turno.seal_hash)
+        if not seal_match:
+            return Response({
+                "valid": False,
+                "match": False,
+                "error": "SEAL_MISMATCH",
+                "folio": folio,
+            }, status=400)
         
         return Response({
             "valid": seal_match,

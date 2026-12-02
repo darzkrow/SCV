@@ -197,6 +197,15 @@ export const BadgesPage: React.FC = () => {
         </div>
       </div>
 
+      {errorMsg && !isSingleModalOpen && !isLoteModalOpen && (
+        <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="font-semibold underline">
+            Cerrar
+          </button>
+        </div>
+      )}
+
       {/* Tarjetas Métricas */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div

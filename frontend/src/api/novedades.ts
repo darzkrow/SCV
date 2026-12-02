@@ -127,23 +127,23 @@ export const crearFeErratas = async (
 export const validarQR = async (
   folio: string,
   token: string
-): Promise<{ valid: boolean; folio: string; seal_hash: string; match: boolean; timestamp?: string }> => {
+): Promise<{ valid: boolean; folio: string; seal_hash: string; match: boolean; timestamp?: string; turno?: TurnoGuardia }> => {
   const response = await apiClient.get(`/novedades/validate/${folio}/`, {
-    params: { token },
+    params: token ? { token } : undefined,
   });
-  return response.data.data;
+  return response.data?.data ?? response.data;
 };
 
 /** Validar QR y obtener turno actualizado (endpoint autenticado) */
 export const validarQRTurno = async (
   sedeId: string,
   folio: string,
-  token: string
+  token?: string
 ): Promise<{ valid: boolean; folio: string; seal_hash: string; match: boolean; timestamp?: string; turno?: TurnoGuardia }> => {
   const response = await apiClient.get(`/sedes/${sedeId}/novedades/validate/${folio}/`, {
-    params: { token },
+    params: token ? { token } : undefined,
   });
-  return response.data.data;
+  return response.data?.data ?? response.data;
 };
 
 // --- Cronograma de Guardia ---

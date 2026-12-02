@@ -112,10 +112,13 @@ export const RolesPage: React.FC = () => {
   };
 
   const handleCreateRole = async () => {
+    if (!newRoleData.usuario_id || !newRoleData.sede) return;
     setCreating(true);
     try {
-      const res = await createUsuarioSede(newRoleData.usuario_id, newRoleData);
-      // Refresh usuario data
+      await createUsuarioSede(newRoleData.usuario_id, {
+        sede: newRoleData.sede,
+        rol: newRoleData.rol,
+      });
       await fetchUsuarios(pagination.page);
       setShowCreateModal(false);
       setNewRoleData({ usuario_id: '', sede: '', rol: 'recepcion' });
@@ -246,11 +249,31 @@ export const RolesPage: React.FC = () => {
                         <Badge variant={getRolVariant(usuario.rol_global)} size="sm">{usuario.rol_global}</Badge>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {usuario.roles.map((rol) => (
-                            <Badge key={rol.id} variant={getRolVariant(rol.rol)} size="sm">
-                              {getRolLabel(rol.rol)} @ {rol.sede_codigo}
-                            </Badge>
+                            <span key={rol.id} className="inline-flex items-center gap-1">
+                              <Badge variant={getRolVariant(rol.rol)} size="sm">
+                                {getRolLabel(rol.rol)} @ {rol.sede_codigo}
+                              </Badge>
+                              <button
+                                type="button"
+                                onClick={() => { setEditRoleData({ rol: rol.rol }); setShowEditModal(rol); }}
+                                className="p-0.5 rounded hover:bg-slate-200/60"
+                                title={`Editar rol en ${rol.sede_codigo}`}
+                                aria-label="Editar rol"
+                              >
+                                <Edit className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowDeleteModal(rol)}
+                                className="p-0.5 rounded text-red-600 hover:bg-red-500/10"
+                                title={`Eliminar rol en ${rol.sede_codigo}`}
+                                aria-label="Eliminar rol"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </span>
                           ))}
                           {usuario.roles.length === 0 && (
                             <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Sin roles asignados</span>
@@ -259,10 +282,20 @@ export const RolesPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => { setNewRoleData({ usuario_id: '', sede: '', rol: 'recepcion' }); setShowCreateModal(true); }} aria-label="Asignar rol" />
-                          {usuario.roles.length > 0 && (
-                            <Button variant="ghost" size="sm" leftIcon={<Edit className="w-3.5 h-3.5" />} onClick={() => { setEditRoleData({ rol: usuario.roles[0].rol }); setShowEditModal(usuario.roles[0]); }} aria-label="Editar rol" />
-                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<Plus className="w-3.5 h-3.5" />}
+                            onClick={() => {
+                              setNewRoleData({
+                                usuario_id: usuario.id,
+                                sede: sedes[0]?.id || '',
+                                rol: 'recepcion',
+                              });
+                              setShowCreateModal(true);
+                            }}
+                            aria-label="Asignar rol"
+                          />
                         </div>
                       </td>
                     </tr>

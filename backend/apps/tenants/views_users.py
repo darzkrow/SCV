@@ -515,26 +515,60 @@ class UsuarioSedeViewSet(ViewSet):
                 }, status=status.HTTP_403_FORBIDDEN)
         
         rol_nuevo = request.data.get('rol')
-        if not rol_nuevo:
+        has_extra = 'permisos_extra' in request.data
+        has_denegados = 'permisos_denegados' in request.data
+
+        if (has_extra or has_denegados) and request.user.rol_global != 'super_admin':
             return Response({
-                "error": {"code": "VALIDATION_ERROR", "message": "El campo 'rol' es requerido.", "details": []}
+                "error": {"code": "FORBIDDEN", "message": "Solo super_admin puede modificar excepciones de permisos por usuario.", "details": []}
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        if not rol_nuevo and not has_extra and not has_denegados:
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Debe indicar 'rol', 'permisos_extra' o 'permisos_denegados'.", "details": []}
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+
+        if rol_nuevo and rol_nuevo not in dict(UsuarioSede.ROLES):
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": f"Rol inválido: {rol_nuevo}", "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        for field_name in ('permisos_extra', 'permisos_denegados'):
+            if field_name in request.data:
+                val = request.data.get(field_name)
+                if not isinstance(val, list) or not all(isinstance(p, str) for p in val):
+                    return Response({
+                        "error": {"code": "VALIDATION_ERROR", "message": f"'{field_name}' debe ser una lista de códigos de permiso.", "details": []}
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             with transaction.atomic():
-                rol_anterior = usuario_sede.rol
-                usuario_sede.rol = rol_nuevo
+                datos_anteriores = {
+                    'rol': usuario_sede.rol,
+                    'permisos_extra': usuario_sede.permisos_extra,
+                    'permisos_denegados': usuario_sede.permisos_denegados,
+                }
+                if rol_nuevo:
+                    usuario_sede.rol = rol_nuevo
+                if has_extra:
+                    usuario_sede.permisos_extra = request.data.get('permisos_extra') or []
+                if has_denegados:
+                    usuario_sede.permisos_denegados = request.data.get('permisos_denegados') or []
                 usuario_sede.save()
-                
+
                 log_audit(
                     request,
                     action=AuditAction.ROLE_UPDATE,
                     entidad=AuditEntity.USUARIO,
                     entidad_id=str(usuario.id),
-                    datos_anteriores={'rol': rol_anterior},
-                    datos_nuevos={'rol': rol_nuevo}
+                    datos_anteriores=datos_anteriores,
+                    datos_nuevos={
+                        'rol': usuario_sede.rol,
+                        'permisos_extra': usuario_sede.permisos_extra,
+                        'permisos_denegados': usuario_sede.permisos_denegados,
+                    }
                 )
-                
+
                 response_serializer = UsuarioSedeSerializer(usuario_sede)
                 return Response({"data": response_serializer.data})
                 

@@ -59,7 +59,7 @@ export const createUsuarioSede = async (
   userId: string,
   data: { sede: string; rol: string; permisos_extra?: string[]; permisos_denegados?: string[] }
 ): Promise<UsuarioSede> =>
-  (await apiClient.post(`/usuarios/${userId}/sedes/`, data)).data.data;
+  (await apiClient.post(`/usuarios/${userId}/sedes/`, { ...data, usuario: userId })).data.data;
 
 export const updateUsuarioSede = async (
   userId: string,

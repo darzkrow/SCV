@@ -15,12 +15,9 @@ router.register(r'entradas', EntradaNovedadViewSet, basename='novedades-entradas
 router.register(r'cronograma', CronogramaGuardiaViewSet, basename='novedades-cronograma')
 
 urlpatterns = [
-    # Endpoint público para validación QR (sin autenticación)
-    path('validate/<str:folio>/', ValidarQRPublicoView.as_view(), name='novedades-qr-validate-public'),
-    
-    # Endpoint con sede_id para validación QR (autenticado)
-    path('<uuid:sede_id>/validate/<str:folio>/', QRValidateView.as_view(), name='novedades-qr-validate'),
-    
+    # Validación QR por sede (autenticada o con token Ed25519)
+    path('validate/<str:folio>/', QRValidateView.as_view(), name='novedades-qr-validate'),
+
     # Rutas del router
     path('', include(router.urls)),
 ]

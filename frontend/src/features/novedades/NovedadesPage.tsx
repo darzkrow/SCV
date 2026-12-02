@@ -401,16 +401,20 @@ export const NovedadesPage: React.FC = () => {
   const handleValidarQR = async () => {
     if (!currentTurno) return;
     try {
-      const token = prompt('Ingrese el token QR:');
-      if (!token) return;
-      const res = await validarQRTurno(sedeId, currentTurno.numero_folio, token);
+      const raw = prompt('Ingrese el token QR (opcional si desea validar solo el folio):');
+      if (raw === null) return;
+      const res = await validarQRTurno(sedeId, currentTurno.numero_folio, raw.trim() || undefined);
+      if (!res?.valid || !res?.match) {
+        showError(null, 'El sello QR no coincide o el folio no es válido.');
+        return;
+      }
       if (res.turno) {
         setCurrentTurno(res.turno);
         await fetchEntradas(res.turno.id);
       }
       setIsQRModalOpen(true);
     } catch (err) {
-      console.error('Error validando QR:', err);
+      showError(err, 'No se pudo validar el sello QR (verifique que el turno esté cerrado y el token sea válido).');
     }
   };
 

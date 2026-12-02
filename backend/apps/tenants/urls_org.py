@@ -103,13 +103,19 @@ class OrganizacionConfigView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        org = request.user.organizacion or Organizacion.objects.filter(activa=True).first()
+        if request.user.rol_global != 'super_admin':
+            return Response({"error": "Solo super_admin puede consultar la configuración global."}, status=status.HTTP_403_FORBIDDEN)
+        org = request.user.organizacion
         if not org:
-            return Response({"error": "No existe una organización activa."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"error": "El usuario no tiene organización asignada."}, status=status.HTTP_404_NOT_FOUND)
         cfg, _ = OrganizacionConfig.objects.get_or_create(
             organizacion=org,
             defaults={'nombre_corto': org.nombre[:50], 'nombre_completo': org.nombre},
         )
+        masked_keys = {
+            k: ("enc:****" if isinstance(v, str) and v.startswith("enc:") else (f"****{str(v)[-4:]}" if isinstance(v, str) and len(v) > 4 else "****"))
+            for k, v in (cfg.api_keys_externas or {}).items()
+        }
         data = {
             'nombre_corto': cfg.nombre_corto,
             'nombre_completo': cfg.nombre_completo,
@@ -139,19 +145,27 @@ class OrganizacionConfigView(APIView):
             'max_carnets_por_sede': cfg.max_carnets_por_sede,
             'tiempo_gracia_alerta_minutos': cfg.tiempo_gracia_alerta_minutos,
             'webhook_urls': cfg.webhook_urls,
+            'api_keys_externas': masked_keys,
         }
         return Response(data)
 
     def patch(self, request):
         if request.user.rol_global != 'super_admin':
             return Response({"error": "Solo super_admin puede editar la configuración."}, status=status.HTTP_403_FORBIDDEN)
-        org = request.user.organizacion or Organizacion.objects.filter(activa=True).first()
+        org = request.user.organizacion
         if not org:
-            return Response({"error": "No existe una organización activa."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"error": "El usuario no tiene organización asignada."}, status=status.HTTP_404_NOT_FOUND)
         cfg, _ = OrganizacionConfig.objects.get_or_create(
             organizacion=org,
             defaults={'nombre_corto': org.nombre[:50], 'nombre_completo': org.nombre},
         )
+        for json_dict_field in ('webhook_urls', 'api_keys_externas'):
+            if json_dict_field in request.data and request.data[json_dict_field] is not None:
+                if not isinstance(request.data[json_dict_field], dict):
+                    return Response(
+                        {"error": f"El campo '{json_dict_field}' debe ser un objeto JSON."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
         updatable = [
             'nombre_corto', 'nombre_completo', 'logo_url', 'favicon_url',
             'color_primario', 'color_secundario', 'color_acento', 'color_fondo', 'color_texto', 'fuente_url',
@@ -159,11 +173,22 @@ class OrganizacionConfigView(APIView):
             'formato_hora_12h', 'idioma_default', 'tipos_documento_validos', 'regex_documento_por_tipo',
             'prefijos_telefono_permitidos', 'retencion_fotos_dias', 'retencion_visitas_dias',
             'retencion_auditoria_dias', 'retencion_novedades_dias', 'anonimizar_despues_retencion',
-            'max_visitas_dia_por_sede', 'max_carnets_por_sede', 'tiempo_gracia_alerta_minutos', 'webhook_urls',
+            'max_visitas_dia_por_sede', 'max_carnets_por_sede', 'tiempo_gracia_alerta_minutos',
+            'webhook_urls',
         ]
         for field in updatable:
             if field in request.data and request.data[field] is not None:
                 setattr(cfg, field, request.data[field])
+        if 'api_keys_externas' in request.data and request.data['api_keys_externas'] is not None:
+            from apps.core.crypto import AESGCMCryptoService
+            existing_keys = cfg.api_keys_externas or {}
+            updated_keys = {}
+            for k, val in request.data['api_keys_externas'].items():
+                if isinstance(val, str) and (val.startswith('****') or val.startswith('enc:****')) and k in existing_keys:
+                    updated_keys[k] = existing_keys[k]
+                elif isinstance(val, str) and val:
+                    updated_keys[k] = f"enc:{AESGCMCryptoService.cifrar(val.encode('utf-8'), associated_data=str(org.id)).hex()}"
+            cfg.api_keys_externas = updated_keys
         cfg.actualizado_por = request.user
         cfg.save()
         return Response({"status": "ok", "nombre_corto": cfg.nombre_corto})

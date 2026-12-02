@@ -226,14 +226,14 @@ export const AuditPage: React.FC = () => {
     const value = e.target.value;
     setSearchTerm(value);
     if (value.length >= 2 || value === '') {
+      setPagination(prev => ({ ...prev, page: 1 }));
       setServerSearchTerm(value);
-      fetchLogs(1);
     }
   };
 
   const handleFilterChange = (key: string, value: string) => {
+    setPagination(prev => ({ ...prev, page: 1 }));
     setFilters(prev => ({ ...prev, [key]: value }));
-    fetchLogs(1);
   };
 
   const getSeverityVariant = (severidad: string) => {

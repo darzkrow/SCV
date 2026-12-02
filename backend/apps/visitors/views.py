@@ -543,8 +543,8 @@ class CheckOutView(APIView):
                 est = getattr(visita, 'estacionamiento', None)
                 if est and est.estado == 'OCUPADO':
                     est.estado = 'LIBERADO'
-                    est.hora_salida = now
-                    est.save(update_fields=['estado', 'hora_salida', 'actualizado_en'])
+                    est.hora_liberacion = now
+                    est.save(update_fields=['estado', 'hora_liberacion', 'actualizado_en'])
 
                 log_audit(
                     request,
