@@ -49,6 +49,7 @@ import {
 } from '../../api/novedades';
 import type { TurnoGuardia, EntradaNovedad } from '../../types';
 import { swalConfirm, swalError, swalSuccess, swalToast } from '../../utils/swal';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 export const NovedadesPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
@@ -735,6 +736,11 @@ export const NovedadesPage: React.FC = () => {
               <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
                 Guardia en Turno Ahora
               </span>
+              <HelpTooltip
+                title="Cobertura por Puesto"
+                text="Muestra cada punto de vigilancia de la sede (Garita, Sótano, Recepción) y el vigilante asignado al turno actual. Puede asentar una novedad o asignar un puesto desde aquí."
+                position="bottom"
+              />
               {enTurno && (
                 <Badge variant="info" size="sm">
                   {enTurno.turno_actual_display} · {formatDate(enTurno.fecha)}

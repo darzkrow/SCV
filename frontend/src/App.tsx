@@ -20,6 +20,7 @@ import { ConfigPage } from './features/config/ConfigPage';
 import { OrganizationPage } from './features/organization/OrganizationPage';
 import { RolesAdminPage } from './features/roles-admin/RolesAdminPage';
 import { SedesPage } from './features/sedes/SedesPage';
+import { HelpCenterPage } from './features/help/HelpCenterPage';
 
 export default function App() {
   return (
@@ -54,6 +55,7 @@ export default function App() {
             <Route path="/organizacion" element={<OrganizationPage />} />
             <Route path="/admin/roles" element={<RolesAdminPage />} />
             <Route path="/sedes" element={<SedesPage />} />
+            <Route path="/ayuda" element={<HelpCenterPage />} />
           </Route>
         </Route>
 

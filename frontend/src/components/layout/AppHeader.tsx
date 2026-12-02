@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemeTokens, useBranding } from '../../contexts/ThemeContext';
-import { Clock, Building2, LogOut, User as UserIcon, Palette } from 'lucide-react';
+import { Clock, Building2, LogOut, User as UserIcon, Palette, HelpCircle } from 'lucide-react';
 import { OfflineIndicator } from '../ui/OfflineIndicator';
 import { AppearancePanelModal } from '../theme/AppearancePanelModal';
+import { HelpCenterModal } from '../help/HelpCenterModal';
 
 export const AppHeader: React.FC = () => {
   const { user, sedes, sedeActiva, setSedeActiva, logout } = useAuthStore();
@@ -13,6 +14,7 @@ export const AppHeader: React.FC = () => {
   const branding = useBranding();
   const [currentTime, setCurrentTime] = useState<string>('');
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
 
   useEffect(() => {
     const updateTime = () => {
@@ -193,6 +195,23 @@ export const AppHeader: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setIsHelpOpen(true)}
+            className="rounded-lg px-2.5 py-1.5 transition-colors flex items-center gap-1.5 text-xs font-semibold border"
+            style={{
+              color: 'var(--color-text-primary)',
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border)',
+              borderRadius: 'var(--radius-lg)',
+            }}
+            title="Autoayuda y Manuales del Módulo"
+            aria-label="Ayuda"
+          >
+            <HelpCircle className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+            <span className="hidden sm:inline">Ayuda</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsAppearanceOpen(true)}
             className="rounded-lg px-2.5 py-1.5 transition-colors flex items-center gap-1.5 text-xs font-semibold border"
             style={{
@@ -223,6 +242,7 @@ export const AppHeader: React.FC = () => {
         </div>
       </div>
       <AppearancePanelModal isOpen={isAppearanceOpen} onClose={() => setIsAppearanceOpen(false)} />
+      <HelpCenterModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
     </header>
   );
 };

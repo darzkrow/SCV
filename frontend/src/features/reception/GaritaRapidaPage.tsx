@@ -3,6 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Input } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 import type { VehiculoCatalogoResponse } from '../../api/visitors';
 import {
   Zap,
@@ -509,6 +510,13 @@ export const GaritaRapidaPage: React.FC = () => {
           <Button type="submit" variant="primary">
             Validar (Enter)
           </Button>
+          <div className="flex items-center">
+            <HelpTooltip
+              title="Escaneo Omnicanal"
+              text="Escriba o escanee la cédula, QR de cita o número de carnet. Use F2 para volver al inicio y F4 para Salida Rápida."
+              position="left"
+            />
+          </div>
           {mode !== 'IDLE' && (
             <Button type="button" variant="secondary" onClick={resetFormToIdle}>
               Limpiar (F2)

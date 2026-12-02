@@ -26,6 +26,7 @@ import {
   DoorOpen,
   Zap,
   History,
+  HelpCircle,
 } from 'lucide-react';
 import { NAVEGACION_CONFIG, filtrarNavegacion } from '../../config/permissions';
 
@@ -275,13 +276,31 @@ export const Sidebar: React.FC = () => {
       </div>
 
       <div
-        className="border-t pt-3 px-3 text-[11px]"
+        className="border-t pt-3 space-y-2"
         style={{
           borderColor: 'var(--color-border)',
           color: 'var(--color-text-tertiary)',
         }}
       >
-        {tokens?.nombreSistema || 'SCGV'} v2.0 · Plataforma Segura
+        <NavLink
+          to="/ayuda"
+          className={({ isActive }) =>
+            `flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              isActive ? 'text-white shadow-sm' : 'hover:bg-slate-100 hover:text-slate-900'
+            }`
+          }
+          style={({ isActive }) => ({
+            color: isActive ? 'var(--color-text-on-primary)' : 'var(--color-text-secondary)',
+            backgroundColor: isActive ? 'var(--color-primary)' : 'transparent',
+            borderRadius: 'var(--radius-md)',
+          })}
+        >
+          <HelpCircle className="w-4 h-4 shrink-0" />
+          <span>Centro de Ayuda y Manuales</span>
+        </NavLink>
+        <div className="px-3 text-[11px]">
+          {tokens?.nombreSistema || 'SCGV'} v2.0 · Plataforma Segura
+        </div>
       </div>
     </aside>
   );
