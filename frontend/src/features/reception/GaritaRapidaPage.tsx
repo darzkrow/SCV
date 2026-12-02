@@ -217,9 +217,9 @@ export const GaritaRapidaPage: React.FC = () => {
     setTimeout(() => scanInputRef.current?.focus(), 50);
   };
 
-  const handleOmnicanalLookup = async (e?: React.FormEvent) => {
+  const handleOmnicanalLookup = async (e?: React.FormEvent, overrideQuery?: string) => {
     if (e) e.preventDefault();
-    const q = scanValue.trim();
+    const q = (overrideQuery ?? scanValue).trim();
     if (!q) return;
     const upper = q.toUpperCase();
     const normCed = normalizeCedula(q);
@@ -597,14 +597,14 @@ export const GaritaRapidaPage: React.FC = () => {
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 truncate">{pre.nombre_completo}</div>
                         <div className="text-[11px] text-slate-500 font-mono">
-                          {pre.cedula} · {pre.sede_unidad_nombre || pre.departamento_nombre}
+                          {pre.cedula} · {pre.departamento_nombre}
                         </div>
                       </div>
                       <Button
                         type="button"
                         size="sm"
                         variant="primary"
-                        onClick={() => handleLookupScan(pre.cedula)}
+                        onClick={() => handleOmnicanalLookup(undefined, pre.cedula)}
                         className="shrink-0 whitespace-nowrap"
                       >
                         Ingresar
@@ -646,7 +646,7 @@ export const GaritaRapidaPage: React.FC = () => {
                         size="sm"
                         variant="secondary"
                         leftIcon={<LogOut className="w-3.5 h-3.5" />}
-                        onClick={() => handleLookupScan(v.cedula)}
+                        onClick={() => handleOmnicanalLookup(undefined, v.cedula)}
                         className="shrink-0 whitespace-nowrap"
                       >
                         Salida
