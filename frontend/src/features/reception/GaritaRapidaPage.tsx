@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
-import { Button, Card, Badge, Input, Modal } from '../../design-system';
+import { Button, Card, Badge, Input, Modal, Select } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
@@ -89,6 +89,18 @@ export const GaritaRapidaPage: React.FC = () => {
   const [anfitrionNombre, setAnfitrionNombre] = useState('');
   const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO'>('PERSONAL');
   const [matchedPreRegistroId, setMatchedPreRegistroId] = useState<string | null>(null);
+  const [empresas, setEmpresas] = useState<Array<{ id: string; nombre: string; rif?: string }>>(() => {
+    try {
+      const cached = localStorage.getItem('scgv_empresas_garita');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [empresaId, setEmpresaId] = useState('');
+  const [empresaNombre, setEmpresaNombre] = useState('');
+  const [familiarEmpleado, setFamiliarEmpleado] = useState('');
+  const [parentesco, setParentesco] = useState('');
   const [selectedCarnetId, setSelectedCarnetId] = useState('');
   const [placaVehiculo, setPlacaVehiculo] = useState('');
   const [marcaModeloVehiculo, setMarcaModeloVehiculo] = useState('');
@@ -141,6 +153,14 @@ export const GaritaRapidaPage: React.FC = () => {
     try {
       const { synced, conflicts } = await flushOutbox(sedeId);
       const bundle = await getGaritaBundle(sedeId);
+      if (bundle.empresas) {
+        setEmpresas(bundle.empresas);
+        try {
+          localStorage.setItem('scgv_empresas_garita', JSON.stringify(bundle.empresas));
+        } catch {
+          // ignore
+        }
+      }
       if (bundle.vehiculos_catalogo) {
         setVehiculosCatalogo(bundle.vehiculos_catalogo);
         try {
@@ -216,6 +236,10 @@ export const GaritaRapidaPage: React.FC = () => {
     setFotoPreview(null);
     setFotoBase64(null);
     setMatchedPreRegistroId(null);
+    setEmpresaId('');
+    setEmpresaNombre('');
+    setFamiliarEmpleado('');
+    setParentesco('');
     setSalidaTargets([]);
     setSelectedSalidaIds([]);
     setTimeout(() => scanInputRef.current?.focus(), 50);
@@ -332,12 +356,17 @@ export const GaritaRapidaPage: React.FC = () => {
 
     const payload = {
       visita_id: visitaId,
+      pre_registro_id: matchedPreRegistroId || null,
       cedula,
       nombre_completo: nombreCompleto.trim().toUpperCase(),
       departamento_id: selectedDeptoId,
       sede_unidad_id: selectedUnidadId || null,
       anfitrion_nombre: anfitrionNombre || 'Oficina Receptora',
       motivo_categoria: motivo,
+      empresa_id: motivo === 'EMPRESA' && empresaId && empresaId !== '__CUSTOM__' ? empresaId : null,
+      empresa_procedencia: motivo === 'EMPRESA' ? empresaNombre.trim() : '',
+      familiar_de_empleado: motivo === 'MEDICA' ? familiarEmpleado.trim() : '',
+      parentesco: motivo === 'MEDICA' ? parentesco.trim() : '',
       origen: origenEntrada,
       carnet_id: carnetObj?.id || null,
       carnet_numero: carnetObj?.numero || null,
@@ -810,6 +839,57 @@ export const GaritaRapidaPage: React.FC = () => {
                   </button>
                 ))}
               </div>
+
+              {motivo === 'EMPRESA' && (
+                <div className="p-3 rounded-xl border bg-slate-50 border-slate-200 space-y-2.5 mt-2">
+                  <Select
+                    label="Empresa que Representa"
+                    value={empresaId}
+                    onChange={(val) => {
+                      setEmpresaId(val);
+                      if (val === '__CUSTOM__') {
+                        setEmpresaNombre('');
+                      } else {
+                        const found = empresas.find((em) => em.id === val);
+                        setEmpresaNombre(found ? found.nombre : '');
+                      }
+                    }}
+                    options={[
+                      { value: '', label: '-- Seleccionar empresa --' },
+                      ...empresas.map((em) => ({
+                        value: em.id,
+                        label: em.rif ? `${em.nombre} (${em.rif})` : em.nombre,
+                      })),
+                      { value: '__CUSTOM__', label: '+ Escribir otra empresa manualmente' },
+                    ]}
+                  />
+                  {(empresaId === '__CUSTOM__' || empresas.length === 0) && (
+                    <Input
+                      label="Nombre de la Empresa"
+                      placeholder="Ej: Corporación Hidráulica C.A."
+                      value={empresaNombre}
+                      onChange={(e) => setEmpresaNombre(e.target.value)}
+                    />
+                  )}
+                </div>
+              )}
+
+              {motivo === 'MEDICA' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl border bg-slate-50 border-slate-200 mt-2">
+                  <Input
+                    label="Familiar del Empleado (Opcional)"
+                    placeholder="Nombre del trabajador"
+                    value={familiarEmpleado}
+                    onChange={(e) => setFamiliarEmpleado(e.target.value)}
+                  />
+                  <Input
+                    label="Parentesco (Opcional)"
+                    placeholder="Ej: Cónyuge, Hijo/a"
+                    value={parentesco}
+                    onChange={(e) => setParentesco(e.target.value)}
+                  />
+                </div>
+              )}
             </div>
           </Card>
 

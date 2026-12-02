@@ -31,6 +31,7 @@ from apps.visitors.cedula_api import (
     lookup_cedula,
 )
 from apps.visitors.models import (
+    Empresa,
     MarcaVehiculo,
     ModeloVehiculo,
     OutboxSyncLog,
@@ -275,6 +276,10 @@ class GaritaBundleView(APIView):
                         for m in marcas_vehiculo
                     ],
                 },
+                "empresas": [
+                    {"id": str(e.id), "nombre": e.nombre, "rif": e.rif}
+                    for e in Empresa.objects.filter(organizacion=sede.organizacion, activa=True).order_by('nombre')
+                ],
             }
         })
 
@@ -403,15 +408,34 @@ class OutboxSyncView(APIView):
         sede_unidad_id = payload.get('sede_unidad_id')
         sede_unidad = SedeUnidad.objects.filter(id=sede_unidad_id, sede=sede).first() if sede_unidad_id else None
 
-        visita_kwargs = dict(
-            sede=sede,
-            visitante=visitante,
+        empresa_obj = None
+        if payload.get('empresa_id'):
+            empresa_obj = Empresa.objects.filter(id=payload['empresa_id'], organizacion=sede.organizacion).first()
+        empresa_nombre = (payload.get('empresa_procedencia') or '').strip()
+        if empresa_obj and not empresa_nombre:
+            empresa_nombre = empresa_obj.nombre
+
+        # Si proviene de un Pre-Registro existente, promoverlo a EN_INSTALACIONES para que no siga apareciendo pendiente
+        pre_reg_visita = None
+        if payload.get('pre_registro_id'):
+            pre_reg_visita = Visita.objects.filter(
+                id=payload['pre_registro_id'], sede=sede, estado='PRE_REGISTRADO'
+            ).first()
+        if not pre_reg_visita:
+            pre_reg_visita = Visita.objects.filter(
+                sede=sede, visitante=visitante, estado='PRE_REGISTRADO', fecha_cita=ts_local.date()
+            ).first()
+
+        visita_fields = dict(
             departamento=depto,
             sede_unidad=sede_unidad,
             anfitrion_nombre=payload.get('anfitrion_nombre') or 'Oficina Receptora',
             motivo_categoria=payload.get('motivo_categoria') or 'PERSONAL',
-            origen=payload.get('origen') or 'CONTINGENCIA',
-            fecha_cita=ts_local.date(),
+            empresa=empresa_obj,
+            empresa_procedencia=empresa_nombre[:150],
+            familiar_de_empleado=(payload.get('familiar_de_empleado') or '').strip()[:150],
+            parentesco=(payload.get('parentesco') or '').strip()[:60],
+            origen=payload.get('origen') or ('PREREGISTRO' if pre_reg_visita else 'CONTINGENCIA'),
             hora_entrada=ts_local,
             estado='EN_INSTALACIONES',
             tipo_ingreso='VEHICULAR' if payload.get('placa_vehiculo') else 'PEATONAL',
@@ -424,12 +448,23 @@ class OutboxSyncView(APIView):
             carnet=carnet,
             hora_asignacion_carnet=ts_local if carnet else None,
             creado_offline=True,
-            creado_por=user,
         )
-        if payload.get('visita_id'):
-            visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
 
-        Visita.objects.create(**visita_kwargs)
+        if pre_reg_visita:
+            for k, v in visita_fields.items():
+                setattr(pre_reg_visita, k, v)
+            pre_reg_visita.save()
+        else:
+            visita_kwargs = dict(
+                sede=sede,
+                visitante=visitante,
+                fecha_cita=ts_local.date(),
+                creado_por=user,
+                **visita_fields,
+            )
+            if payload.get('visita_id'):
+                visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
+            Visita.objects.create(**visita_kwargs)
 
         # Foto opcional enviada desde Garita (base64 data URL o base64 puro)
         foto_b64 = payload.get('foto_base64')

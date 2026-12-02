@@ -78,6 +78,7 @@ export interface GaritaBundle {
   departamentos: Array<{ id: string; sede_id: string; nombre: string }>;
   seed_local: SeedNacionalRecord[];
   vehiculos_catalogo?: VehiculoCatalogoResponse;
+  empresas?: Array<{ id: string; nombre: string; rif?: string }>;
 }
 
 export interface OutboxEventoPayload {
