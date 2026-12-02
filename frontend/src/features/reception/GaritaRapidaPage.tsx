@@ -523,7 +523,142 @@ export const GaritaRapidaPage: React.FC = () => {
             </Button>
           )}
         </form>
+        <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+          <span><kbd className="px-1.5 py-0.5 rounded border bg-slate-50 font-mono">Enter</kbd> Validar cédula / QR / carnet</span>
+          <span><kbd className="px-1.5 py-0.5 rounded border bg-slate-50 font-mono">F2</kbd> Limpiar / Nuevo</span>
+          <span><kbd className="px-1.5 py-0.5 rounded border bg-slate-50 font-mono">F4</kbd> Modo Salida</span>
+        </div>
       </Card>
+
+      {mode === 'IDLE' && (
+        <div className="space-y-4">
+          {/* KPIs rápidos de garita */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">Citas Hoy</div>
+                <div className="text-xl font-extrabold text-slate-900">{preRegistros.length}</div>
+              </div>
+              <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
+                <UserPlus className="w-5 h-5" />
+              </div>
+            </Card>
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">En Sede Ahora</div>
+                <div className="text-xl font-extrabold text-emerald-700">{visitasActivas.length}</div>
+              </div>
+              <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
+                <CheckCircle className="w-5 h-5" />
+              </div>
+            </Card>
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">Carnets Libres</div>
+                <div className="text-xl font-extrabold text-slate-900">
+                  {carnets.filter((c) => c.estado === 'DISPONIBLE').length}
+                </div>
+              </div>
+              <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
+                <CreditCard className="w-5 h-5" />
+              </div>
+            </Card>
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">Pend. Sincronizar</div>
+                <div className="text-xl font-extrabold text-slate-900">{outbox.length}</div>
+              </div>
+              <div className={`p-2 rounded-xl ${online ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-700'}`}>
+                {online ? <Wifi className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
+              </div>
+            </Card>
+          </div>
+
+          {/* Listas operativas de 1 clic */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Citas Pre-Registradas Hoy ({preRegistros.length})
+                </h3>
+                <Badge variant="info" size="sm">1 clic para ingresar</Badge>
+              </div>
+              {preRegistros.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">
+                  No hay citas pendientes para hoy en esta sede.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {preRegistros.map((pre) => (
+                    <div
+                      key={pre.id}
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{pre.nombre_completo}</div>
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          {pre.cedula} · {pre.sede_unidad_nombre || pre.departamento_nombre}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        onClick={() => handleLookupScan(pre.cedula)}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        Ingresar
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Visitantes en Sede ({visitasActivas.length})
+                </h3>
+                <Badge variant="success" size="sm">Salida rápida</Badge>
+              </div>
+              {visitasActivas.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">
+                  No hay visitantes activos en instalaciones.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {visitasActivas.slice(0, 12).map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{v.nombre_completo}</div>
+                        <div className="text-[11px] text-slate-500 font-mono truncate">
+                          {v.cedula}
+                          {v.carnet_numero ? ` · Carnet ${v.carnet_numero}` : ''}
+                          {v.placa_vehiculo ? ` · 🚗 ${v.placa_vehiculo}` : ''}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        leftIcon={<LogOut className="w-3.5 h-3.5" />}
+                        onClick={() => handleLookupScan(v.cedula)}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        Salida
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
+      )}
 
       {semaforo && (
         <div
