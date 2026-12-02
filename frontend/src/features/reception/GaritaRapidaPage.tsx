@@ -87,7 +87,8 @@ export const GaritaRapidaPage: React.FC = () => {
   const [selectedUnidadId, setSelectedUnidadId] = useState('');
   const [selectedDeptoId, setSelectedDeptoId] = useState('');
   const [anfitrionNombre, setAnfitrionNombre] = useState('');
-  const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
+  const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO'>('PERSONAL');
+  const [matchedPreRegistroId, setMatchedPreRegistroId] = useState<string | null>(null);
   const [selectedCarnetId, setSelectedCarnetId] = useState('');
   const [placaVehiculo, setPlacaVehiculo] = useState('');
   const [marcaModeloVehiculo, setMarcaModeloVehiculo] = useState('');
@@ -214,6 +215,7 @@ export const GaritaRapidaPage: React.FC = () => {
     setShowFotoCapture(false);
     setFotoPreview(null);
     setFotoBase64(null);
+    setMatchedPreRegistroId(null);
     setSalidaTargets([]);
     setSelectedSalidaIds([]);
     setTimeout(() => scanInputRef.current?.focus(), 50);
@@ -261,6 +263,7 @@ export const GaritaRapidaPage: React.FC = () => {
       setMode('ENTRADA');
       setSemaforo('VERDE');
       setOrigenEntrada('PREREGISTRO');
+      setMatchedPreRegistroId(pre.id);
       setCedula(pre.cedula);
       setNombreCompleto(pre.nombre_completo);
       setSelectedDeptoId(pre.departamento_id);
@@ -369,6 +372,10 @@ export const GaritaRapidaPage: React.FC = () => {
 
     // Actualización optimista inmediata en UI (<5ms) para máxima fluidez
     setVisitasActivas((prev) => [nuevaActiva, ...prev]);
+    const preIdToDelete = matchedPreRegistroId;
+    if (preIdToDelete) {
+      setPreRegistros((prev) => prev.filter((p) => p.id !== preIdToDelete));
+    }
     if (carnetObj) {
       setCarnets((prev) => prev.map((c) => (c.id === carnetObj.id ? { ...c, estado: 'ASIGNADO' } : c)));
     }
@@ -396,6 +403,9 @@ export const GaritaRapidaPage: React.FC = () => {
       try {
         await enqueueOutboxEvent(sedeId, 'CHECK_IN', payload);
         await putStoreItem('visitas_activas', nuevaActiva);
+        if (preIdToDelete) {
+          await deleteStoreItem('pre_registros', preIdToDelete);
+        }
         if (carnetObj) {
           await putStoreItem('carnets_sede', { ...carnetObj, estado: 'ASIGNADO' });
         }
@@ -778,12 +788,14 @@ export const GaritaRapidaPage: React.FC = () => {
               <label className="block text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
                 Motivo de la Visita
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(
                   [
                     { id: 'PERSONAL', label: 'Personal' },
                     { id: 'EMPRESA', label: 'Empresa' },
                     { id: 'MEDICA', label: 'Médica' },
+                    { id: 'EX_TRABAJADOR', label: 'Ex-Trabajador' },
+                    { id: 'JUBILADO', label: 'Jubilado' },
                   ] as const
                 ).map((m) => (
                   <button

@@ -52,7 +52,7 @@ export const PreRegistroPortalPage: React.FC = () => {
     departamento: '',
     sede_unidad: '',
     anfitrion_nombre: user?.nombre_completo || user?.username || '',
-    motivo_categoria: 'EMPRESA' as 'EMPRESA' | 'PERSONAL' | 'MEDICA',
+    motivo_categoria: 'EMPRESA' as 'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO',
     empresa: '',
     empresa_procedencia: '',
     familiar_de_empleado: '',
@@ -427,6 +427,10 @@ export const PreRegistroPortalPage: React.FC = () => {
                           ? `Empresa: ${(v as any).empresa_procedencia || '—'}`
                           : (v as any).motivo_categoria === 'MEDICA'
                           ? `Médica (Fam: ${(v as any).familiar_de_empleado || '—'})`
+                          : (v as any).motivo_categoria === 'EX_TRABAJADOR'
+                          ? 'Ex-Trabajador (Talento Humano)'
+                          : (v as any).motivo_categoria === 'JUBILADO'
+                          ? 'Jubilado / Pensionado'
                           : 'Personal'}
                       </div>
                     </td>
@@ -643,6 +647,8 @@ export const PreRegistroPortalPage: React.FC = () => {
                 { value: 'EMPRESA', label: 'Representando a una Empresa' },
                 { value: 'PERSONAL', label: 'Motivos Personales' },
                 { value: 'MEDICA', label: 'Visita Médica (Familiar de Empleado)' },
+                { value: 'EX_TRABAJADOR', label: 'Ex-Trabajador (Talento Humano)' },
+                { value: 'JUBILADO', label: 'Jubilado / Pensionado' },
               ]}
             />
 

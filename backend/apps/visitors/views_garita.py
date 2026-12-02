@@ -628,6 +628,10 @@ class KpisResumenView(APIView):
             "tiempo_excedido": tiempo_excedido,
             "alerta_estadia_activa": estadia_cfg['activa'],
             "tiempo_max_visita_min": estadia_cfg['tiempo_max_minutos'],
+            "por_motivo_hoy": {
+                code: qs.filter(hora_entrada__date=hoy, motivo_categoria=code).count()
+                for code, _ in Visita.MOTIVOS_VISITA
+            },
         }
 
         if not has_dynamic_filter:

@@ -308,6 +308,26 @@ return (
             </span>
           </div>
         </div>
+        {kpiResumen.por_motivo_hoy && (
+          <div className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs" style={{ borderColor: 'var(--color-border)' }}>
+            <span className="font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+              Ingresos de hoy por categoría:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { key: 'EMPRESA', label: 'Empresas' },
+                { key: 'PERSONAL', label: 'Personales' },
+                { key: 'MEDICA', label: 'Médicas' },
+                { key: 'EX_TRABAJADOR', label: 'Ex-Trabajadores (TH)' },
+                { key: 'JUBILADO', label: 'Jubilados' },
+              ].map((m) => (
+                <Badge key={m.key} variant="info" size="sm">
+                  {m.label}: {kpiResumen.por_motivo_hoy?.[m.key] ?? 0}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
       </Card>
     )}
 

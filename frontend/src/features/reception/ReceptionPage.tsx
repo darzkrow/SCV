@@ -181,7 +181,7 @@ export const ReceptionPage: React.FC = () => {
   const [isCierreJornadaOpen, setIsCierreJornadaOpen] = useState(false);
   const [cierreIds, setCierreIds] = useState<string[]>([]);
   const [cierreSubmitting, setCierreSubmitting] = useState(false);
-  const [motivoCategoria, setMotivoCategoria] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
+  const [motivoCategoria, setMotivoCategoria] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO'>('PERSONAL');
   const [empresas, setEmpresas] = useState<EmpresaItem[]>([]);
   const [empresaId, setEmpresaId] = useState('');
   const [empresaNombre, setEmpresaNombre] = useState('');
@@ -1654,7 +1654,7 @@ export const ReceptionPage: React.FC = () => {
                     label="Motivo / Tipo de Visita"
                     value={motivoCategoria}
                     onChange={(val) => {
-                      const cat = val as 'EMPRESA' | 'PERSONAL' | 'MEDICA';
+                      const cat = val as 'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO';
                       setMotivoCategoria(cat);
                       if (cat === 'EMPRESA' && empresas.length === 0 && sedeActiva?.id) {
                         listEmpresas(sedeActiva.id).then((l) => setEmpresas(Array.isArray(l) ? l : [])).catch(() => {});
@@ -1664,6 +1664,8 @@ export const ReceptionPage: React.FC = () => {
                       { value: 'PERSONAL', label: 'Motivos Personales' },
                       { value: 'EMPRESA', label: 'Representando a una Empresa' },
                       { value: 'MEDICA', label: 'Visita Médica (Familiar de Empleado)' },
+                      { value: 'EX_TRABAJADOR', label: 'Ex-Trabajador (Talento Humano)' },
+                      { value: 'JUBILADO', label: 'Jubilado / Pensionado' },
                     ]}
                   />
 
