@@ -307,9 +307,14 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
           'El tablero superior muestra cada puesto de la sede (Garita 1, Recepción, Sótano, etc.), si está cubierto o sin asignar, el teléfono del vigilante y acceso rápido "+ Novedad".',
       },
       {
-        title: 'Asiente novedades inmutables',
+        title: 'Asiente novedades inmutables con texto enriquecido',
         detail:
-          'Con un turno abierto, haga clic en "+ Nueva Novedad" (o "+ Novedad" desde un puesto), elija tipo, severidad, quién reporta, ubicación y descripción.',
+          'Con un turno abierto, haga clic en "+ Asentar Novedad" (o "+ Novedad" desde un puesto). Puede dar formato profesional usando negritas, cursivas, listas con viñetas, numeración y citas en la descripción y acciones tomadas.',
+      },
+      {
+        title: 'Control automático de inventario de carnets',
+        detail:
+          'Al abrir un turno se registra automáticamente el inventario inicial de carnets. Si ocurre un extravío o incidencia durante la jornada, se asienta en el libro; al sellar el turno se genera el balance final auditable con el detalle de incidencias.',
       },
       {
         title: 'Consulte detalles, PDF o Fe de Erratas',
@@ -341,15 +346,15 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
     category: 'Reportes y Auditoría',
     roles: ['Admin Sede', 'Auditor Local', 'Auditor Global', 'Super Admin'],
     summary:
-      'Consolida métricas de visitas por fecha, departamentos más visitados, tiempos de permanencia y comportamiento vehicular.',
+      'Consolida métricas en tiempo real a nivel Global (todas las sedes) o por Sede Actual, incluyendo flujo por hora, departamentos más concurridos, motivos de visita (incluidos Ex-Trabajadores y Jubilados) y comparativa por sede.',
     steps: [
       {
-        title: 'Defina el rango de fechas',
-        detail: 'Seleccione fecha de inicio y fin para analizar la operación de la sede.',
+        title: 'Elija el alcance (Global o Sede Actual) y período',
+        detail: 'Alterne entre vista Global (o filtre una sede específica) y Sede Actual, junto con los rangos HOY, SEMANA o MES.',
       },
       {
-        title: 'Analice o exporte los resultados',
-        detail: 'Revise los gráficos y tablas resumen para reportes gerenciales.',
+        title: 'Analice comparativas y exporte a CSV',
+        detail: 'Revise el flujo horario (07h–17h), motivos de visita, la tabla paginada de Resumen Operativo por Sede y exporte los datos en CSV.',
       },
     ],
     tips: [
