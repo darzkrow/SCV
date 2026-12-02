@@ -334,9 +334,11 @@ class FotoSerializer(serializers.Serializer):
 
 class VisitaListSerializer(serializers.ModelSerializer):
     """Serializer optimizado para listas de visitas."""
+    visitante_id = serializers.UUIDField(source='visitante.id', read_only=True)
     visitante_nombre = serializers.CharField(source='visitante.nombre_completo', read_only=True)
     visitante_dni = serializers.CharField(source='visitante.dni', read_only=True)
     visitante_tipo_documento = serializers.CharField(source='visitante.tipo_documento', read_only=True)
+    tiene_foto = serializers.SerializerMethodField()
     sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
     sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
     sede_estado = serializers.CharField(source='sede.estado', read_only=True)
@@ -355,8 +357,8 @@ class VisitaListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Visita
         fields = [
-            'id', 'codigo_visita', 'visitante_nombre', 'visitante_dni', 'visitante_tipo_documento',
-            'sede', 'sede_codigo', 'sede_nombre', 'sede_estado',
+            'id', 'codigo_visita', 'visitante_id', 'visitante_nombre', 'visitante_dni', 'visitante_tipo_documento',
+            'tiene_foto', 'sede', 'sede_codigo', 'sede_nombre', 'sede_estado',
             'sede_unidad', 'sede_unidad_nombre', 'area_id', 'area_nombre', 'area_naturaleza',
             'departamento', 'departamento_codigo', 'departamento_nombre', 'anfitrion_nombre',
             'motivo_categoria', 'empresa_procedencia', 'familiar_de_empleado', 'parentesco',
@@ -381,6 +383,9 @@ class VisitaListSerializer(serializers.ModelSerializer):
     def get_vehiculo_color(self, obj):
         est = getattr(obj, 'estacionamiento', None)
         return est.color if (est and est.color) else (obj.vehiculo_color or None)
+
+    def get_tiene_foto(self, obj):
+        return bool(getattr(obj.visitante, 'foto_storage_path', None))
 
 
 class EstacionamientoSerializer(serializers.ModelSerializer):

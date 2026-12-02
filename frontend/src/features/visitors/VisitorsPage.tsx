@@ -21,6 +21,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { buscarVisitantes, getHistorialVisitante, buscarVisitas } from '../../api/visitors';
+import { VisitanteFotoAvatar } from '../../components/visitors/VisitanteFotoAvatar';
 import type { Visitante, Visita } from '../../types';
 
 interface VisitanteItem extends Visitante {
@@ -552,18 +553,26 @@ export const VisitorsPage: React.FC = () => {
         maxWidth="xl"
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div>
-              <div className="text-slate-400">Documento</div>
-              <div className="font-mono font-bold">{selectedVisitante?.tipo_documento}-{selectedVisitante?.dni}</div>
-            </div>
-            <div>
-              <div className="text-slate-400">Teléfono</div>
-              <div className="font-mono">{selectedVisitante?.telefono_e164}</div>
-            </div>
-            <div>
-              <div className="text-slate-400">Visitas totales</div>
-              <div className="font-bold">{selectedVisitante?.visitas_totales ?? 0}</div>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <VisitanteFotoAvatar
+              sedeId={sedeId}
+              visitanteId={selectedVisitante?.id}
+              nombre={selectedVisitante?.nombre_completo}
+              size="lg"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs flex-1">
+              <div>
+                <div className="text-slate-400">Documento</div>
+                <div className="font-mono font-bold">{selectedVisitante?.tipo_documento}-{selectedVisitante?.dni}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">Teléfono</div>
+                <div className="font-mono">{selectedVisitante?.telefono_e164}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">Visitas totales</div>
+                <div className="font-bold">{selectedVisitante?.visitas_totales ?? 0}</div>
+              </div>
             </div>
           </div>
 

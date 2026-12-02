@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Input } from '../../design-system';
+import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import type { VehiculoCatalogoResponse } from '../../api/visitors';
 import {
@@ -17,6 +18,9 @@ import {
   CreditCard,
   Laptop,
   Search,
+  Camera,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   getGaritaBundle,
@@ -91,6 +95,9 @@ export const GaritaRapidaPage: React.FC = () => {
   const [grupoVehiculoId, setGrupoVehiculoId] = useState<string | null>(null);
   const [equiposActivos, setEquiposActivos] = useState(false);
   const [equiposTexto, setEquiposTexto] = useState('');
+  const [showFotoCapture, setShowFotoCapture] = useState(false);
+  const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [fotoBase64, setFotoBase64] = useState<string | null>(null);
   const [origenEntrada, setOrigenEntrada] = useState<'PREREGISTRO' | 'CONTINGENCIA'>('CONTINGENCIA');
 
   // Campos de Salida (3-5s)
@@ -201,6 +208,9 @@ export const GaritaRapidaPage: React.FC = () => {
     setGrupoVehiculoId(null);
     setEquiposActivos(false);
     setEquiposTexto('');
+    setShowFotoCapture(false);
+    setFotoPreview(null);
+    setFotoBase64(null);
     setSalidaTargets([]);
     setSelectedSalidaIds([]);
     setTimeout(() => scanInputRef.current?.focus(), 50);
@@ -273,19 +283,30 @@ export const GaritaRapidaPage: React.FC = () => {
     }
 
     if (navigator.onLine && sedeId) {
-      try {
-        const res = await lookupSeedNacional(sedeId, normCed);
-        setNombreCompleto(res.data.nombre_completo);
-        setMensajeEstado('Visitante sin cita previa — Datos completados automáticamente.');
-        return;
-      } catch {
-        // Continúa a ingreso manual si no está en padrón
-      }
+      setNombreCompleto('');
+      setMensajeEstado('Visitante sin cita previa — Buscando datos...');
+      lookupSeedNacional(sedeId, normCed)
+        .then((res) => {
+          setNombreCompleto((prev) => (prev.trim() ? prev : res.data.nombre_completo));
+          setMensajeEstado('Visitante sin cita previa — Datos completados automáticamente.');
+        })
+        .catch(() => {
+          setMensajeEstado('Visitante sin cita previa — Ingrese el nombre completo manualmente.');
+        });
+      return;
     }
 
     setNombreCompleto('');
     setMensajeEstado('Visitante sin cita previa — Ingrese el nombre completo manualmente.');
   };
+
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
 
   const handleConfirmEntrada = async (keepVehicleForCompanion = false) => {
     if (!sedeId || !cedula || !nombreCompleto.trim()) {
@@ -320,10 +341,9 @@ export const GaritaRapidaPage: React.FC = () => {
       rol_vehiculo: rolVehiculoFinal,
       grupo_vehiculo_id: gId,
       equipos_declarados: equipos,
+      ...(fotoBase64 ? { foto_base64: fotoBase64 } : {}),
     };
 
-    // Optimistic update en IndexedDB
-    await enqueueOutboxEvent(sedeId, 'CHECK_IN', payload);
     const nuevaActiva: GaritaVisitaActiva = {
       id: visitaId,
       codigo_visita: `OFF-${visitaId.slice(0, 6).toUpperCase()}`,
@@ -343,16 +363,13 @@ export const GaritaRapidaPage: React.FC = () => {
       equipos_declarados: equipos,
       hora_entrada: new Date().toISOString(),
     };
-    await putStoreItem('visitas_activas', nuevaActiva);
-    if (carnetObj) {
-      await putStoreItem('carnets_sede', { ...carnetObj, estado: 'ASIGNADO' });
-    }
 
-    if (navigator.onLine) {
-      flushOutbox(sedeId).then(refreshLocalState).catch(() => {});
+    // Actualización optimista inmediata en UI (<5ms) para máxima fluidez
+    setVisitasActivas((prev) => [nuevaActiva, ...prev]);
+    if (carnetObj) {
+      setCarnets((prev) => prev.map((c) => (c.id === carnetObj.id ? { ...c, estado: 'ASIGNADO' } : c)));
     }
-    await refreshLocalState();
-    notify('ok', `Entrada registrada (${payload.nombre_completo}) en cola/sync.`);
+    notify('ok', `Entrada registrada (${payload.nombre_completo}).`);
 
     if (keepVehicleForCompanion && gId) {
       setGrupoVehiculoId(gId);
@@ -361,12 +378,32 @@ export const GaritaRapidaPage: React.FC = () => {
       setNombreCompleto('');
       setSelectedCarnetId('');
       setScanValue('');
+      setShowFotoCapture(false);
+      setFotoPreview(null);
+      setFotoBase64(null);
       setSemaforo('AMARILLO');
       setMensajeEstado(`Agregando acompañante al vehículo ${payload.placa_vehiculo}`);
       scanInputRef.current?.focus();
     } else {
       resetFormToIdle();
     }
+
+    // Persistencia IndexedDB y sincronización Outbox en segundo plano sin bloquear al operador
+    (async () => {
+      try {
+        await enqueueOutboxEvent(sedeId, 'CHECK_IN', payload);
+        await putStoreItem('visitas_activas', nuevaActiva);
+        if (carnetObj) {
+          await putStoreItem('carnets_sede', { ...carnetObj, estado: 'ASIGNADO' });
+        }
+        if (navigator.onLine) {
+          await flushOutbox(sedeId);
+        }
+        await refreshLocalState();
+      } catch {
+        // Silencioso en segundo plano
+      }
+    })();
   };
 
   const handleConfirmSalida = async (conIncidenciaCarnet = false) => {
@@ -581,13 +618,74 @@ export const GaritaRapidaPage: React.FC = () => {
                 onChange={(e) => setPlacaVehiculo(e.target.value)}
                 leftIcon={<Car className="w-4 h-4 text-slate-400" />}
               />
-              <div className="flex items-end">
+              <div className="flex items-end gap-4 flex-wrap">
                 <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pb-2">
                   <input type="checkbox" checked={equiposActivos} onChange={(e) => setEquiposActivos(e.target.checked)} />
                   <Laptop className="w-4 h-4" /> Declarar equipos
                 </label>
+                <button
+                  type="button"
+                  onClick={() => setShowFotoCapture((v) => !v)}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 mb-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                >
+                  <Camera className="w-4 h-4 text-primary" />
+                  {fotoPreview ? 'Cambiar foto' : 'Tomar foto (Opcional)'}
+                </button>
               </div>
             </div>
+
+            {(showFotoCapture || fotoPreview) && (
+              <div className="p-3 rounded-xl border bg-slate-50 border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-primary" /> Fotografía del Visitante (Opcional)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 cursor-pointer hover:underline">
+                      <Upload className="w-3.5 h-3.5" /> Subir archivo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const dataUrl = await blobToDataUrl(file);
+                          setFotoPreview(dataUrl);
+                          setFotoBase64(dataUrl);
+                          setShowFotoCapture(false);
+                        }}
+                      />
+                    </label>
+                    {fotoPreview && (
+                      <button
+                        type="button"
+                        onClick={() => { setFotoPreview(null); setFotoBase64(null); }}
+                        className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline"
+                      >
+                        <X className="w-3.5 h-3.5" /> Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {fotoPreview ? (
+                  <div className="flex items-center gap-3">
+                    <img src={fotoPreview} alt="Foto visitante" className="w-20 h-20 rounded-xl object-cover border border-slate-300" />
+                    <span className="text-xs text-emerald-700 font-medium">Foto lista para adjuntar al ingreso.</span>
+                  </div>
+                ) : (
+                  <WebcamCapture
+                    onCapture={async (blob) => {
+                      const dataUrl = await blobToDataUrl(blob);
+                      setFotoPreview(dataUrl);
+                      setFotoBase64(dataUrl);
+                      setShowFotoCapture(false);
+                    }}
+                    onCancel={() => setShowFotoCapture(false)}
+                  />
+                )}
+              </div>
+            )}
 
             {placaVehiculo.trim() && (
               <div className="space-y-3 p-3 rounded-xl border bg-slate-50 border-slate-200">

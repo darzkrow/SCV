@@ -4,6 +4,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { Button, Card, Input, Select, Badge, Modal, DataTable } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
+import { VisitanteFotoAvatar } from '../../components/visitors/VisitanteFotoAvatar';
 import { isCedulaConsultable, lookupCedulaNombre } from '../../utils/cedulaLookup';
 import {
   UserCheck,
@@ -56,6 +57,7 @@ import type { Departamento, Carnet } from '../../types';
 
 interface VisitaRow {
   id: string;
+  visitante_id?: string;
   codigo_visita: string;
   visitante_nombre: string;
   visitante_dni: string;
@@ -258,6 +260,7 @@ export const ReceptionPage: React.FC = () => {
         .filter((v) => v.estado === 'EN_INSTALACIONES' || v.estado === 'FINALIZADA')
         .map((v) => ({
           id: v.id,
+          visitante_id: (v as any).visitante_id || (typeof v.visitante === 'string' ? v.visitante : v.visitante?.id),
           codigo_visita: v.codigo_visita || '',
           visitante_nombre: v.visitante_nombre || '',
           visitante_dni: (v.visitante_dni || '').replace(/^[VEJGP]-/i, ''),
@@ -1820,11 +1823,19 @@ export const ReceptionPage: React.FC = () => {
       >
         {selectedVisitaDetalle && (
           <div className="space-y-4 text-xs">
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-              <div>
-                <div className="font-bold text-sm text-slate-900">{selectedVisitaDetalle.visitante_nombre}</div>
-                <div className="font-mono text-slate-600">
-                  {selectedVisitaDetalle.tipo_documento}-{selectedVisitaDetalle.visitante_dni} · {selectedVisitaDetalle.codigo_visita}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <VisitanteFotoAvatar
+                  sedeId={sedeActiva?.id}
+                  visitanteId={selectedVisitaDetalle.visitante_id}
+                  nombre={selectedVisitaDetalle.visitante_nombre}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <div className="font-bold text-sm text-slate-900 truncate">{selectedVisitaDetalle.visitante_nombre}</div>
+                  <div className="font-mono text-slate-600">
+                    {selectedVisitaDetalle.tipo_documento}-{selectedVisitaDetalle.visitante_dni} · {selectedVisitaDetalle.codigo_visita}
+                  </div>
                 </div>
               </div>
               <Badge variant={selectedVisitaDetalle.estado === 'EN_INSTALACIONES' ? 'success' : 'neutral'}>

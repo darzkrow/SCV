@@ -430,6 +430,27 @@ class OutboxSyncView(APIView):
             visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
 
         Visita.objects.create(**visita_kwargs)
+
+        # Foto opcional enviada desde Garita (base64 data URL o base64 puro)
+        foto_b64 = payload.get('foto_base64')
+        if foto_b64 and isinstance(foto_b64, str):
+            try:
+                import base64
+                from django.core.files.base import ContentFile
+                from apps.core.services import sanitizar_y_cifrar_foto
+
+                raw_b64 = foto_b64.split(',', 1)[1] if ',' in foto_b64 else foto_b64
+                img_bytes = base64.b64decode(raw_b64)
+                if img_bytes:
+                    file_obj = ContentFile(img_bytes, name='garita_foto.jpg')
+                    storage_path, file_hash = sanitizar_y_cifrar_foto(file_obj, str(visitante.id))
+                    visitante.foto_storage_path = storage_path
+                    visitante.foto_hash_sha256 = file_hash
+                    visitante.foto_actualizada_en = timezone.now()
+                    visitante.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'])
+            except Exception as exc:
+                logger.warning('No se pudo procesar foto_base64 en OutboxSyncView: %s', exc)
+
         return ('CONFLICT', conflict_msg) if conflict_msg else ('SYNCED', '')
 
     def _process_checkout(self, sede, user, payload, ts_local, tipo):

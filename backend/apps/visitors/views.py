@@ -671,8 +671,40 @@ class FotoVisitanteView(APIView):
     Auditoría: VIEW_SENSITIVE en Visitante.
     """
     ROLES_PERMITIDOS = ['recepcion', 'seguridad', 'admin_sede', 'super_admin']
+    parser_classes = [MultiPartParser, FormParser]
     permission_classes = [IsAuthenticated, HasSedePermission]
-    permission_map = {'get': ['visitantes.foto']}
+    permission_map = {
+        'get': ['visitantes.foto'],
+        'post': ['visitantes.crear', 'visitantes.checkin', 'visitantes.foto'],
+    }
+
+    def post(self, request, sede_id, id):
+        foto = request.FILES.get('foto')
+        if not foto:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Debe adjuntar una imagen en 'foto'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            visitante = Visitante.objects.get(id=id)
+        except Visitante.DoesNotExist:
+            return Response(
+                {"error": {"code": "NOT_FOUND", "message": "Visitante no encontrado."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            storage_path, file_hash = sanitizar_y_cifrar_foto(foto, str(visitante.id))
+            visitante.foto_storage_path = storage_path
+            visitante.foto_hash_sha256 = file_hash
+            visitante.foto_actualizada_en = timezone.now()
+            visitante.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'])
+            return Response({"data": {"visitante_id": str(visitante.id), "foto_actualizada": True}}, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.exception(f"Error guardando foto de visitante {id}: {e}")
+            return Response(
+                {"error": {"code": "INTERNAL_ERROR", "message": "No se pudo procesar la foto."}},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def get(self, request, sede_id, id):
         # Validar autenticación y RBAC
