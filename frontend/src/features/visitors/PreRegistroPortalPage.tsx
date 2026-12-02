@@ -11,6 +11,7 @@ import {
   lookupCedulaNombre,
   type CedulaLookupStatus,
 } from '../../utils/cedulaLookup';
+import { friendlyBackendErrors, validatePreRegistro } from '../../utils/formErrors';
 
 export const PreRegistroPortalPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
@@ -161,6 +162,11 @@ export const PreRegistroPortalPage: React.FC = () => {
     if (!targetSedeId) return;
     setErrorMsg(null);
     setCreatedCode(null);
+    const prevalidation = validatePreRegistro(form);
+    if (prevalidation.length > 0) {
+      setErrorMsg(prevalidation.join('\n'));
+      return;
+    }
     setSubmitting(true);
     try {
       const validAcomp = acompanantes.filter((a) => a.dni.trim() && a.nombre_completo.trim());
@@ -169,6 +175,8 @@ export const PreRegistroPortalPage: React.FC = () => {
       const payloadBase: any = {
         ...form,
         dni: formattedDni,
+        telefono_e164: form.telefono_e164.replace(/[\s-]/g, ''),
+        empresa: form.empresa || undefined,
         sede_unidad: form.sede_unidad || undefined,
         departamento: form.sede_unidad ? undefined : (form.departamento || undefined),
         numero_acompanantes: validAcomp.length,
@@ -209,12 +217,16 @@ export const PreRegistroPortalPage: React.FC = () => {
       await loadData();
     } catch (err: any) {
       const details = err?.response?.data?.error?.details;
-      const detailText = Array.isArray(details)
-        ? details.map((d: any) => `${d.field}: ${Array.isArray(d.issue) ? d.issue.join(', ') : d.issue}`).join(' | ')
-        : '';
-      setErrorMsg(
-        detailText || err?.response?.data?.error?.message || 'Error al registrar la cita previa.'
-      );
+      const status = err?.response?.status;
+      const fallback =
+        !err?.response
+          ? 'No hay conexión con el servidor. Verifique su red e intente nuevamente.'
+          : status >= 500
+          ? 'Ocurrió un problema en el sistema. Intente nuevamente en unos minutos.'
+          : status === 403
+          ? 'No tiene permiso para registrar citas en esta sede.'
+          : 'No se pudo registrar la cita. Revise los datos e intente nuevamente.';
+      setErrorMsg(friendlyBackendErrors(details, fallback).join('\n'));
     } finally {
       setSubmitting(false);
     }
@@ -260,9 +272,9 @@ export const PreRegistroPortalPage: React.FC = () => {
           )}
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{errorMsg}</span>
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span className="whitespace-pre-line">{errorMsg}</span>
             </div>
           )}
 
