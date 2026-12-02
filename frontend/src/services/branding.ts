@@ -202,7 +202,11 @@ export async function fetchBranding(): Promise<{ branding: BrandingConfig; token
   try {
     const response = await apiClient.get<BrandingConfig>(API_ENDPOINT, { headers });
     const raw: any = response.data;
-    const branding: BrandingConfig = raw?.data?.colores ? raw.data : raw;
+    const branding: BrandingConfig = raw?.branding?.colores
+      ? raw.branding
+      : raw?.data?.colores
+      ? raw.data
+      : raw;
     const tokens = transformBrandingToTokens(branding);
     
     // Cache successful response
