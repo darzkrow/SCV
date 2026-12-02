@@ -171,6 +171,8 @@ export const ReceptionPage: React.FC = () => {
   const [marcaModelo, setMarcaModelo] = useState('');
   const [colorVehiculo, setColorVehiculo] = useState('');
   const [puesto, setPuesto] = useState('');
+  const [equiposDeclarados, setEquiposDeclarados] = useState('');
+  const [observacionesCheckIn, setObservacionesCheckIn] = useState('');
   const [motivoCategoria, setMotivoCategoria] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
   const [empresas, setEmpresas] = useState<EmpresaItem[]>([]);
   const [empresaId, setEmpresaId] = useState('');
@@ -382,6 +384,8 @@ export const ReceptionPage: React.FC = () => {
     setMarcaModelo('');
     setColorVehiculo('');
     setPuesto('');
+    setEquiposDeclarados('');
+    setObservacionesCheckIn('');
     setMotivoCategoria('PERSONAL');
     setEmpresaId('');
     setEmpresaNombre('');
@@ -575,6 +579,12 @@ export const ReceptionPage: React.FC = () => {
           fecha_cita: new Date().toISOString().slice(0, 10),
           tipo_ingreso: tipoIngreso,
           numero_acompanantes: 0,
+          observaciones_recepcion: [
+            observacionesCheckIn.trim(),
+            equiposDeclarados.trim() ? `Equipos declarados: ${equiposDeclarados.trim()}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
           consentimiento_datos: consentimiento,
         } as any);
         targetVisitaId = preRes?.data?.visita?.id || preRes?.data?.id || preRes?.visita?.id || preRes?.id;
@@ -591,6 +601,15 @@ export const ReceptionPage: React.FC = () => {
         formData.append('carnet_numero', carnetInput);
       }
       formData.append('tipo_ingreso', tipoIngreso);
+      const obsCombined = [
+        observacionesCheckIn.trim(),
+        equiposDeclarados.trim() ? `Equipos declarados: ${equiposDeclarados.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (obsCombined) {
+        formData.append('observaciones_recepcion', obsCombined);
+      }
       if (fotoBlob) {
         formData.append('foto', fotoBlob, 'foto.jpg');
       }
@@ -1741,6 +1760,42 @@ export const ReceptionPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Equipos / Pertenencias y Observaciones (Opcional) */}
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                <Input
+                  label="Equipos / Pertenencias Declaradas (Opcional)"
+                  placeholder="Ej: Laptop Dell, Maletín de herramientas (separados por coma)"
+                  value={equiposDeclarados}
+                  onChange={(e) => setEquiposDeclarados(e.target.value)}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {['Laptop', 'Maletín / Herramientas', 'Cámara / Equipo Técnico', 'Tablet'].map((eq) => (
+                    <button
+                      key={eq}
+                      type="button"
+                      onClick={() =>
+                        setEquiposDeclarados((prev) =>
+                          prev.trim()
+                            ? prev.toLowerCase().includes(eq.toLowerCase())
+                              ? prev
+                              : `${prev.trim()}, ${eq}`
+                            : eq
+                        )
+                      }
+                      className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                    >
+                      + {eq}
+                    </button>
+                  ))}
+                </div>
+                <Input
+                  label="Observaciones Adicionales de Recepción (Opcional)"
+                  placeholder="Notas de acceso, autorización especial o acompañantes"
+                  value={observacionesCheckIn}
+                  onChange={(e) => setObservacionesCheckIn(e.target.value)}
+                />
+              </div>
 
               <div className="flex items-start gap-2 pt-1">
                 <input
