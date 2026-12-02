@@ -255,7 +255,7 @@ export const GaritaRapidaPage: React.FC = () => {
       setAnfitrionNombre(pre.anfitrion_nombre);
       setPlacaVehiculo(pre.placa_vehiculo || '');
       setRolVehiculo(pre.placa_vehiculo ? 'CONDUCTOR' : 'N/A');
-      setMensajeEstado('AUTORIZADO — Pre-registro encontrado en caché local.');
+      setMensajeEstado('Visitante con cita pre-registrada. Listo para ingresar.');
       return;
     }
 
@@ -268,7 +268,7 @@ export const GaritaRapidaPage: React.FC = () => {
     const localSeed = seedLocal.find((s) => s.cedula.toUpperCase() === normCed);
     if (localSeed) {
       setNombreCompleto(localSeed.nombre_completo);
-      setMensajeEstado('CONTINGENCIA — Autocompletado desde Seed Nacional local.');
+      setMensajeEstado('Visitante sin cita previa — Datos completados automáticamente.');
       return;
     }
 
@@ -276,7 +276,7 @@ export const GaritaRapidaPage: React.FC = () => {
       try {
         const res = await lookupSeedNacional(sedeId, normCed);
         setNombreCompleto(res.data.nombre_completo);
-        setMensajeEstado(`CONTINGENCIA — Autocompletado desde Seed Nacional (${res.source}).`);
+        setMensajeEstado('Visitante sin cita previa — Datos completados automáticamente.');
         return;
       } catch {
         // Continúa a ingreso manual si no está en padrón
@@ -284,7 +284,7 @@ export const GaritaRapidaPage: React.FC = () => {
     }
 
     setNombreCompleto('');
-    setMensajeEstado('CONTINGENCIA — Sin pre-registro ni coincidencia en padrón. Ingrese nombre.');
+    setMensajeEstado('Visitante sin cita previa — Ingrese el nombre completo manualmente.');
   };
 
   const handleConfirmEntrada = async (keepVehicleForCompanion = false) => {
