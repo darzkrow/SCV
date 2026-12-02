@@ -71,6 +71,61 @@ class TurnoService:
         return f"{sede.codigo}-{año}-{siguiente:06d}"
     
     @classmethod
+    def obtener_inventario_carnets(cls, sede_id: str) -> dict:
+        """Retorna el inventario físico actual de carnets activos de la sede."""
+        from apps.badges.models import Carnet
+        qs = Carnet.objects.filter(sede_id=sede_id, activo=True)
+        disponibles = qs.filter(estado='DISPONIBLE').count()
+        asignados = qs.filter(estado='ASIGNADO').count()
+        extraviados = qs.filter(estado='EXTRAVIADO').count()
+        danados = qs.filter(estado='DAÑADO').count()
+        retenidos = qs.filter(estado='RETENIDO').count()
+        vip = qs.filter(estado='VIP_PERMANENTE').count()
+        total = qs.count()
+        return {
+            'total': total,
+            'disponibles': disponibles,
+            'asignados': asignados,
+            'extraviados': extraviados,
+            'danados': danados,
+            'retenidos': retenidos,
+            'vip': vip,
+            'incidencias': extraviados + danados + retenidos,
+        }
+
+    @classmethod
+    def asentar_entrada_automatica(
+        cls,
+        sede_id: str,
+        usuario_id: str | None,
+        tipo: str,
+        severidad: str,
+        descripcion: str,
+        acciones_tomadas: str = '',
+        turno: TurnoGuardia | None = None,
+    ) -> EntradaNovedad | None:
+        """Asienta una entrada automática inmutable (con hash SHA-256) en el turno activo."""
+        target_turno = turno or cls.get_turno_activo(sede_id)
+        if not target_turno or target_turno.is_closed:
+            return None
+        guardia_id = usuario_id or target_turno.guardia_relevo_id
+        ultimo = target_turno.entradas.aggregate(max_num=Max('numero_entrada'))['max_num'] or 0
+        entrada = EntradaNovedad.objects.create(
+            sede_id=sede_id,
+            turno=target_turno,
+            numero_entrada=ultimo + 1,
+            tipo=tipo,
+            severidad=severidad,
+            guardia_id=guardia_id,
+            descripcion=descripcion[:2000],
+            acciones_tomadas=acciones_tomadas[:1000],
+        )
+        entrada.entry_hash = entrada.compute_hash()
+        entrada.is_locked = True
+        entrada.save(update_fields=['entry_hash', 'is_locked'])
+        return entrada
+
+    @classmethod
     @transaction.atomic
     def abrir_turno(cls, sede_id: str, guardia_id: str, turno: str | None = None,
                     fecha=None, observaciones: str = '') -> TurnoGuardia:
@@ -137,7 +192,25 @@ class TurnoService:
                     guardia_relevo_id=guardia_id,
                     observaciones=observaciones,
                 )
-                
+
+                # Asiento automático de recepción de guardia con inventario inicial de carnets
+                inv = cls.obtener_inventario_carnets(str(sede.id))
+                cls.asentar_entrada_automatica(
+                    sede_id=str(sede.id),
+                    usuario_id=str(guardia_id),
+                    tipo='relevo',
+                    severidad='info',
+                    descripcion=(
+                        f"RECEPCIÓN DE GUARDIA — Apertura de folio {nuevo_turno.numero_folio}. "
+                        f"Inventario de carnets al inicio de la jornada: {inv['disponibles']} disponibles, "
+                        f"{inv['asignados']} asignados en sitio, {inv['incidencias']} con incidencia "
+                        f"(extraviados: {inv['extraviados']}, dañados: {inv['danados']}, retenidos: {inv['retenidos']}) "
+                        f"de un total de {inv['total']} carnets activos."
+                    ),
+                    acciones_tomadas='Inventario inicial de carnets verificado automáticamente.',
+                    turno=nuevo_turno,
+                )
+
                 logger.info(f"Turno abierto: {nuevo_turno.numero_folio} en sede {sede.codigo} por guardia {guardia_id}")
                 
                 return nuevo_turno
@@ -166,7 +239,48 @@ class TurnoService:
         
         if turno.is_closed:
             raise ValueError("El turno ya está cerrado")
-        
+
+        # Asiento automático de entrega de guardia con balance de carnets e incidencias del turno
+        from apps.badges.models import Carnet
+        from apps.visitors.models import Visita
+        inv = cls.obtener_inventario_carnets(str(turno.sede_id))
+        carnets_inc = list(
+            Carnet.objects.filter(
+                sede_id=turno.sede_id,
+                activo=True,
+                estado__in=['EXTRAVIADO', 'DAÑADO', 'RETENIDO'],
+                actualizado_en__gte=turno.hora_inicio,
+            )
+        )
+        detalle_inc = ''
+        if carnets_inc:
+            items = []
+            for c_inc in carnets_inc:
+                ult_v = (
+                    Visita.objects.filter(carnet=c_inc)
+                    .select_related('visitante')
+                    .order_by('-hora_entrada')
+                    .first()
+                )
+                quien = f" - {ult_v.visitante.nombre_completo}" if ult_v and ult_v.visitante else ''
+                items.append(f"{c_inc.numero} ({c_inc.estado}{quien})")
+            detalle_inc = f" Incidencias de carnets en el turno ({len(carnets_inc)}): " + '; '.join(items) + '.'
+
+        cls.asentar_entrada_automatica(
+            sede_id=str(turno.sede_id),
+            usuario_id=str(supervisor_id),
+            tipo='relevo',
+            severidad='moderado' if carnets_inc else 'info',
+            descripcion=(
+                f"ENTREGA DE GUARDIA — Cierre de folio {turno.numero_folio}. "
+                f"Balance final de carnets: {inv['disponibles']} disponibles, "
+                f"{inv['asignados']} aún asignados en sitio, {inv['incidencias']} con incidencia "
+                f"de un total de {inv['total']} carnets activos.{detalle_inc}"
+            ),
+            acciones_tomadas='Balance de entrega de guardia registrado automáticamente al sellar folio.',
+            turno=turno,
+        )
+
         # Calcular seal_hash antes de cerrar
         entradas = list(turno.entradas.all().order_by('numero_entrada'))
         if not entradas:

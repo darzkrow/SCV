@@ -63,19 +63,48 @@ export const OrganizationPage: React.FC = () => {
     }
   }, [fetchData, accessToken, isAuthenticated]);
 
+  const [jsonDrafts, setJsonDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!config) return;
+    setJsonDrafts({
+      tipos_documento_validos: JSON.stringify(config.tipos_documento_validos || {}, null, 2),
+      regex_documento_por_tipo: JSON.stringify(config.regex_documento_por_tipo || {}, null, 2),
+      prefijos_telefono_permitidos: JSON.stringify(config.prefijos_telefono_permitidos || [], null, 2),
+      webhook_urls: JSON.stringify(config.webhook_urls || {}, null, 2),
+      api_keys_externas: JSON.stringify(config.api_keys_externas || {}, null, 2),
+    });
+  }, [config]);
+
+  const handleJsonChange = (field: string, raw: string) => {
+    setJsonDrafts(prev => ({ ...prev, [field]: raw }));
+    try {
+      const parsed = JSON.parse(raw);
+      setConfigForm(prev => ({ ...prev, [field]: parsed }));
+    } catch {
+      // Permite editar JSON parcial sin lanzar excepción
+    }
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSaveMsg(null);
     try {
-      await apiClient.patch('/organizacion/config/', configForm);
-      setConfig(prev => prev ? { ...prev, ...configForm } : null);
+      const payload: Record<string, any> = { ...configForm };
+      for (const field of ['tipos_documento_validos', 'regex_documento_por_tipo', 'prefijos_telefono_permitidos', 'webhook_urls', 'api_keys_externas']) {
+        if (jsonDrafts[field] !== undefined) {
+          payload[field] = JSON.parse(jsonDrafts[field] || (field === 'prefijos_telefono_permitidos' ? '[]' : '{}'));
+        }
+      }
+      await apiClient.patch('/organizacion/config/', payload);
+      setConfig(prev => prev ? { ...prev, ...payload } : null);
       setSaveMsg('Configuración guardada correctamente.');
       swalSuccess('Configuración guardada', 'Los cambios institucionales se aplicaron correctamente.');
     } catch (err) {
       console.error('Error guardando config:', err);
-      setSaveMsg('Error al guardar la configuración.');
-      swalError('Error', 'No se pudo guardar la configuración de la organización.');
+      setSaveMsg('Error al guardar la configuración (verifique que los campos JSON sean válidos).');
+      swalError('Error', 'No se pudo guardar la configuración. Verifique que los campos JSON sean válidos.');
     } finally {
       setSaving(false);
     }
@@ -198,7 +227,7 @@ export const OrganizationPage: React.FC = () => {
                   <Input label="Fuente URL" value={configForm.fuente_url || ''} onChange={e => setConfigForm(prev => ({ ...prev, fuente_url: e.target.value }))} />
                 </div>
                 <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-                  <Button variant="secondary" type="button" onClick={() => setConfigForm({})}>Resetear</Button>
+                  <Button variant="secondary" type="button" onClick={() => setConfigForm(config || {})}>Resetear</Button>
                   <Button variant="primary" type="submit" isLoading={saving}>Guardar Branding</Button>
                 </div>
               </form>
@@ -244,10 +273,10 @@ export const OrganizationPage: React.FC = () => {
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input label="Tipos Documento (JSON)" value={JSON.stringify(configForm.tipos_documento_validos || {}, null, 2)} onChange={e => setConfigForm(prev => ({ ...prev, tipos_documento_validos: JSON.parse(e.target.value || '{}') }))} />
-                  <Input label="Regex por Tipo (JSON)" value={JSON.stringify(configForm.regex_documento_por_tipo || {}, null, 2)} onChange={e => setConfigForm(prev => ({ ...prev, regex_documento_por_tipo: JSON.parse(e.target.value || '{}') }))} />
+                  <Input uppercase={false} label="Tipos Documento (JSON)" value={jsonDrafts.tipos_documento_validos ?? JSON.stringify(configForm.tipos_documento_validos || {}, null, 2)} onChange={e => handleJsonChange('tipos_documento_validos', e.target.value)} />
+                  <Input uppercase={false} label="Regex por Tipo (JSON)" value={jsonDrafts.regex_documento_por_tipo ?? JSON.stringify(configForm.regex_documento_por_tipo || {}, null, 2)} onChange={e => handleJsonChange('regex_documento_por_tipo', e.target.value)} />
                 </div>
-                <Input label="Prefijos Teléfono (JSON)" value={JSON.stringify(configForm.prefijos_telefono_permitidos || [], null, 2)} onChange={e => setConfigForm(prev => ({ ...prev, prefijos_telefono_permitidos: JSON.parse(e.target.value || '[]') }))} />
+                <Input uppercase={false} label="Prefijos Teléfono (JSON)" value={jsonDrafts.prefijos_telefono_permitidos ?? JSON.stringify(configForm.prefijos_telefono_permitidos || [], null, 2)} onChange={e => handleJsonChange('prefijos_telefono_permitidos', e.target.value)} />
                 <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
                   <Button variant="primary" type="submit" isLoading={saving}>Guardar Legal</Button>
                 </div>
@@ -292,8 +321,8 @@ export const OrganizationPage: React.FC = () => {
             {activeSection === 'integraciones' && (
               <form onSubmit={handleSaveConfig} className="space-y-6">
                 <h3 className="text-lg font-bold" style={{ color: 'var(--color-text-primary)' }}>Integraciones</h3>
-                <Input label="Webhook URLs (JSON)" value={JSON.stringify(configForm.webhook_urls || {}, null, 2)} onChange={e => setConfigForm(prev => ({ ...prev, webhook_urls: JSON.parse(e.target.value || '{}') }))} />
-                <Input label="API Keys Externas (JSON)" value={JSON.stringify(configForm.api_keys_externas || {}, null, 2)} onChange={e => setConfigForm(prev => ({ ...prev, api_keys_externas: JSON.parse(e.target.value || '{}') }))} />
+                <Input uppercase={false} label="Webhook URLs (JSON)" value={jsonDrafts.webhook_urls ?? JSON.stringify(configForm.webhook_urls || {}, null, 2)} onChange={e => handleJsonChange('webhook_urls', e.target.value)} />
+                <Input uppercase={false} label="API Keys Externas (JSON)" value={jsonDrafts.api_keys_externas ?? JSON.stringify(configForm.api_keys_externas || {}, null, 2)} onChange={e => handleJsonChange('api_keys_externas', e.target.value)} />
                 <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Las API Keys se almacenan cifradas.</p>
                 <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
                   <Button variant="primary" type="submit" isLoading={saving}>Guardar Integraciones</Button>

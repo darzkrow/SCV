@@ -427,6 +427,12 @@ export const SedesPage: React.FC = () => {
           searchable={false}
           emptyMessage="No hay sedes registradas."
           loading={loading}
+          pagination={{
+            enabled: true,
+            pageSize: 12,
+            showPageSize: true,
+            showTotal: true,
+          }}
           actions={{
             column: 'Acciones',
             render: (row: Sede) => (

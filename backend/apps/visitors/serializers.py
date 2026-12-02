@@ -53,7 +53,7 @@ class PreRegistroSerializer(serializers.Serializer):
     consentimiento_datos = serializers.BooleanField()
     departamento = serializers.UUIDField(required=False, allow_null=True)
     sede_unidad = serializers.UUIDField(required=False, allow_null=True)
-    anfitrion_nombre = serializers.CharField(max_length=120)
+    anfitrion_nombre = serializers.CharField(max_length=120, required=False, allow_blank=True, default='')
     motivo_categoria = serializers.ChoiceField(choices=Visita.MOTIVOS_VISITA, default='PERSONAL')
     empresa = serializers.UUIDField(required=False, allow_null=True)
     empresa_procedencia = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
@@ -162,6 +162,11 @@ class CheckInSerializer(serializers.Serializer):
     """Serializer para check-in (multipart/form-data)."""
     carnet_id = serializers.UUIDField(required=False)
     carnet_numero = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    sin_carnet = serializers.BooleanField(required=False, default=False)
+    auto_asignar_carnet = serializers.BooleanField(required=False, default=False)
+    rol_vehiculo = serializers.ChoiceField(
+        choices=['N/A', 'CONDUCTOR', 'ACOMPANANTE'], required=False
+    )
     foto = serializers.ImageField(required=False, allow_null=True)
     tipo_ingreso = serializers.ChoiceField(
         choices=['PEATONAL', 'VEHICULAR', 'ACOMPAÑADO'], required=False
@@ -233,11 +238,23 @@ class CheckInSerializer(serializers.Serializer):
         visita_id = self.context.get('visita_id')
 
         if sede_id:
-            attrs['carnet'] = self._resolve_carnet(
-                sede_id,
-                carnet_id=attrs.get('carnet_id'),
-                carnet_numero=attrs.get('carnet_numero'),
-            )
+            if attrs.get('sin_carnet'):
+                attrs['carnet'] = None
+            elif attrs.get('auto_asignar_carnet') and not attrs.get('carnet_id') and not (attrs.get('carnet_numero') or '').strip():
+                auto_c = Carnet.objects.filter(
+                    sede_id=sede_id, estado='DISPONIBLE', activo=True
+                ).order_by('numero').first()
+                if not auto_c:
+                    raise serializers.ValidationError({
+                        'carnet_numero': "No hay carnets disponibles en esta sede para autoasignar."
+                    })
+                attrs['carnet'] = auto_c
+            else:
+                attrs['carnet'] = self._resolve_carnet(
+                    sede_id,
+                    carnet_id=attrs.get('carnet_id'),
+                    carnet_numero=attrs.get('carnet_numero'),
+                )
         
         if visita_id and sede_id:
             try:
@@ -334,9 +351,11 @@ class FotoSerializer(serializers.Serializer):
 
 class VisitaListSerializer(serializers.ModelSerializer):
     """Serializer optimizado para listas de visitas."""
+    visitante_id = serializers.UUIDField(source='visitante.id', read_only=True)
     visitante_nombre = serializers.CharField(source='visitante.nombre_completo', read_only=True)
     visitante_dni = serializers.CharField(source='visitante.dni', read_only=True)
     visitante_tipo_documento = serializers.CharField(source='visitante.tipo_documento', read_only=True)
+    tiene_foto = serializers.SerializerMethodField()
     sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
     sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
     sede_estado = serializers.CharField(source='sede.estado', read_only=True)
@@ -351,19 +370,20 @@ class VisitaListSerializer(serializers.ModelSerializer):
     placa = serializers.SerializerMethodField()
     vehiculo_marca_modelo = serializers.SerializerMethodField()
     vehiculo_color = serializers.SerializerMethodField()
+    notificacion_acuse = serializers.SerializerMethodField()
 
     class Meta:
         model = Visita
         fields = [
-            'id', 'codigo_visita', 'visitante_nombre', 'visitante_dni', 'visitante_tipo_documento',
-            'sede', 'sede_codigo', 'sede_nombre', 'sede_estado',
+            'id', 'codigo_visita', 'visitante_id', 'visitante_nombre', 'visitante_dni', 'visitante_tipo_documento',
+            'tiene_foto', 'sede', 'sede_codigo', 'sede_nombre', 'sede_estado',
             'sede_unidad', 'sede_unidad_nombre', 'area_id', 'area_nombre', 'area_naturaleza',
             'departamento', 'departamento_codigo', 'departamento_nombre', 'anfitrion_nombre',
             'motivo_categoria', 'empresa_procedencia', 'familiar_de_empleado', 'parentesco',
             'fecha_cita', 'hora_cita_estimada',
-            'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'numero_acompanantes',
+            'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'rol_vehiculo', 'numero_acompanantes',
             'carnet_numero', 'puesto_codigo', 'placa', 'vehiculo_marca_modelo', 'vehiculo_color',
-            'observaciones_recepcion', 'creado_en'
+            'observaciones_recepcion', 'creado_en', 'notificacion_acuse'
         ]
 
     def get_puesto_codigo(self, obj):
@@ -381,6 +401,19 @@ class VisitaListSerializer(serializers.ModelSerializer):
     def get_vehiculo_color(self, obj):
         est = getattr(obj, 'estacionamiento', None)
         return est.color if (est and est.color) else (obj.vehiculo_color or None)
+
+    def get_tiene_foto(self, obj):
+        return bool(getattr(obj.visitante, 'foto_storage_path', None))
+
+    def get_notificacion_acuse(self, obj):
+        notif = obj.notificaciones.order_by('-creado_en').first()
+        if not notif:
+            return None
+        return {
+            'estado_acuse': notif.estado_acuse,
+            'nota_acuse': notif.nota_acuse,
+            'acuse_por_nombre': (notif.acuse_por.nombre_completo or notif.acuse_por.username) if notif.acuse_por else '',
+        }
 
 
 class EstacionamientoSerializer(serializers.ModelSerializer):

@@ -25,7 +25,13 @@ from apps.core.permissions import (
     resolve_user_scope,
 )
 from apps.tenants.models import ConfiguracionSede, Departamento, Sede, SedeUnidad
+from apps.visitors.cedula_api import (
+    FOUND as CEDULA_FOUND,
+    RATE_LIMITED as CEDULA_RATE_LIMITED,
+    lookup_cedula,
+)
 from apps.visitors.models import (
+    Empresa,
     MarcaVehiculo,
     ModeloVehiculo,
     OutboxSyncLog,
@@ -62,7 +68,7 @@ class SeedNacionalLookupView(APIView):
     Consulta rápida al Padrón/Seed Nacional (Redis -> Tabla local -> Directorio visitantes).
     """
     permission_classes = [IsAuthenticated, HasSedePermission]
-    permission_map = {'get': ['visitantes.ver', 'visitantes.checkin']}
+    permission_map = {'get': ['visitantes.ver', 'visitantes.checkin', 'visitantes.crear']}
 
     def get(self, request, sede_id, cedula):
         norm = _normalize_cedula(cedula)
@@ -102,6 +108,29 @@ class SeedNacionalLookupView(APIView):
             }
             cache.set(cache_key, data, timeout=1800)
             return Response({"data": data, "source": "directorio_local"})
+
+        # Último recurso: caché SQLite local / API Cedula.com.ve (respeta 70 consultas/hora)
+        estado, data, fuente = lookup_cedula(norm)
+        if estado == CEDULA_FOUND:
+            # Se replica en el padrón local para que viaje en el bundle offline de Garita
+            SeedNacionalPadron.objects.update_or_create(
+                cedula=data['cedula'],
+                defaults={
+                    'tipo_doc': data['tipo_doc'],
+                    'nombres': data['nombres'],
+                    'apellidos': data['apellidos'],
+                },
+            )
+            cache.set(cache_key, data, timeout=3600)
+            return Response({"data": data, "source": fuente})
+        if estado == CEDULA_RATE_LIMITED:
+            return Response(
+                {"error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Límite horario de consultas de cédula alcanzado. Ingrese el nombre manualmente.",
+                }},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         return Response(
             {"error": {"code": "NOT_FOUND", "message": "Cédula no encontrada en Seed Nacional."}},
@@ -247,6 +276,10 @@ class GaritaBundleView(APIView):
                         for m in marcas_vehiculo
                     ],
                 },
+                "empresas": [
+                    {"id": str(e.id), "nombre": e.nombre, "rif": e.rif}
+                    for e in Empresa.objects.filter(organizacion=sede.organizacion, activa=True).order_by('nombre')
+                ],
             }
         })
 
@@ -375,15 +408,34 @@ class OutboxSyncView(APIView):
         sede_unidad_id = payload.get('sede_unidad_id')
         sede_unidad = SedeUnidad.objects.filter(id=sede_unidad_id, sede=sede).first() if sede_unidad_id else None
 
-        visita_kwargs = dict(
-            sede=sede,
-            visitante=visitante,
+        empresa_obj = None
+        if payload.get('empresa_id'):
+            empresa_obj = Empresa.objects.filter(id=payload['empresa_id'], organizacion=sede.organizacion).first()
+        empresa_nombre = (payload.get('empresa_procedencia') or '').strip()
+        if empresa_obj and not empresa_nombre:
+            empresa_nombre = empresa_obj.nombre
+
+        # Si proviene de un Pre-Registro existente, promoverlo a EN_INSTALACIONES para que no siga apareciendo pendiente
+        pre_reg_visita = None
+        if payload.get('pre_registro_id'):
+            pre_reg_visita = Visita.objects.filter(
+                id=payload['pre_registro_id'], sede=sede, estado='PRE_REGISTRADO'
+            ).first()
+        if not pre_reg_visita:
+            pre_reg_visita = Visita.objects.filter(
+                sede=sede, visitante=visitante, estado='PRE_REGISTRADO', fecha_cita=ts_local.date()
+            ).first()
+
+        visita_fields = dict(
             departamento=depto,
             sede_unidad=sede_unidad,
             anfitrion_nombre=payload.get('anfitrion_nombre') or 'Oficina Receptora',
             motivo_categoria=payload.get('motivo_categoria') or 'PERSONAL',
-            origen=payload.get('origen') or 'CONTINGENCIA',
-            fecha_cita=ts_local.date(),
+            empresa=empresa_obj,
+            empresa_procedencia=empresa_nombre[:150],
+            familiar_de_empleado=(payload.get('familiar_de_empleado') or '').strip()[:150],
+            parentesco=(payload.get('parentesco') or '').strip()[:60],
+            origen=payload.get('origen') or ('PREREGISTRO' if pre_reg_visita else 'CONTINGENCIA'),
             hora_entrada=ts_local,
             estado='EN_INSTALACIONES',
             tipo_ingreso='VEHICULAR' if payload.get('placa_vehiculo') else 'PEATONAL',
@@ -396,24 +448,58 @@ class OutboxSyncView(APIView):
             carnet=carnet,
             hora_asignacion_carnet=ts_local if carnet else None,
             creado_offline=True,
-            creado_por=user,
         )
-        if payload.get('visita_id'):
-            visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
 
-        Visita.objects.create(**visita_kwargs)
+        if pre_reg_visita:
+            for k, v in visita_fields.items():
+                setattr(pre_reg_visita, k, v)
+            pre_reg_visita.save()
+            visita_obj = pre_reg_visita
+        else:
+            visita_kwargs = dict(
+                sede=sede,
+                visitante=visitante,
+                fecha_cita=ts_local.date(),
+                creado_por=user,
+                **visita_fields,
+            )
+            if payload.get('visita_id'):
+                visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
+            visita_obj = Visita.objects.create(**visita_kwargs)
+
+        from apps.notifications.webpush import notificar_llegada_en_sede
+        notificar_llegada_en_sede(visita_obj)
+
+        # Foto opcional enviada desde Garita (base64 data URL o base64 puro)
+        foto_b64 = payload.get('foto_base64')
+        if foto_b64 and isinstance(foto_b64, str):
+            try:
+                import base64
+                from django.core.files.base import ContentFile
+                from apps.core.services import sanitizar_y_cifrar_foto
+
+                raw_b64 = foto_b64.split(',', 1)[1] if ',' in foto_b64 else foto_b64
+                img_bytes = base64.b64decode(raw_b64)
+                if img_bytes:
+                    file_obj = ContentFile(img_bytes, name='garita_foto.jpg')
+                    storage_path, file_hash = sanitizar_y_cifrar_foto(file_obj, str(visitante.id))
+                    visitante.foto_storage_path = storage_path
+                    visitante.foto_hash_sha256 = file_hash
+                    visitante.foto_actualizada_en = timezone.now()
+                    visitante.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'])
+            except Exception as exc:
+                logger.warning('No se pudo procesar foto_base64 en OutboxSyncView: %s', exc)
+
         return ('CONFLICT', conflict_msg) if conflict_msg else ('SYNCED', '')
 
-    def _process_checkout(self, sede, user, payload, ts_local, tipo):
-        visita = None
-        if payload.get('visita_id'):
-            visita = Visita.objects.filter(id=payload['visita_id'], sede=sede).select_related('carnet').first()
-        if not visita and payload.get('cedula'):
-            norm = _normalize_cedula(payload['cedula'])
-            visita = Visita.objects.filter(sede=sede, visitante__dni=norm, estado='EN_INSTALACIONES').select_related('carnet').first()
+    def _liberar_estacionamiento(self, visita, ts_local):
+        est = getattr(visita, 'estacionamiento', None)
+        if est and est.estado == 'OCUPADO':
+            est.estado = 'LIBERADO'
+            est.hora_liberacion = ts_local
+            est.save(update_fields=['estado', 'hora_liberacion', 'actualizado_en'])
 
-        if not visita:
-            return 'CONFLICT', 'Visita no encontrada o ya finalizada previamente'
+    def _checkout_single_visita(self, sede, user, visita, ts_local, tipo):
         if visita.estado != 'EN_INSTALACIONES':
             return 'SYNCED', 'Ya cerrada administrativamente'
 
@@ -422,12 +508,50 @@ class OutboxSyncView(APIView):
         visita.hora_devolucion_carnet = ts_local
         visita.cerrado_por = user
         visita.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'actualizado_en'])
+        self._liberar_estacionamiento(visita, ts_local)
 
         if visita.carnet and visita.carnet.estado == 'ASIGNADO':
             visita.carnet.estado = 'EXTRAVIADO' if tipo == 'INCIDENCIA_CARNET' else 'DISPONIBLE'
             visita.carnet.save(update_fields=['estado', 'actualizado_en'])
 
+            if tipo == 'INCIDENCIA_CARNET':
+                from apps.novedades.services.turno_service import TurnoService
+                inv = TurnoService.obtener_inventario_carnets(str(sede.id))
+                TurnoService.asentar_entrada_automatica(
+                    sede_id=str(sede.id),
+                    usuario_id=str(user.id) if user else None,
+                    tipo='incidente',
+                    severidad='critico',
+                    descripcion=(
+                        f"INCIDENCIA DE CARNET EN GARITA ({visita.carnet.numero}): visitante "
+                        f"{visita.visitante.nombre_completo} ({visita.visitante.dni}) se retiró sin devolver el carnet. "
+                        f"Inventario disponible actual: {inv['disponibles']} de {inv['total']} carnets activos."
+                    ),
+                    acciones_tomadas=f"Carnet {visita.carnet.numero} marcado automáticamente como EXTRAVIADO.",
+                )
+
         return 'SYNCED', ''
+
+    def _process_checkout(self, sede, user, payload, ts_local, tipo):
+        visita_ids = payload.get('visita_ids')
+        if isinstance(visita_ids, list) and visita_ids:
+            qs = Visita.objects.filter(id__in=visita_ids, sede=sede).select_related('carnet', 'visitante', 'estacionamiento')
+            if not qs.exists():
+                return 'CONFLICT', 'Visitas no encontradas o ya finalizadas previamente'
+            for v in qs:
+                self._checkout_single_visita(sede, user, v, ts_local, tipo)
+            return 'SYNCED', f'{qs.count()} salidas procesadas'
+
+        visita = None
+        if payload.get('visita_id'):
+            visita = Visita.objects.filter(id=payload['visita_id'], sede=sede).select_related('carnet', 'visitante', 'estacionamiento').first()
+        if not visita and payload.get('cedula'):
+            norm = _normalize_cedula(payload['cedula'])
+            visita = Visita.objects.filter(sede=sede, visitante__dni=norm, estado='EN_INSTALACIONES').select_related('carnet', 'visitante', 'estacionamiento').first()
+
+        if not visita:
+            return 'CONFLICT', 'Visita no encontrada o ya finalizada previamente'
+        return self._checkout_single_visita(sede, user, visita, ts_local, tipo)
 
     def _process_group_checkout(self, sede, user, payload, ts_local):
         ids = payload.get('visita_ids') or []
@@ -456,7 +580,7 @@ class SalidaGrupalView(APIView):
         carnet_extraviado = bool(request.data.get('carnet_extraviado', False))
         motivo_incidencia = request.data.get('motivo_incidencia', '')
 
-        qs = Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').select_related('carnet')
+        qs = Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').select_related('carnet', 'estacionamiento')
         if visita_ids:
             qs = qs.filter(id__in=visita_ids)
         elif grupo_id:
@@ -478,6 +602,11 @@ class SalidaGrupalView(APIView):
                 if motivo_incidencia:
                     v.observaciones_seguridad = f"{v.observaciones_seguridad} | {motivo_incidencia}".strip(' |')
                 v.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'observaciones_seguridad', 'actualizado_en'])
+                est = getattr(v, 'estacionamiento', None)
+                if est and est.estado == 'OCUPADO':
+                    est.estado = 'LIBERADO'
+                    est.hora_liberacion = now
+                    est.save(update_fields=['estado', 'hora_liberacion', 'actualizado_en'])
                 if v.carnet and v.carnet.estado == 'ASIGNADO':
                     v.carnet.estado = 'EXTRAVIADO' if carnet_extraviado else 'DISPONIBLE'
                     v.carnet.save(update_fields=['estado', 'actualizado_en'])
@@ -579,6 +708,10 @@ class KpisResumenView(APIView):
             "tiempo_excedido": tiempo_excedido,
             "alerta_estadia_activa": estadia_cfg['activa'],
             "tiempo_max_visita_min": estadia_cfg['tiempo_max_minutos'],
+            "por_motivo_hoy": {
+                code: qs.filter(hora_entrada__date=hoy, motivo_categoria=code).count()
+                for code, _ in Visita.MOTIVOS_VISITA
+            },
         }
 
         if not has_dynamic_filter:
@@ -673,3 +806,190 @@ class AlertaEstadiaView(APIView):
 
         _invalidate_kpi_cache(sede)
         return self.get(request, sede_id)
+
+
+class ReportesMetricasView(APIView):
+    """
+    GET /api/sedes/{sede_id}/reportes/metricas/?alcance=GLOBAL|SEDE&periodo=HOY|SEMANA|MES&filter_sede_id=...
+    Métricas operativas agregadas a nivel global (todas las sedes permitidas) o por sede.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
+    def get(self, request, sede_id):
+        from datetime import datetime, time
+        from django.db.models import Count, Q
+
+        scope = resolve_user_scope(request.user, sede_id=str(sede_id))
+        can_global = scope.get('tipo_alcance') in ('GLOBAL', 'ESTADO') or getattr(request.user, 'rol_global', '') in ('super_admin', 'auditor_global')
+        alcance_req = (request.query_params.get('alcance') or ('GLOBAL' if can_global else 'SEDE')).upper()
+        alcance = 'GLOBAL' if (alcance_req == 'GLOBAL' and can_global) else 'SEDE'
+
+        periodo = (request.query_params.get('periodo') or 'HOY').upper()
+        if periodo not in ('HOY', 'SEMANA', 'MES'):
+            periodo = 'HOY'
+
+        hoy = timezone.localdate()
+        if periodo == 'HOY':
+            start_date = hoy
+        elif periodo == 'SEMANA':
+            start_date = hoy - timedelta(days=7)
+        else:
+            start_date = hoy - timedelta(days=30)
+
+        tz = timezone.get_current_timezone()
+        start_dt = timezone.make_aware(datetime.combine(start_date, time.min), tz)
+
+        visitas_qs = Visita.objects.select_related('sede', 'departamento', 'visitante')
+        carnets_qs = Carnet.objects.filter(activo=True).select_related('sede')
+
+        if alcance == 'GLOBAL':
+            visitas_qs = apply_scope_filter(visitas_qs, request.user, sede_id=str(sede_id))
+            carnets_qs = apply_scope_filter(carnets_qs, request.user, sede_id=str(sede_id))
+            filter_sede_id = request.query_params.get('filter_sede_id')
+            if filter_sede_id:
+                sede_ids = get_descendant_sede_ids(filter_sede_id)
+                visitas_qs = visitas_qs.filter(sede_id__in=sede_ids)
+                carnets_qs = carnets_qs.filter(sede_id__in=sede_ids)
+        else:
+            sede_ids = get_descendant_sede_ids(str(sede_id))
+            visitas_qs = visitas_qs.filter(sede_id__in=sede_ids)
+            carnets_qs = carnets_qs.filter(sede_id__in=sede_ids)
+
+        visitas_periodo = visitas_qs.filter(
+            Q(hora_entrada__gte=start_dt) | Q(hora_entrada__isnull=True, fecha_cita__gte=start_date)
+        )
+
+        total = visitas_periodo.count()
+        en_sitio = visitas_periodo.filter(estado='EN_INSTALACIONES').count()
+        vehiculares = visitas_periodo.filter(tipo_ingreso='VEHICULAR').count()
+        pct_vehicular = round((vehiculares / total) * 100) if total > 0 else 0
+
+        duraciones_min = []
+        buckets = {h: 0 for h in range(7, 18)}
+        depto_counts = {}
+        motivo_counts = {code: 0 for code, _ in Visita.MOTIVOS_VISITA}
+
+        for v in visitas_periodo.values(
+            'hora_entrada', 'hora_salida', 'creado_en', 'motivo_categoria', 'departamento__nombre'
+        ):
+            h_ent = v['hora_entrada']
+            h_sal = v['hora_salida']
+            if h_ent and h_sal and h_sal > h_ent:
+                duraciones_min.append((h_sal - h_ent).total_seconds() / 60.0)
+            ref = h_ent or v['creado_en']
+            if ref:
+                local_dt = timezone.localtime(ref, tz)
+                if 7 <= local_dt.hour <= 17:
+                    buckets[local_dt.hour] += 1
+            depto_nom = v['departamento__nombre'] or 'Sin departamento'
+            depto_counts[depto_nom] = depto_counts.get(depto_nom, 0) + 1
+            cat = v['motivo_categoria'] or 'PERSONAL'
+            motivo_counts[cat] = motivo_counts.get(cat, 0) + 1
+
+        avg_minutos = round(sum(duraciones_min) / len(duraciones_min)) if duraciones_min else 0
+
+        total_carnets = carnets_qs.count()
+        incidencias_carnets = carnets_qs.filter(estado__in=['EXTRAVIADO', 'DAÑADO', 'RETENIDO']).count()
+        retorno_pct = round(((total_carnets - incidencias_carnets) / total_carnets) * 100, 1) if total_carnets > 0 else 100.0
+
+        hourly = [{'hora': f'{h:02d}h', 'visitas': buckets[h]} for h in range(7, 18)]
+
+        denom = total or 1
+        por_departamento = [
+            {'nombre': nom, 'total': cnt, 'pct': f'{round((cnt / denom) * 100)}%'}
+            for nom, cnt in sorted(depto_counts.items(), key=lambda x: x[1], reverse=True)[:8]
+        ]
+
+        motivo_labels = dict(Visita.MOTIVOS_VISITA)
+        por_motivo = [
+            {'categoria': code, 'label': motivo_labels.get(code, code), 'total': motivo_counts.get(code, 0)}
+            for code, _ in Visita.MOTIVOS_VISITA
+        ]
+
+        sede_rows = (
+            visitas_periodo.values('sede_id', 'sede__codigo', 'sede__nombre')
+            .annotate(
+                total=Count('id'),
+                en_sitio=Count('id', filter=Q(estado='EN_INSTALACIONES')),
+                vehiculares=Count('id', filter=Q(tipo_ingreso='VEHICULAR')),
+            )
+            .order_by('-total', 'sede__nombre')
+        )
+        carnet_sede_rows = {
+            str(r['sede_id']): r
+            for r in carnets_qs.values('sede_id').annotate(
+                total=Count('id'),
+                incidencias=Count('id', filter=Q(estado__in=['EXTRAVIADO', 'DAÑADO', 'RETENIDO'])),
+            )
+        }
+        por_sede = []
+        seen_sedes = set()
+        for r in sede_rows:
+            sid = str(r['sede_id'])
+            seen_sedes.add(sid)
+            c_info = carnet_sede_rows.get(sid, {})
+            por_sede.append({
+                'sede_id': sid,
+                'codigo': r['sede__codigo'],
+                'nombre': r['sede__nombre'],
+                'total': r['total'],
+                'en_sitio': r['en_sitio'],
+                'vehiculares': r['vehiculares'],
+                'carnets_total': c_info.get('total', 0),
+                'incidencias_carnets': c_info.get('incidencias', 0),
+            })
+
+        # Incluir sedes que tienen carnets aunque no tengan visitas en el período
+        if alcance == 'GLOBAL':
+            extra_sedes = Sede.objects.filter(id__in=[sid for sid in carnet_sede_rows if sid not in seen_sedes], activa=True)
+            for s in extra_sedes:
+                c_info = carnet_sede_rows.get(str(s.id), {})
+                por_sede.append({
+                    'sede_id': str(s.id),
+                    'codigo': s.codigo,
+                    'nombre': s.nombre,
+                    'total': 0,
+                    'en_sitio': 0,
+                    'vehiculares': 0,
+                    'carnets_total': c_info.get('total', 0),
+                    'incidencias_carnets': c_info.get('incidencias', 0),
+                })
+
+        visitas_export = [
+            {
+                'codigo_visita': v.codigo_visita,
+                'visitante_nombre': v.visitante.nombre_completo if v.visitante else '',
+                'visitante_dni': v.visitante.dni if v.visitante else '',
+                'sede_nombre': f'{v.sede.codigo} - {v.sede.nombre}' if v.sede else '',
+                'departamento_nombre': v.departamento.nombre if v.departamento else '',
+                'tipo_ingreso': v.tipo_ingreso,
+                'motivo_categoria': v.motivo_categoria,
+                'estado': v.estado,
+                'hora_entrada': v.hora_entrada.isoformat() if v.hora_entrada else '',
+                'hora_salida': v.hora_salida.isoformat() if v.hora_salida else '',
+            }
+            for v in visitas_periodo.order_by('-creado_en')[:500]
+        ]
+
+        return Response({
+            'data': {
+                'alcance': alcance,
+                'can_global': can_global,
+                'periodo': periodo,
+                'kpis': {
+                    'total': total,
+                    'en_sitio': en_sitio,
+                    'avg_minutos': avg_minutos,
+                    'pct_vehicular': pct_vehicular,
+                    'retorno_carnets_pct': retorno_pct,
+                    'incidencias_carnets': incidencias_carnets,
+                    'total_carnets': total_carnets,
+                },
+                'hourly': hourly,
+                'por_departamento': por_departamento,
+                'por_motivo': por_motivo,
+                'por_sede': por_sede,
+                'visitas_export': visitas_export,
+            }
+        })

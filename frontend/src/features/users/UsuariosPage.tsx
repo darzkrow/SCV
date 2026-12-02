@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
+import { PaginationBar } from '../../components/ui/PaginationBar';
 import {
   Users,
   Search,
@@ -21,13 +22,13 @@ import {
 } from 'lucide-react';
 import {
   listUsuarios,
-  getUsuario,
   createUsuario,
   updateUsuario,
   deleteUsuario,
   resetUserPassword,
+  listRolesPermisos,
 } from '../../api/users';
-import type { Usuario, UsuarioCreate, UsuarioUpdate, PaginatedResponseCustom } from '../../types';
+import type { Usuario, UsuarioCreate, UsuarioUpdate, UsuarioSedeInput, SedeUnidad } from '../../types';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -59,6 +60,8 @@ export const UsuariosPage: React.FC = () => {
     username: '',
     email: '',
     nombre_completo: '',
+    cargo: '',
+    jefe_inmediato: null,
     rol_global: 'por_sede',
     password: '',
     sedes: [],
@@ -66,6 +69,33 @@ export const UsuariosPage: React.FC = () => {
   const [editUserData, setEditUserData] = useState<UsuarioUpdate>({});
   const [sedes, setSedes] = useState<Array<{ id: string; codigo: string; nombre: string }>>([]);
   const [departamentos, setDepartamentos] = useState<Array<{ id: string; codigo: string; nombre: string }>>([]);
+  const [rolesOptions, setRolesOptions] = useState<Array<{ value: string; label: string }>>([
+    { value: 'recepcion', label: 'Recepción / Mostrador' },
+    { value: 'recepcion_lectura', label: 'Recepción (Solo Lectura)' },
+    { value: 'anfitrion', label: 'Anfitrión de Departamento' },
+    { value: 'seguridad', label: 'Seguridad y Vigilancia' },
+    { value: 'auditor_local', label: 'Auditor Local' },
+    { value: 'admin_sede', label: 'Administrador de Sede' },
+  ]);
+  const [unidadesBySede, setUnidadesBySede] = useState<Record<string, SedeUnidad[]>>({});
+  const [jefeOptions, setJefeOptions] = useState<Usuario[]>([]);
+
+  const loadUnidadesForSede = useCallback(async (targetSedeId: string) => {
+    if (!targetSedeId) return;
+    setUnidadesBySede((prev) => {
+      if (prev[targetSedeId]) return prev;
+      import('../../api/config').then(({ listSedeUnidades }) =>
+        listSedeUnidades(targetSedeId)
+          .then((list) => {
+            setUnidadesBySede((curr) => ({ ...curr, [targetSedeId]: (list || []).filter((u) => u.activa !== false) }));
+          })
+          .catch(() => {
+            setUnidadesBySede((curr) => ({ ...curr, [targetSedeId]: [] }));
+          })
+      );
+      return prev;
+    });
+  }, []);
 
   const fetchSedes = useCallback(async () => {
     if (!sedeId) return;
@@ -74,17 +104,25 @@ export const UsuariosPage: React.FC = () => {
         import('../../api/visitors'),
         import('../../api/config'),
       ]);
-      const [resp, depResp] = await Promise.all([
+      const [resp, depResp, rolesResp, jefesResp] = await Promise.all([
         listSedes(sedeId, { page_size: 200 }),
         listDepartamentos(sedeId, { page_size: 200 }).catch(() => ({ data: [] })),
+        listRolesPermisos().catch(() => []),
+        listUsuarios({ is_active: true, page_size: 200 }).catch(() => ({ data: [] })),
       ]);
-      setSedes(resp.data || []);
+      const sedesList = resp.data || [];
+      setSedes(sedesList);
       const dList = Array.isArray(depResp) ? depResp : (depResp as any)?.data || [];
       setDepartamentos(dList.filter((d: any) => d.activo !== false));
+      if (Array.isArray(rolesResp) && rolesResp.length > 0) {
+        setRolesOptions(rolesResp.map((r) => ({ value: r.rol, label: r.nombre_display || r.rol })));
+      }
+      setJefeOptions((jefesResp as any)?.data || []);
+      if (sedeId) loadUnidadesForSede(sedeId);
     } catch (err) {
       console.error('Error cargando sedes:', err);
     }
-  }, [sedeId]);
+  }, [sedeId, loadUnidadesForSede]);
 
   useEffect(() => {
     fetchSedes();
@@ -146,7 +184,16 @@ export const UsuariosPage: React.FC = () => {
       const res = await createUsuario(newUserData);
       setUsuarios(prev => [res, ...prev]);
       setShowCreateModal(false);
-      setNewUserData({ username: '', email: '', nombre_completo: '', rol_global: 'por_sede', password: '', sedes: [] });
+      setNewUserData({
+        username: '',
+        email: '',
+        nombre_completo: '',
+        cargo: '',
+        jefe_inmediato: null,
+        rol_global: 'por_sede',
+        password: '',
+        sedes: [],
+      });
       setToastMsg(`Usuario ${res.username} creado correctamente.`);
       setTimeout(() => setToastMsg(null), 4000);
     } catch (err: any) {
@@ -288,12 +335,8 @@ export const UsuariosPage: React.FC = () => {
                 options={[
                   { value: '', label: 'Todos' },
                   { value: 'super_admin', label: 'Super Admin' },
-                  { value: 'admin_sede', label: 'Admin Sede' },
-                  { value: 'por_sede', label: 'Por Sede' },
-                  { value: 'recepcion', label: 'Recepción' },
-                  { value: 'seguridad', label: 'Seguridad' },
-                  { value: 'auditor', label: 'Auditor' },
-                  { value: 'anfitrion', label: 'Anfitrión' },
+                  { value: 'auditor_global', label: 'Auditor Global' },
+                  { value: 'por_sede', label: 'Operador por Sede' },
                 ]}
               />
             </div>
@@ -339,7 +382,17 @@ export const UsuariosPage: React.FC = () => {
                 usuarios.map((usuario) => (
                   <tr key={usuario.id} style={{ borderColor: 'var(--color-border)' }}>
                     <td className="py-3 px-4 text-xs font-mono font-bold">{usuario.username}</td>
-                    <td className="py-3 px-4 text-xs font-semibold">{usuario.nombre_completo}</td>
+                    <td className="py-3 px-4 text-xs">
+                      <div className="font-semibold">{usuario.nombre_completo}</div>
+                      {usuario.cargo && (
+                        <div className="text-[11px] text-slate-500">{usuario.cargo}</div>
+                      )}
+                      {usuario.jefe_inmediato_nombre && (
+                        <div className="text-[11px] text-indigo-600 font-medium">
+                          Jefe / Anfitrión: {usuario.jefe_inmediato_nombre}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-xs font-mono text-slate-500">{usuario.email}</td>
                     <td className="py-3 px-4">
                       <Badge variant={getRolVariant(usuario.rol_global)} size="sm">
@@ -352,7 +405,20 @@ export const UsuariosPage: React.FC = () => {
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-xs">
-                      {usuario.sedes_count !== undefined ? (
+                      {usuario.sedes_asignadas && usuario.sedes_asignadas.length > 0 ? (
+                        <div className="flex flex-col gap-1">
+                          {usuario.sedes_asignadas.map((sa: any) => (
+                            <div key={sa.id} className="inline-flex flex-wrap items-center gap-1">
+                              <Badge variant="info" size="sm">{sa.codigo} · {sa.rol}</Badge>
+                              {sa.sede_unidad_nombre && (
+                                <span className="text-[11px] text-slate-500">
+                                  {sa.sede_unidad_nombre}{sa.piso_ubicacion ? ` (${sa.piso_ubicacion})` : ''}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : usuario.sedes_count !== undefined ? (
                         <Badge variant="info" size="sm">{usuario.sedes_count} sedes</Badge>
                       ) : (
                         <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>
@@ -360,7 +426,35 @@ export const UsuariosPage: React.FC = () => {
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex gap-1">
-                        <Button variant="ghost" size="sm" leftIcon={<Edit className="w-3.5 h-3.5" />} onClick={() => { setFormError(null); setEditUserData({}); setShowEditModal(usuario); }} aria-label="Editar" title="Editar usuario" />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leftIcon={<Edit className="w-3.5 h-3.5" />}
+                          onClick={() => {
+                            setFormError(null);
+                            const mappedSedes: UsuarioSedeInput[] = (usuario.sedes_asignadas || []).map((sa: any) => {
+                              loadUnidadesForSede(sa.id);
+                              return {
+                                sede_id: sa.id,
+                                rol: sa.rol || 'recepcion',
+                                sede_unidad_id: sa.sede_unidad_id || null,
+                              };
+                            });
+                            setEditUserData({
+                              nombre_completo: usuario.nombre_completo,
+                              email: usuario.email,
+                              cargo: usuario.cargo || '',
+                              jefe_inmediato: usuario.jefe_inmediato || null,
+                              rol_global: usuario.rol_global,
+                              departamento: usuario.departamento || null,
+                              is_active: usuario.is_active,
+                              sedes: mappedSedes,
+                            });
+                            setShowEditModal(usuario);
+                          }}
+                          aria-label="Editar"
+                          title="Editar usuario"
+                        />
                         <Button variant="ghost" size="sm" leftIcon={<KeyRound className="w-3.5 h-3.5" />} onClick={() => { setFormError(null); setResetPasswordVal(''); setShowResetModal(usuario); }} aria-label="Resetear contraseña" title="Resetear contraseña" className="text-amber-600" />
                         <Button variant="ghost" size="sm" leftIcon={<Trash2 className="w-3.5 h-3.5" />} onClick={() => setShowDeleteModal(usuario)} aria-label="Eliminar" title="Eliminar usuario" className="text-red-600" />
                       </div>
@@ -371,17 +465,18 @@ export const UsuariosPage: React.FC = () => {
             </tbody>
           </table>
         </div>
-        {pagination.total_pages > 1 && (
-          <div className="flex items-center justify-between p-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-            <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-              Página {pagination.page} de {pagination.total_pages} ({pagination.total} usuarios)
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" leftIcon={<ChevronLeft className="w-4 h-4" />} onClick={() => fetchUsuarios(pagination.page - 1)} disabled={pagination.page <= 1}>Anterior</Button>
-              <Button variant="outline" size="sm" rightIcon={<ChevronRight className="w-4 h-4" />} onClick={() => fetchUsuarios(pagination.page + 1)} disabled={pagination.page >= pagination.total_pages}>Siguiente</Button>
-            </div>
-          </div>
-        )}
+        <div className="p-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+          <PaginationBar
+            page={pagination.page}
+            totalPages={pagination.total_pages}
+            totalItems={pagination.total}
+            pageSize={pagination.page_size}
+            pageSizeOptions={[10, 20, 50]}
+            onPageChange={(nextPage) => fetchUsuarios(nextPage)}
+            onPageSizeChange={(nextSize) => setPagination(prev => ({ ...prev, page: 1, page_size: nextSize }))}
+            itemLabel="usuarios"
+          />
+        </div>
       </Card>
 
       {/* Modal Crear Usuario */}
@@ -394,7 +489,10 @@ export const UsuariosPage: React.FC = () => {
             <Input label="Usuario" uppercase={false} value={newUserData.username} onChange={(e) => setNewUserData(prev => ({ ...prev, username: e.target.value }))} required />
             <Input label="Email" type="email" value={newUserData.email} onChange={(e) => setNewUserData(prev => ({ ...prev, email: e.target.value }))} required />
           </div>
-          <Input label="Nombre Completo" value={newUserData.nombre_completo} onChange={(e) => setNewUserData(prev => ({ ...prev, nombre_completo: e.target.value }))} required />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Nombre Completo" value={newUserData.nombre_completo} onChange={(e) => setNewUserData(prev => ({ ...prev, nombre_completo: e.target.value }))} required />
+            <Input label="Cargo / Puesto (Opcional)" placeholder="Ej. Asistente de Vicepresidencia" value={newUserData.cargo || ''} onChange={(e) => setNewUserData(prev => ({ ...prev, cargo: e.target.value }))} />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Select label="Rol Global" value={newUserData.rol_global} onChange={(e) => setNewUserData(prev => ({ ...prev, rol_global: e.target.value }))} options={[
               { value: 'por_sede', label: 'Operador por Sede' },
@@ -403,8 +501,25 @@ export const UsuariosPage: React.FC = () => {
             ]} required />
             <Input label="Contraseña" type="password" value={newUserData.password} onChange={(e) => setNewUserData(prev => ({ ...prev, password: e.target.value }))} required />
           </div>
+          <div>
+            <Select
+              label="Jefe Inmediato (Anfitrión por defecto para Asistentes)"
+              value={newUserData.jefe_inmediato || ''}
+              onChange={(e) => setNewUserData(prev => ({ ...prev, jefe_inmediato: e.target.value || null }))}
+              options={[
+                { value: '', label: '-- Sin jefe inmediato (Es anfitrión propio) --' },
+                ...jefeOptions.map(j => ({
+                  value: j.id,
+                  label: `${j.nombre_completo || j.username}${j.cargo ? ` (${j.cargo})` : ''} — @${j.username}`,
+                })),
+              ]}
+            />
+            <p className="text-[11px] mt-1" style={{ color: 'var(--color-text-tertiary)' }}>
+              Si es asistente (ej. Vicepresidencia, Gerencia, Presidencia), su Jefe Inmediato figurará automáticamente como Anfitrión.
+            </p>
+          </div>
           <Select
-            label="Departamento del Perfil (Restringe Pre-Registro)"
+            label="Departamento del Perfil (Opcional)"
             value={newUserData.departamento || ''}
             onChange={(e) => setNewUserData(prev => ({ ...prev, departamento: e.target.value || null }))}
             options={[
@@ -413,24 +528,67 @@ export const UsuariosPage: React.FC = () => {
             ]}
           />
           <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Asignar Sedes (Opcional)</label>
-            <div className="space-y-2">
-              {sedes.map(sede => (
-                <label key={sede.id} className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newUserData.sedes?.some(s => s.sede_id === sede.id)}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setNewUserData(prev => ({ ...prev, sedes: [...(prev.sedes || []), { sede_id: sede.id, rol: 'recepcion' }] }));
-                      } else {
-                        setNewUserData(prev => ({ ...prev, sedes: (prev.sedes || []).filter(s => s.sede_id !== sede.id) }));
-                      }
-                    }}
-                  />
-                  <span className="text-sm">{sede.codigo} - {sede.nombre}</span>
-                </label>
-              ))}
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
+              Sedes, Perfil Asignado y Oficina en Edificio
+            </label>
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {sedes.map(sede => {
+                const selected = newUserData.sedes?.find(s => s.sede_id === sede.id);
+                const sedeUnidades = unidadesBySede[sede.id] || [];
+                return (
+                  <div key={sede.id} className="p-2.5 rounded-lg border space-y-2" style={{ borderColor: 'var(--color-border)', backgroundColor: selected ? 'var(--color-surface)' : 'transparent' }}>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!!selected}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            loadUnidadesForSede(sede.id);
+                            setNewUserData(prev => ({
+                              ...prev,
+                              sedes: [...(prev.sedes || []), { sede_id: sede.id, rol: 'anfitrion', sede_unidad_id: null }],
+                            }));
+                          } else {
+                            setNewUserData(prev => ({
+                              ...prev,
+                              sedes: (prev.sedes || []).filter(s => s.sede_id !== sede.id),
+                            }));
+                          }
+                        }}
+                      />
+                      <span className="text-sm font-medium">{sede.codigo} - {sede.nombre}</span>
+                    </label>
+                    {selected && (
+                      <div className="grid grid-cols-2 gap-2 pl-6">
+                        <Select
+                          label="Perfil / Rol en Sede"
+                          value={selected.rol}
+                          onChange={(e) => setNewUserData(prev => ({
+                            ...prev,
+                            sedes: (prev.sedes || []).map(s => s.sede_id === sede.id ? { ...s, rol: e.target.value } : s),
+                          }))}
+                          options={rolesOptions}
+                        />
+                        <Select
+                          label="Oficina / Unidad en Edificio"
+                          value={selected.sede_unidad_id || ''}
+                          onChange={(e) => setNewUserData(prev => ({
+                            ...prev,
+                            sedes: (prev.sedes || []).map(s => s.sede_id === sede.id ? { ...s, sede_unidad_id: e.target.value || null } : s),
+                          }))}
+                          options={[
+                            { value: '', label: '-- Toda la sede / Sin oficina --' },
+                            ...sedeUnidades.map(u => ({
+                              value: u.id,
+                              label: `${u.nombre_local}${u.piso_ubicacion ? ` (${u.piso_ubicacion})` : ''}`,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
@@ -448,8 +606,25 @@ export const UsuariosPage: React.FC = () => {
               <div className="p-2.5 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg">{formError}</div>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <Input label="Email" type="email" value={editUserData.email} onChange={(e) => setEditUserData(prev => ({ ...prev, email: e.target.value }))} />
-              <Input label="Nombre Completo" value={editUserData.nombre_completo} onChange={(e) => setEditUserData(prev => ({ ...prev, nombre_completo: e.target.value }))} />
+              <Input label="Email" type="email" value={editUserData.email || ''} onChange={(e) => setEditUserData(prev => ({ ...prev, email: e.target.value }))} />
+              <Input label="Nombre Completo" value={editUserData.nombre_completo || ''} onChange={(e) => setEditUserData(prev => ({ ...prev, nombre_completo: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Cargo / Puesto" value={editUserData.cargo || ''} onChange={(e) => setEditUserData(prev => ({ ...prev, cargo: e.target.value }))} />
+              <Select
+                label="Jefe Inmediato (Anfitrión)"
+                value={editUserData.jefe_inmediato || ''}
+                onChange={(e) => setEditUserData(prev => ({ ...prev, jefe_inmediato: e.target.value || null }))}
+                options={[
+                  { value: '', label: '-- Sin jefe inmediato --' },
+                  ...jefeOptions
+                    .filter(j => j.id !== showEditModal.id)
+                    .map(j => ({
+                      value: j.id,
+                      label: `${j.nombre_completo || j.username}${j.cargo ? ` (${j.cargo})` : ''}`,
+                    })),
+                ]}
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Select label="Rol Global" value={editUserData.rol_global || ''} onChange={(e) => setEditUserData(prev => ({ ...prev, rol_global: e.target.value }))} options={[
@@ -463,7 +638,7 @@ export const UsuariosPage: React.FC = () => {
               ]} />
             </div>
             <Select
-              label="Departamento del Perfil (Restringe Pre-Registro)"
+              label="Departamento del Perfil (Opcional)"
               value={(editUserData.departamento !== undefined ? editUserData.departamento : showEditModal.departamento) || ''}
               onChange={(e) => setEditUserData(prev => ({ ...prev, departamento: e.target.value || null }))}
               options={[
@@ -471,6 +646,70 @@ export const UsuariosPage: React.FC = () => {
                 ...departamentos.map(d => ({ value: d.id, label: `${d.codigo} - ${d.nombre}` })),
               ]}
             />
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
+                Sedes, Perfil Asignado y Oficina en Edificio
+              </label>
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {sedes.map(sede => {
+                  const selected = editUserData.sedes?.find(s => s.sede_id === sede.id);
+                  const sedeUnidades = unidadesBySede[sede.id] || [];
+                  return (
+                    <div key={sede.id} className="p-2.5 rounded-lg border space-y-2" style={{ borderColor: 'var(--color-border)', backgroundColor: selected ? 'var(--color-surface)' : 'transparent' }}>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={!!selected}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              loadUnidadesForSede(sede.id);
+                              setEditUserData(prev => ({
+                                ...prev,
+                                sedes: [...(prev.sedes || []), { sede_id: sede.id, rol: 'anfitrion', sede_unidad_id: null }],
+                              }));
+                            } else {
+                              setEditUserData(prev => ({
+                                ...prev,
+                                sedes: (prev.sedes || []).filter(s => s.sede_id !== sede.id),
+                              }));
+                            }
+                          }}
+                        />
+                        <span className="text-sm font-medium">{sede.codigo} - {sede.nombre}</span>
+                      </label>
+                      {selected && (
+                        <div className="grid grid-cols-2 gap-2 pl-6">
+                          <Select
+                            label="Perfil / Rol en Sede"
+                            value={selected.rol}
+                            onChange={(e) => setEditUserData(prev => ({
+                              ...prev,
+                              sedes: (prev.sedes || []).map(s => s.sede_id === sede.id ? { ...s, rol: e.target.value } : s),
+                            }))}
+                            options={rolesOptions}
+                          />
+                          <Select
+                            label="Oficina / Unidad en Edificio"
+                            value={selected.sede_unidad_id || ''}
+                            onChange={(e) => setEditUserData(prev => ({
+                              ...prev,
+                              sedes: (prev.sedes || []).map(s => s.sede_id === sede.id ? { ...s, sede_unidad_id: e.target.value || null } : s),
+                            }))}
+                            options={[
+                              { value: '', label: '-- Toda la sede / Sin oficina --' },
+                              ...sedeUnidades.map(u => ({
+                                value: u.id,
+                                label: `${u.nombre_local}${u.piso_ubicacion ? ` (${u.piso_ubicacion})` : ''}`,
+                              })),
+                            ]}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
               <Button variant="secondary" type="button" onClick={() => setShowEditModal(null)}>Cancelar</Button>
               <Button variant="primary" type="submit" isLoading={updating}>Guardar Cambios</Button>

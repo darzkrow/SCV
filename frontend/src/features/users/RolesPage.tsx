@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
+import { PaginationBar } from '../../components/ui/PaginationBar';
 import {
   Users,
   Search,
@@ -111,10 +112,13 @@ export const RolesPage: React.FC = () => {
   };
 
   const handleCreateRole = async () => {
+    if (!newRoleData.usuario_id || !newRoleData.sede) return;
     setCreating(true);
     try {
-      const res = await createUsuarioSede(newRoleData.usuario_id, newRoleData);
-      // Refresh usuario data
+      await createUsuarioSede(newRoleData.usuario_id, {
+        sede: newRoleData.sede,
+        rol: newRoleData.rol,
+      });
       await fetchUsuarios(pagination.page);
       setShowCreateModal(false);
       setNewRoleData({ usuario_id: '', sede: '', rol: 'recepcion' });
@@ -245,11 +249,31 @@ export const RolesPage: React.FC = () => {
                         <Badge variant={getRolVariant(usuario.rol_global)} size="sm">{usuario.rol_global}</Badge>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {usuario.roles.map((rol) => (
-                            <Badge key={rol.id} variant={getRolVariant(rol.rol)} size="sm">
-                              {getRolLabel(rol.rol)} @ {rol.sede_codigo}
-                            </Badge>
+                            <span key={rol.id} className="inline-flex items-center gap-1">
+                              <Badge variant={getRolVariant(rol.rol)} size="sm">
+                                {getRolLabel(rol.rol)} @ {rol.sede_codigo}
+                              </Badge>
+                              <button
+                                type="button"
+                                onClick={() => { setEditRoleData({ rol: rol.rol }); setShowEditModal(rol); }}
+                                className="p-0.5 rounded hover:bg-slate-200/60"
+                                title={`Editar rol en ${rol.sede_codigo}`}
+                                aria-label="Editar rol"
+                              >
+                                <Edit className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowDeleteModal(rol)}
+                                className="p-0.5 rounded text-red-600 hover:bg-red-500/10"
+                                title={`Eliminar rol en ${rol.sede_codigo}`}
+                                aria-label="Eliminar rol"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </span>
                           ))}
                           {usuario.roles.length === 0 && (
                             <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Sin roles asignados</span>
@@ -258,10 +282,20 @@ export const RolesPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => { setNewRoleData({ usuario_id: '', sede: '', rol: 'recepcion' }); setShowCreateModal(true); }} aria-label="Asignar rol" />
-                          {usuario.roles.length > 0 && (
-                            <Button variant="ghost" size="sm" leftIcon={<Edit className="w-3.5 h-3.5" />} onClick={() => { setEditRoleData({ rol: usuario.roles[0].rol }); setShowEditModal(usuario.roles[0]); }} aria-label="Editar rol" />
-                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<Plus className="w-3.5 h-3.5" />}
+                            onClick={() => {
+                              setNewRoleData({
+                                usuario_id: usuario.id,
+                                sede: sedes[0]?.id || '',
+                                rol: 'recepcion',
+                              });
+                              setShowCreateModal(true);
+                            }}
+                            aria-label="Asignar rol"
+                          />
                         </div>
                       </td>
                     </tr>
@@ -272,17 +306,18 @@ export const RolesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-          {pagination.total_pages > 1 && (
-            <div className="flex items-center justify-between p-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-              <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                Pagina {pagination.page} de {pagination.total_pages} ({pagination.total} usuarios)
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" leftIcon={<ChevronLeft className="w-4 h-4" />} onClick={() => fetchUsuarios(pagination.page - 1)} disabled={pagination.page <= 1}>Anterior</Button>
-                <Button variant="outline" size="sm" rightIcon={<ChevronRight className="w-4 h-4" />} onClick={() => fetchUsuarios(pagination.page + 1)} disabled={pagination.page >= pagination.total_pages}>Siguiente</Button>
-              </div>
-            </div>
-          )}
+          <div className="p-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.total_pages}
+              totalItems={pagination.total}
+              pageSize={pagination.page_size}
+              pageSizeOptions={[10, 20, 50]}
+              onPageChange={(nextPage) => fetchUsuarios(nextPage)}
+              onPageSizeChange={(nextSize) => setPagination(prev => ({ ...prev, page: 1, page_size: nextSize }))}
+              itemLabel="usuarios"
+            />
+          </div>
         </Card>
 
         {/* Modal Crear Rol */}

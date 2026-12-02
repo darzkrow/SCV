@@ -202,10 +202,11 @@ export const NAVEGACION_CONFIG: NavItemConfig[] = [
     permisosRequeridos: ['dashboard.ver'],
   },
   {
-    label: 'Portal Pre-Registro',
+    label: 'Pre-Registro de Citas',
     path: '/pre-registro',
     icon: null,
-    permisosRequeridos: ['visitantes.preregistrar', 'visitantes.crear'],
+    // Solo quien autoriza visitas anticipadas (anfitriones, recepción, admin). La garita no pre-registra.
+    permisosRequeridos: ['visitantes.preregistrar'],
   },
   {
     label: 'Recepción & Check-in',

@@ -109,15 +109,26 @@ export const ConfigPage: React.FC = () => {
   }, [fetchConfigs, fetchDepartamentos]);
 
   // ----- CONFIG ACCIONES -----
+  const parseConfigValor = (raw: string): any => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return '';
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return raw;
+    }
+  };
+
   const handleCreateConfig = async () => {
     setConfigSubmitting(true);
     try {
-      const res = await createConfigSede(sedeId, configForm);
+      const payload = { ...configForm, valor: parseConfigValor(configForm.valor) };
+      const res = await createConfigSede(sedeId, payload);
       setConfigs(prev => [res, ...prev]);
       setShowConfigModal(false);
       setConfigForm({ clave: '', valor: '', descripcion: '' });
-    } catch (err) {
-      console.error('Error creando config:', err);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || 'Error creando configuración.');
     } finally {
       setConfigSubmitting(false);
     }
@@ -126,11 +137,13 @@ export const ConfigPage: React.FC = () => {
   const handleEditConfig = async (config: ConfiguracionSede) => {
     setConfigSubmitting(true);
     try {
-      const res = await updateConfigSede(sedeId, config.id, configForm);
+      const payload = { ...configForm, valor: parseConfigValor(configForm.valor) };
+      const res = await updateConfigSede(sedeId, config.id, payload);
       setConfigs(prev => prev.map(c => c.id === config.id ? res : c));
       setEditingConfig(null);
-    } catch (err) {
-      console.error('Error actualizando config:', err);
+      setShowConfigModal(false);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || 'Error actualizando configuración.');
     } finally {
       setConfigSubmitting(false);
     }
@@ -141,12 +154,13 @@ export const ConfigPage: React.FC = () => {
       await deleteConfigSede(sedeId, config.id);
       setConfigs(prev => prev.filter(c => c.id !== config.id));
       setDeletingConfig(null);
-    } catch (err) {
-      console.error('Error eliminando config:', err);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || 'Error eliminando configuración.');
     }
   };
 
   const openCreateConfig = () => {
+    setEditingConfig(null);
     setConfigForm({ clave: '', valor: '', descripcion: '' });
     setShowConfigModal(true);
   };
@@ -165,8 +179,8 @@ export const ConfigPage: React.FC = () => {
       setDepartamentos(prev => [res, ...prev]);
       setShowDeptoModal(false);
       setDeptoForm({ codigo: '', nombre: '', activo: true });
-    } catch (err) {
-      console.error('Error creando depto:', err);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || 'Error creando departamento.');
     } finally {
       setDeptoSubmitting(false);
     }
@@ -178,8 +192,9 @@ export const ConfigPage: React.FC = () => {
       const res = await updateDepartamento(sedeId, depto.id, deptoForm);
       setDepartamentos(prev => prev.map(d => d.id === depto.id ? res : d));
       setEditingDepto(null);
-    } catch (err) {
-      console.error('Error actualizando depto:', err);
+      setShowDeptoModal(false);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || 'Error actualizando departamento.');
     } finally {
       setDeptoSubmitting(false);
     }
@@ -190,8 +205,8 @@ export const ConfigPage: React.FC = () => {
       await deleteDepartamento(sedeId, depto.id);
       setDepartamentos(prev => prev.filter(d => d.id !== depto.id));
       setDeletingDepto(null);
-    } catch (err) {
-      console.error('Error eliminando depto:', err);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || 'Error eliminando departamento.');
     }
   };
 

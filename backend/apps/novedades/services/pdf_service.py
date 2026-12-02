@@ -186,6 +186,7 @@ class PDFService:
         # Generar PDF con WeasyPrint (lazy import) o fallback Pillow
         HTML, CSS = _get_weasyprint()
         if HTML is None:
+            from django.utils.html import strip_tags
             lines = [
                 f"Folio: {turno.numero_folio}   |   Sede: {branding.get('sedeNombre', '')} ({branding.get('sedeCodigo', '')})",
                 f"Turno: {turno.get_turno_display()}   |   Fecha: {turno.fecha.strftime('%d/%m/%Y')}",
@@ -198,9 +199,10 @@ class PDFService:
                 ubic = e.ubicacion.nombre if e.ubicacion else "—"
                 lines.append(f"#{e.numero_entrada} [{e.created_at.strftime('%H:%M')}] {e.get_tipo_display()} ({e.get_severidad_display()}) · Ubic: {ubic}")
                 lines.append(f"   Vigilante en Ronda: {vig} | Reg: {e.guardia.get_full_name() or e.guardia.username}")
-                lines.append(f"   Descripción: {e.descripcion}")
+                from django.utils.html import strip_tags
+                lines.append(f"   Descripción: {strip_tags(e.descripcion or '')}")
                 if e.acciones_tomadas:
-                    lines.append(f"   Acciones: {e.acciones_tomadas}")
+                    lines.append(f"   Acciones: {strip_tags(e.acciones_tomadas)}")
                 lines.append("")
             lines.append(f"Seal Hash SHA-256: {turno.seal_hash}")
             return _build_pillow_pdf(
@@ -293,6 +295,7 @@ class PDFService:
             vig = entrada.reportado_por_nombre or entrada.guardia.get_full_name() or entrada.guardia.username
             reg = entrada.guardia.get_full_name() or entrada.guardia.username
             ubic = entrada.ubicacion.nombre if entrada.ubicacion else "—"
+            from django.utils.html import strip_tags
             lines = [
                 f"Folio: {turno.numero_folio}   |   Asiento: #{entrada.numero_entrada}",
                 f"Sede: {branding.get('sedeNombre', '')} ({branding.get('sedeCodigo', '')})   |   Turno: {turno.get_turno_display()}",
@@ -302,8 +305,8 @@ class PDFService:
                 f"Vigilante / Personal en Ronda: {vig}" + (f" (DNI: {entrada.reportado_por_dni})" if entrada.reportado_por_dni else ""),
                 f"Registrado en Sistema por: {reg}",
                 "-" * 90,
-                f"Descripción de los Hechos: {entrada.descripcion}",
-                f"Acciones Tomadas: {entrada.acciones_tomadas or '—'}",
+                f"Descripción de los Hechos: {strip_tags(entrada.descripcion or '')}",
+                f"Acciones Tomadas: {strip_tags(entrada.acciones_tomadas or '') or '—'}",
                 "-" * 90,
                 f"Hash SHA-256: {entrada.entry_hash}",
                 cls.LEYENDA_LEGAL,

@@ -218,6 +218,14 @@ class CronogramaGuardia(SedeModelBase):
     guardia_nombre = models.CharField(max_length=150, verbose_name='Nombre del Guardia / Vigilante')
     guardia_dni = models.CharField(max_length=25, blank=True, default='', verbose_name='Cédula / DNI')
     guardia_telefono = models.CharField(max_length=25, verbose_name='Teléfono del Guardia')
+    puesto_area = models.ForeignKey(
+        AreaSede,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cronogramas_guardia',
+        verbose_name='Puesto / Punto de Vigilancia',
+    )
     puesto = models.CharField(max_length=100, blank=True, default='Garita Principal', verbose_name='Puesto / Garita')
     observaciones = models.TextField(blank=True, default='', verbose_name='Observaciones')
     activo = models.BooleanField(default=True)

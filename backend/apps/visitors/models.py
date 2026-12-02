@@ -125,6 +125,8 @@ class Visita(SedeModelBase):
         ('EMPRESA', 'Representando a una Empresa'),
         ('PERSONAL', 'Motivos Personales'),
         ('MEDICA', 'Visita Médica (Familiar de Empleado)'),
+        ('EX_TRABAJADOR', 'Ex-Trabajador (Talento Humano)'),
+        ('JUBILADO', 'Jubilado / Pensionado'),
     ]
 
     ORIGENES = [
@@ -152,7 +154,7 @@ class Visita(SedeModelBase):
     equipos_declarados = models.JSONField(default=list, blank=True)
     creado_offline = models.BooleanField(default=False)
     anfitrion_nombre = models.CharField(max_length=120, verbose_name='Funcionario Anfitrión')
-    motivo_categoria = models.CharField(max_length=15, choices=MOTIVOS_VISITA, default='PERSONAL', verbose_name='Categoría de Motivo')
+    motivo_categoria = models.CharField(max_length=20, choices=MOTIVOS_VISITA, default='PERSONAL', verbose_name='Categoría de Motivo')
     empresa = models.ForeignKey(Empresa, on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas', verbose_name='Empresa Registrada')
     empresa_procedencia = models.CharField(max_length=150, blank=True, default='', verbose_name='Empresa que Representa')
     familiar_de_empleado = models.CharField(max_length=150, blank=True, default='', verbose_name='Empleado Familiar (Visita Médica)')

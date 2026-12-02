@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
-import { Button, Card, Badge, Input } from '../../design-system';
+import { Button, Card, Badge, Input, Modal } from '../../design-system';
+import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
+import { EmpresaAutocomplete } from '../../components/visitors/EmpresaAutocomplete';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PaginationBar, useClientPagination } from '../../components/ui/PaginationBar';
 import type { VehiculoCatalogoResponse } from '../../api/visitors';
 import {
   Zap,
@@ -17,6 +21,9 @@ import {
   CreditCard,
   Laptop,
   Search,
+  Camera,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   getGaritaBundle,
@@ -82,7 +89,20 @@ export const GaritaRapidaPage: React.FC = () => {
   const [selectedUnidadId, setSelectedUnidadId] = useState('');
   const [selectedDeptoId, setSelectedDeptoId] = useState('');
   const [anfitrionNombre, setAnfitrionNombre] = useState('');
-  const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
+  const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA' | 'EX_TRABAJADOR' | 'JUBILADO'>('PERSONAL');
+  const [matchedPreRegistroId, setMatchedPreRegistroId] = useState<string | null>(null);
+  const [empresas, setEmpresas] = useState<Array<{ id: string; nombre: string; rif?: string }>>(() => {
+    try {
+      const cached = localStorage.getItem('scgv_empresas_garita');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [empresaId, setEmpresaId] = useState('');
+  const [empresaNombre, setEmpresaNombre] = useState('');
+  const [familiarEmpleado, setFamiliarEmpleado] = useState('');
+  const [parentesco, setParentesco] = useState('');
   const [selectedCarnetId, setSelectedCarnetId] = useState('');
   const [placaVehiculo, setPlacaVehiculo] = useState('');
   const [marcaModeloVehiculo, setMarcaModeloVehiculo] = useState('');
@@ -91,12 +111,19 @@ export const GaritaRapidaPage: React.FC = () => {
   const [grupoVehiculoId, setGrupoVehiculoId] = useState<string | null>(null);
   const [equiposActivos, setEquiposActivos] = useState(false);
   const [equiposTexto, setEquiposTexto] = useState('');
+  const [showFotoCapture, setShowFotoCapture] = useState(false);
+  const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [fotoBase64, setFotoBase64] = useState<string | null>(null);
+  const [isCierreJornadaOpen, setIsCierreJornadaOpen] = useState(false);
+  const [cierreIds, setCierreIds] = useState<string[]>([]);
   const [origenEntrada, setOrigenEntrada] = useState<'PREREGISTRO' | 'CONTINGENCIA'>('CONTINGENCIA');
 
   // Campos de Salida (3-5s)
   const [salidaTargets, setSalidaTargets] = useState<GaritaVisitaActiva[]>([]);
   const [selectedSalidaIds, setSelectedSalidaIds] = useState<string[]>([]);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const preRegPagination = useClientPagination(preRegistros, 8);
+  const activasPagination = useClientPagination(visitasActivas, 8);
 
   const notify = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -130,6 +157,14 @@ export const GaritaRapidaPage: React.FC = () => {
     try {
       const { synced, conflicts } = await flushOutbox(sedeId);
       const bundle = await getGaritaBundle(sedeId);
+      if (bundle.empresas) {
+        setEmpresas(bundle.empresas);
+        try {
+          localStorage.setItem('scgv_empresas_garita', JSON.stringify(bundle.empresas));
+        } catch {
+          // ignore
+        }
+      }
       if (bundle.vehiculos_catalogo) {
         setVehiculosCatalogo(bundle.vehiculos_catalogo);
         try {
@@ -201,16 +236,24 @@ export const GaritaRapidaPage: React.FC = () => {
     setGrupoVehiculoId(null);
     setEquiposActivos(false);
     setEquiposTexto('');
+    setShowFotoCapture(false);
+    setFotoPreview(null);
+    setFotoBase64(null);
+    setMatchedPreRegistroId(null);
+    setEmpresaId('');
+    setEmpresaNombre('');
+    setFamiliarEmpleado('');
+    setParentesco('');
     setSalidaTargets([]);
     setSelectedSalidaIds([]);
     setTimeout(() => scanInputRef.current?.focus(), 50);
   };
 
-  const handleOmnicanalLookup = async (e?: React.FormEvent) => {
+  const handleOmnicanalLookup = async (e?: React.FormEvent, overrideQuery?: string) => {
     if (e) e.preventDefault();
-    const q = scanValue.trim();
+    const q = (overrideQuery ?? scanValue).trim();
     if (!q) return;
-    const upper = q.toUpperCase();
+    const upper = q.toUpperCase().replace(/^CARNET:/, '').trim();
     const normCed = normalizeCedula(q);
 
     // 1. Verificar si corresponde a una SALIDA (por carnet, placa, código o visita activa)
@@ -248,6 +291,7 @@ export const GaritaRapidaPage: React.FC = () => {
       setMode('ENTRADA');
       setSemaforo('VERDE');
       setOrigenEntrada('PREREGISTRO');
+      setMatchedPreRegistroId(pre.id);
       setCedula(pre.cedula);
       setNombreCompleto(pre.nombre_completo);
       setSelectedDeptoId(pre.departamento_id);
@@ -255,7 +299,7 @@ export const GaritaRapidaPage: React.FC = () => {
       setAnfitrionNombre(pre.anfitrion_nombre);
       setPlacaVehiculo(pre.placa_vehiculo || '');
       setRolVehiculo(pre.placa_vehiculo ? 'CONDUCTOR' : 'N/A');
-      setMensajeEstado('AUTORIZADO — Pre-registro encontrado en caché local.');
+      setMensajeEstado('Visitante con cita pre-registrada. Listo para ingresar.');
       return;
     }
 
@@ -268,24 +312,35 @@ export const GaritaRapidaPage: React.FC = () => {
     const localSeed = seedLocal.find((s) => s.cedula.toUpperCase() === normCed);
     if (localSeed) {
       setNombreCompleto(localSeed.nombre_completo);
-      setMensajeEstado('CONTINGENCIA — Autocompletado desde Seed Nacional local.');
+      setMensajeEstado('Visitante sin cita previa — Datos completados automáticamente.');
       return;
     }
 
     if (navigator.onLine && sedeId) {
-      try {
-        const res = await lookupSeedNacional(sedeId, normCed);
-        setNombreCompleto(res.data.nombre_completo);
-        setMensajeEstado(`CONTINGENCIA — Autocompletado desde Seed Nacional (${res.source}).`);
-        return;
-      } catch {
-        // Continúa a ingreso manual si no está en padrón
-      }
+      setNombreCompleto('');
+      setMensajeEstado('Visitante sin cita previa — Buscando datos...');
+      lookupSeedNacional(sedeId, normCed)
+        .then((res) => {
+          setNombreCompleto((prev) => (prev.trim() ? prev : res.data.nombre_completo));
+          setMensajeEstado('Visitante sin cita previa — Datos completados automáticamente.');
+        })
+        .catch(() => {
+          setMensajeEstado('Visitante sin cita previa — Ingrese el nombre completo manualmente.');
+        });
+      return;
     }
 
     setNombreCompleto('');
-    setMensajeEstado('CONTINGENCIA — Sin pre-registro ni coincidencia en padrón. Ingrese nombre.');
+    setMensajeEstado('Visitante sin cita previa — Ingrese el nombre completo manualmente.');
   };
+
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
 
   const handleConfirmEntrada = async (keepVehicleForCompanion = false) => {
     if (!sedeId || !cedula || !nombreCompleto.trim()) {
@@ -305,12 +360,17 @@ export const GaritaRapidaPage: React.FC = () => {
 
     const payload = {
       visita_id: visitaId,
+      pre_registro_id: matchedPreRegistroId || null,
       cedula,
       nombre_completo: nombreCompleto.trim().toUpperCase(),
       departamento_id: selectedDeptoId,
       sede_unidad_id: selectedUnidadId || null,
       anfitrion_nombre: anfitrionNombre || 'Oficina Receptora',
       motivo_categoria: motivo,
+      empresa_id: motivo === 'EMPRESA' && empresaId && empresaId !== '__CUSTOM__' ? empresaId : null,
+      empresa_procedencia: motivo === 'EMPRESA' ? empresaNombre.trim() : '',
+      familiar_de_empleado: motivo === 'MEDICA' ? familiarEmpleado.trim() : '',
+      parentesco: motivo === 'MEDICA' ? parentesco.trim() : '',
       origen: origenEntrada,
       carnet_id: carnetObj?.id || null,
       carnet_numero: carnetObj?.numero || null,
@@ -320,10 +380,9 @@ export const GaritaRapidaPage: React.FC = () => {
       rol_vehiculo: rolVehiculoFinal,
       grupo_vehiculo_id: gId,
       equipos_declarados: equipos,
+      ...(fotoBase64 ? { foto_base64: fotoBase64 } : {}),
     };
 
-    // Optimistic update en IndexedDB
-    await enqueueOutboxEvent(sedeId, 'CHECK_IN', payload);
     const nuevaActiva: GaritaVisitaActiva = {
       id: visitaId,
       codigo_visita: `OFF-${visitaId.slice(0, 6).toUpperCase()}`,
@@ -343,16 +402,17 @@ export const GaritaRapidaPage: React.FC = () => {
       equipos_declarados: equipos,
       hora_entrada: new Date().toISOString(),
     };
-    await putStoreItem('visitas_activas', nuevaActiva);
-    if (carnetObj) {
-      await putStoreItem('carnets_sede', { ...carnetObj, estado: 'ASIGNADO' });
-    }
 
-    if (navigator.onLine) {
-      flushOutbox(sedeId).then(refreshLocalState).catch(() => {});
+    // Actualización optimista inmediata en UI (<5ms) para máxima fluidez
+    setVisitasActivas((prev) => [nuevaActiva, ...prev]);
+    const preIdToDelete = matchedPreRegistroId;
+    if (preIdToDelete) {
+      setPreRegistros((prev) => prev.filter((p) => p.id !== preIdToDelete));
     }
-    await refreshLocalState();
-    notify('ok', `Entrada registrada (${payload.nombre_completo}) en cola/sync.`);
+    if (carnetObj) {
+      setCarnets((prev) => prev.map((c) => (c.id === carnetObj.id ? { ...c, estado: 'ASIGNADO' } : c)));
+    }
+    notify('ok', `Entrada registrada (${payload.nombre_completo}).`);
 
     if (keepVehicleForCompanion && gId) {
       setGrupoVehiculoId(gId);
@@ -361,12 +421,35 @@ export const GaritaRapidaPage: React.FC = () => {
       setNombreCompleto('');
       setSelectedCarnetId('');
       setScanValue('');
+      setShowFotoCapture(false);
+      setFotoPreview(null);
+      setFotoBase64(null);
       setSemaforo('AMARILLO');
       setMensajeEstado(`Agregando acompañante al vehículo ${payload.placa_vehiculo}`);
       scanInputRef.current?.focus();
     } else {
       resetFormToIdle();
     }
+
+    // Persistencia IndexedDB y sincronización Outbox en segundo plano sin bloquear al operador
+    (async () => {
+      try {
+        await enqueueOutboxEvent(sedeId, 'CHECK_IN', payload);
+        await putStoreItem('visitas_activas', nuevaActiva);
+        if (preIdToDelete) {
+          await deleteStoreItem('pre_registros', preIdToDelete);
+        }
+        if (carnetObj) {
+          await putStoreItem('carnets_sede', { ...carnetObj, estado: 'ASIGNADO' });
+        }
+        if (navigator.onLine) {
+          await flushOutbox(sedeId);
+        }
+        await refreshLocalState();
+      } catch {
+        // Silencioso en segundo plano
+      }
+    })();
   };
 
   const handleConfirmSalida = async (conIncidenciaCarnet = false) => {
@@ -454,6 +537,19 @@ export const GaritaRapidaPage: React.FC = () => {
           <Button variant="secondary" size="sm" leftIcon={<RefreshCw className="w-3.5 h-3.5" />} onClick={syncNow} isLoading={syncing}>
             Sync Now
           </Button>
+          {visitasActivas.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<LogOut className="w-3.5 h-3.5" />}
+              onClick={() => {
+                setCierreIds(visitasActivas.map((v) => v.id));
+                setIsCierreJornadaOpen(true);
+              }}
+            >
+              Cierre Jornada ({visitasActivas.length})
+            </Button>
+          )}
         </div>
       </div>
 
@@ -472,13 +568,177 @@ export const GaritaRapidaPage: React.FC = () => {
           <Button type="submit" variant="primary">
             Validar (Enter)
           </Button>
+          <div className="flex items-center">
+            <HelpTooltip
+              title="Escaneo Omnicanal"
+              text="Escriba o escanee la cédula, QR de cita o número de carnet. Use F2 para volver al inicio y F4 para Salida Rápida."
+              position="left"
+            />
+          </div>
           {mode !== 'IDLE' && (
             <Button type="button" variant="secondary" onClick={resetFormToIdle}>
               Limpiar (F2)
             </Button>
           )}
         </form>
+        <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+          <span><kbd className="px-1.5 py-0.5 rounded border bg-slate-50 font-mono">Enter</kbd> Validar cédula / QR / carnet</span>
+          <span><kbd className="px-1.5 py-0.5 rounded border bg-slate-50 font-mono">F2</kbd> Limpiar / Nuevo</span>
+          <span><kbd className="px-1.5 py-0.5 rounded border bg-slate-50 font-mono">F4</kbd> Modo Salida</span>
+        </div>
       </Card>
+
+      {mode === 'IDLE' && (
+        <div className="space-y-4">
+          {/* KPIs rápidos de garita */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">Citas Hoy</div>
+                <div className="text-xl font-extrabold text-slate-900">{preRegistros.length}</div>
+              </div>
+              <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
+                <UserPlus className="w-5 h-5" />
+              </div>
+            </Card>
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">En Sede Ahora</div>
+                <div className="text-xl font-extrabold text-emerald-700">{visitasActivas.length}</div>
+              </div>
+              <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
+                <CheckCircle className="w-5 h-5" />
+              </div>
+            </Card>
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">Carnets Libres</div>
+                <div className="text-xl font-extrabold text-slate-900">
+                  {carnets.filter((c) => c.estado === 'DISPONIBLE').length}
+                </div>
+              </div>
+              <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
+                <CreditCard className="w-5 h-5" />
+              </div>
+            </Card>
+            <Card className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase font-semibold text-slate-400">Pend. Sincronizar</div>
+                <div className="text-xl font-extrabold text-slate-900">{outbox.length}</div>
+              </div>
+              <div className={`p-2 rounded-xl ${online ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-700'}`}>
+                {online ? <Wifi className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
+              </div>
+            </Card>
+          </div>
+
+          {/* Listas operativas de 1 clic */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Citas Pre-Registradas Hoy ({preRegistros.length})
+                </h3>
+                <Badge variant="info" size="sm">1 clic para ingresar</Badge>
+              </div>
+              {preRegistros.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">
+                  No hay citas pendientes para hoy en esta sede.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {preRegPagination.paginatedItems.map((pre) => (
+                    <div
+                      key={pre.id}
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{pre.nombre_completo}</div>
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          {pre.cedula} · {pre.departamento_nombre}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        onClick={() => handleOmnicanalLookup(undefined, pre.cedula)}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        Ingresar
+                      </Button>
+                    </div>
+                  ))}
+                  <PaginationBar
+                    page={preRegPagination.page}
+                    totalPages={preRegPagination.totalPages}
+                    totalItems={preRegPagination.totalItems}
+                    pageSize={preRegPagination.pageSize}
+                    pageSizeOptions={[5, 8, 15, 30]}
+                    onPageChange={preRegPagination.setPage}
+                    onPageSizeChange={preRegPagination.setPageSize}
+                    itemLabel="citas"
+                    className="mt-2"
+                  />
+                </div>
+              )}
+            </Card>
+
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Visitantes en Sede ({visitasActivas.length})
+                </h3>
+                <Badge variant="success" size="sm">Salida rápida</Badge>
+              </div>
+              {visitasActivas.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">
+                  No hay visitantes activos en instalaciones.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {activasPagination.paginatedItems.map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{v.nombre_completo}</div>
+                        <div className="text-[11px] text-slate-500 font-mono truncate">
+                          {v.cedula}
+                          {v.carnet_numero ? ` · Carnet ${v.carnet_numero}` : ''}
+                          {v.placa_vehiculo ? ` · 🚗 ${v.placa_vehiculo}` : ''}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        leftIcon={<LogOut className="w-3.5 h-3.5" />}
+                        onClick={() => handleOmnicanalLookup(undefined, v.cedula)}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        Salida
+                      </Button>
+                    </div>
+                  ))}
+                  <PaginationBar
+                    page={activasPagination.page}
+                    totalPages={activasPagination.totalPages}
+                    totalItems={activasPagination.totalItems}
+                    pageSize={activasPagination.pageSize}
+                    pageSizeOptions={[5, 8, 15, 30]}
+                    onPageChange={activasPagination.setPage}
+                    onPageSizeChange={activasPagination.setPageSize}
+                    itemLabel="visitantes"
+                    className="mt-2"
+                  />
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
+      )}
 
       {semaforo && (
         <div
@@ -496,84 +756,185 @@ export const GaritaRapidaPage: React.FC = () => {
       )}
 
       {mode === 'ENTRADA' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card className="p-4 space-y-3">
-            <h3 className="text-sm font-bold text-slate-800">1. Identidad del Visitante</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+          {/* Tarjeta 1: Identidad y Destino */}
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b" style={{ borderColor: 'var(--color-border)' }}>
+              <span
+                className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
+                style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)' }}
+              >
+                1
+              </span>
+              <h3 className="text-sm font-extrabold" style={{ color: 'var(--color-text-primary)' }}>
+                Identidad y Destino del Visitante
+              </h3>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input label="Cédula / DNI" value={cedula} onChange={(e) => setCedula(e.target.value)} required />
               <Input label="Nombre Completo" value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Oficina / Área Destino (1 toque)</label>
-              <div className="flex flex-wrap gap-1.5">
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+                Oficina / Área Destino (1 toque)
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {unidades.length > 0
-                  ? unidades.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => setSelectedUnidadId(u.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-                          selectedUnidadId === u.id
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {u.nombre_local}
-                      </button>
-                    ))
-                  : departamentos.map((d) => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => setSelectedDeptoId(d.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-                          selectedDeptoId === d.id
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {d.nombre}
-                      </button>
-                    ))}
+                  ? unidades.map((u) => {
+                      const active = selectedUnidadId === u.id;
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => setSelectedUnidadId(u.id)}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold border text-left transition-all truncate"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--color-primary)',
+                                  color: 'var(--color-text-on-primary)',
+                                  borderColor: 'var(--color-primary)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--color-surface)',
+                                  color: 'var(--color-text-primary)',
+                                  borderColor: 'var(--color-border)',
+                                }
+                          }
+                          title={u.nombre_local}
+                        >
+                          {u.nombre_local}
+                        </button>
+                      );
+                    })
+                  : departamentos.map((d) => {
+                      const active = selectedDeptoId === d.id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => setSelectedDeptoId(d.id)}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold border text-left transition-all truncate"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--color-primary)',
+                                  color: 'var(--color-text-on-primary)',
+                                  borderColor: 'var(--color-primary)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--color-surface)',
+                                  color: 'var(--color-text-primary)',
+                                  borderColor: 'var(--color-border)',
+                                }
+                          }
+                          title={d.nombre}
+                        >
+                          {d.nombre}
+                        </button>
+                      );
+                    })}
               </div>
             </div>
-            <div className="flex gap-2">
-              {(['PERSONAL', 'EMPRESA', 'MEDICA'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMotivo(m)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
-                    motivo === m ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
+
+            <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <label className="block text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+                Motivo de la Visita
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'PERSONAL', label: 'Personal' },
+                    { id: 'EMPRESA', label: 'Empresa' },
+                    { id: 'MEDICA', label: 'Médica' },
+                    { id: 'EX_TRABAJADOR', label: 'Ex-Trabajador' },
+                    { id: 'JUBILADO', label: 'Jubilado' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMotivo(m.id)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                      motivo === m.id ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {motivo === 'EMPRESA' && (
+                <div className="p-3 rounded-xl border bg-slate-50 border-slate-200 mt-2">
+                  <EmpresaAutocomplete
+                    sedeId={sedeId}
+                    empresas={empresas}
+                    empresaId={empresaId}
+                    empresaNombre={empresaNombre}
+                    onSelect={(id, nombre) => {
+                      setEmpresaId(id);
+                      setEmpresaNombre(nombre);
+                    }}
+                    onCreated={(created) => setEmpresas((prev) => [created, ...prev])}
+                    allowOfflineFallback
+                  />
+                </div>
+              )}
+
+              {motivo === 'MEDICA' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl border bg-slate-50 border-slate-200 mt-2">
+                  <Input
+                    label="Familiar del Empleado (Opcional)"
+                    placeholder="Nombre del trabajador"
+                    value={familiarEmpleado}
+                    onChange={(e) => setFamiliarEmpleado(e.target.value)}
+                  />
+                  <Input
+                    label="Parentesco (Opcional)"
+                    placeholder="Ej: Cónyuge, Hijo/a"
+                    value={parentesco}
+                    onChange={(e) => setParentesco(e.target.value)}
+                  />
+                </div>
+              )}
             </div>
           </Card>
 
-          <Card className="p-4 space-y-3">
-            <h3 className="text-sm font-bold text-slate-800">2. Carnet, Vehículo y Confirmación</h3>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                <CreditCard className="w-3.5 h-3.5" /> Carnet Disponible ({carnetsDisponibles.length})
-              </label>
-              <select
-                value={selectedCarnetId}
-                onChange={(e) => setSelectedCarnetId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+          {/* Tarjeta 2: Carnet, Vehículo y Confirmación */}
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b" style={{ borderColor: 'var(--color-border)' }}>
+              <span
+                className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
+                style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)' }}
               >
-                <option value="">-- Sin carnet / Pase directo --</option>
-                {carnetsDisponibles.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.numero}
-                  </option>
-                ))}
-              </select>
+                2
+              </span>
+              <h3 className="text-sm font-extrabold" style={{ color: 'var(--color-text-primary)' }}>
+                Carnet, Vehículo y Confirmación
+              </h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5 flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>
+                  <CreditCard className="w-3.5 h-3.5" /> Carnet Disponible ({carnetsDisponibles.length})
+                </label>
+                <select
+                  value={selectedCarnetId}
+                  onChange={(e) => setSelectedCarnetId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Sin carnet / Pase directo --</option>
+                  {carnetsDisponibles.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.numero}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <Input
                 label="Placa Vehículo (vacío = A pie)"
                 placeholder="Ej: AB123CD"
@@ -581,13 +942,104 @@ export const GaritaRapidaPage: React.FC = () => {
                 onChange={(e) => setPlacaVehiculo(e.target.value)}
                 leftIcon={<Car className="w-4 h-4 text-slate-400" />}
               />
-              <div className="flex items-end">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pb-2">
-                  <input type="checkbox" checked={equiposActivos} onChange={(e) => setEquiposActivos(e.target.checked)} />
-                  <Laptop className="w-4 h-4" /> Declarar equipos
-                </label>
-              </div>
             </div>
+
+            {/* Acciones opcionales limpias */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextConductor = rolVehiculo !== 'CONDUCTOR';
+                  setRolVehiculo(nextConductor ? 'CONDUCTOR' : 'N/A');
+                  if (nextConductor) setSelectedCarnetId('');
+                }}
+                className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  rolVehiculo === 'CONDUCTOR'
+                    ? 'bg-amber-50 border-amber-400 text-amber-800'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Car className="w-4 h-4" />
+                {rolVehiculo === 'CONDUCTOR' ? 'Conductor en espera (Sin carnet)' : 'Solo Conductor / Sin carnet'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEquiposActivos((v) => !v)}
+                className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  equiposActivos
+                    ? 'bg-blue-50 border-blue-400 text-blue-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Laptop className="w-4 h-4" />
+                {equiposActivos ? 'Equipos activados' : 'Declarar equipos'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFotoCapture((v) => !v)}
+                className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  fotoPreview || showFotoCapture
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Camera className="w-4 h-4" />
+                {fotoPreview ? 'Cambiar foto' : 'Tomar foto (Opcional)'}
+              </button>
+            </div>
+
+            {(showFotoCapture || fotoPreview) && (
+              <div className="p-3 rounded-xl border bg-slate-50 border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-primary" /> Fotografía del Visitante (Opcional)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 cursor-pointer hover:underline">
+                      <Upload className="w-3.5 h-3.5" /> Subir archivo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const dataUrl = await blobToDataUrl(file);
+                          setFotoPreview(dataUrl);
+                          setFotoBase64(dataUrl);
+                          setShowFotoCapture(false);
+                        }}
+                      />
+                    </label>
+                    {fotoPreview && (
+                      <button
+                        type="button"
+                        onClick={() => { setFotoPreview(null); setFotoBase64(null); }}
+                        className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline"
+                      >
+                        <X className="w-3.5 h-3.5" /> Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {fotoPreview ? (
+                  <div className="flex items-center gap-3">
+                    <img src={fotoPreview} alt="Foto visitante" className="w-20 h-20 rounded-xl object-cover border border-slate-300" />
+                    <span className="text-xs text-emerald-700 font-medium">Foto lista para adjuntar al ingreso.</span>
+                  </div>
+                ) : (
+                  <WebcamCapture
+                    onCapture={async (blob) => {
+                      const dataUrl = await blobToDataUrl(blob);
+                      setFotoPreview(dataUrl);
+                      setFotoBase64(dataUrl);
+                      setShowFotoCapture(false);
+                    }}
+                    onCancel={() => setShowFotoCapture(false)}
+                  />
+                )}
+              </div>
+            )}
 
             {placaVehiculo.trim() && (
               <div className="space-y-3 p-3 rounded-xl border bg-slate-50 border-slate-200">
@@ -622,8 +1074,8 @@ export const GaritaRapidaPage: React.FC = () => {
               />
             )}
 
-            <div className="flex flex-wrap gap-2 pt-2">
-              <Button variant="primary" onClick={() => handleConfirmEntrada(false)}>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <Button variant="primary" size="lg" className="flex-1 min-w-[180px]" onClick={() => handleConfirmEntrada(false)}>
                 Confirmar Entrada (10s)
               </Button>
               {placaVehiculo.trim() && (
@@ -632,7 +1084,7 @@ export const GaritaRapidaPage: React.FC = () => {
                   leftIcon={<UserPlus className="w-4 h-4" />}
                   onClick={() => handleConfirmEntrada(true)}
                 >
-                  + Agregar acompañante mismo vehículo
+                  + Agregar acompañante
                 </Button>
               )}
             </div>
@@ -684,6 +1136,110 @@ export const GaritaRapidaPage: React.FC = () => {
           </div>
         </Card>
       )}
+
+      {/* Modal: Cierre Masivo de Fin de Jornada */}
+      <Modal
+        isOpen={isCierreJornadaOpen}
+        onClose={() => setIsCierreJornadaOpen(false)}
+        title="Cierre Masivo de Fin de Jornada"
+        size="lg"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-slate-600">
+            Seleccione las visitas cuya salida desea registrar simultáneamente (carnets devueltos en mano o conductores retirándose al cierre del día).
+          </p>
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-700">
+              Seleccionadas: {cierreIds.length} de {visitasActivas.length}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="text-blue-600 font-semibold hover:underline"
+                onClick={() => setCierreIds(visitasActivas.map((v) => v.id))}
+              >
+                Seleccionar todas
+              </button>
+              <button
+                type="button"
+                className="text-slate-500 hover:underline"
+                onClick={() => setCierreIds([])}
+              >
+                Ninguna
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y border rounded-xl">
+            {visitasActivas.map((v) => {
+              const checked = cierreIds.includes(v.id);
+              return (
+                <label key={v.id} className="flex items-center justify-between gap-2 p-2.5 cursor-pointer hover:bg-slate-50">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        setCierreIds((prev) =>
+                          e.target.checked ? [...prev, v.id] : prev.filter((id) => id !== v.id)
+                        );
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{v.nombre_completo}</div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        {v.cedula}
+                        {v.placa_vehiculo ? ` · 🚗 ${v.placa_vehiculo}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge variant={v.carnet_numero ? 'info' : 'warning'} size="sm">
+                    {v.carnet_numero ? `Carnet ${v.carnet_numero}` : 'Sin carnet'}
+                  </Badge>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t">
+            <Button variant="secondary" type="button" onClick={() => setIsCierreJornadaOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              type="button"
+              disabled={cierreIds.length === 0}
+              leftIcon={<LogOut className="w-4 h-4" />}
+              onClick={async () => {
+                if (!sedeId || cierreIds.length === 0) return;
+                const ids = [...cierreIds];
+                setIsCierreJornadaOpen(false);
+                setVisitasActivas((prev) => prev.filter((v) => !ids.includes(v.id)));
+                notify('ok', `Cierre de jornada aplicado a ${ids.length} visitas.`);
+                await enqueueOutboxEvent(sedeId, 'CIERRE_GRUPAL', {
+                  visita_ids: ids,
+                  visita_id: ids[0],
+                  carnet_extraviado: false,
+                });
+                for (const vid of ids) {
+                  const target = visitasActivas.find((v) => v.id === vid);
+                  await deleteStoreItem('visitas_activas', vid);
+                  if (target?.carnet_id) {
+                    const c = carnets.find((x) => x.id === target.carnet_id);
+                    if (c) await putStoreItem('carnets_sede', { ...c, estado: 'DISPONIBLE' });
+                  }
+                }
+                if (navigator.onLine) {
+                  await flushOutbox(sedeId);
+                }
+                await refreshLocalState();
+              }}
+            >
+              Confirmar Cierre Masivo ({cierreIds.length})
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

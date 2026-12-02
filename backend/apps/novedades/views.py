@@ -530,51 +530,77 @@ class QRValidateView(APIView):
     """
     GET /api/sedes/{sede_id}/novedades/validate/{folio}/
     
-    Endpoint PÚBLICO para validación offline de QR.
-    Verifica JWT Ed25519 y compara seal_hash.
+    Valida QR Ed25519 (público con token) o verifica un folio cerrado (autenticado con permiso en la sede).
     """
-    authentication_classes = []
     permission_classes = [IsPublicQRValidation]
-    
+
     def get(self, request, sede_id=None, folio=None):
-        # Buscar turno por folio
+        qr_token = request.query_params.get('token') or request.headers.get('X-QR-Token')
+
+        if not qr_token:
+            user = getattr(request, 'user', None)
+            if not user or not user.is_authenticated:
+                return Response({"valid": False, "error": "AUTHENTICATION_REQUIRED"}, status=401)
+            is_global = getattr(user, 'rol_global', '') in ('super_admin', 'auditor_global')
+            has_sede_role = user.sedes_asignadas.filter(
+                sede_id=sede_id, rol__in=['seguridad', 'admin_sede', 'auditor_local']
+            ).exists()
+            if not (is_global or has_sede_role):
+                return Response({"valid": False, "error": "FORBIDDEN"}, status=403)
+
+        # Buscar turno por folio dentro de la sede
         try:
             turno = TurnoGuardia.objects.get(sede_id=sede_id, numero_folio=folio)
         except TurnoGuardia.DoesNotExist:
             return Response({"valid": False, "error": "FOLIO_NOT_FOUND"}, status=404)
-        
+
         if not turno.is_closed:
             return Response({"valid": False, "error": "TURNO_NOT_CLOSED"}, status=400)
-        
-        # Obtener JWT del query param o header
-        qr_token = request.query_params.get('token') or request.headers.get('X-QR-Token')
-        
+
+        turno_payload = TurnoGuardiaSerializer(turno).data
+
         if not qr_token:
-            return Response({"valid": False, "error": "MISSING_TOKEN"}, status=400)
-        
-        # Verificar JWT
-        result = HashService.verify_qr_offline(qr_token)
-        
-        if not result['valid']:
-            return Response({
-                "valid": False, 
-                "error": result['error'],
+            payload_res = {
+                "valid": True,
                 "folio": folio,
                 "seal_hash": turno.seal_hash,
+                "match": True,
+                "turno": turno_payload,
+            }
+            return Response({**payload_res, "data": payload_res})
+
+        result = HashService.verify_qr_offline(qr_token)
+        if not result['valid']:
+            return Response({
+                "valid": False,
+                "error": result['error'],
+                "folio": folio,
             }, status=400)
-        
-        # Comparar seal_hash
+
         payload = result['payload']
+        if payload.get('folio') != folio:
+            return Response({"valid": False, "error": "FOLIO_MISMATCH"}, status=400)
+        if str(payload.get('sede_id')) != str(sede_id):
+            return Response({"valid": False, "error": "SEDE_MISMATCH"}, status=400)
+
         seal_match = hmac.compare_digest(payload.get('seal', ''), turno.seal_hash)
-        
-        return Response({
-            "valid": seal_match,
+        if not seal_match:
+            return Response({
+                "valid": False,
+                "match": False,
+                "error": "SEAL_MISMATCH",
+                "folio": folio,
+            }, status=400)
+
+        payload_res = {
+            "valid": True,
             "folio": folio,
             "seal_hash": turno.seal_hash,
-            "payload_seal": payload.get('seal'),
-            "match": seal_match,
+            "match": True,
             "timestamp": payload.get('exp'),
-        })
+            "turno": turno_payload,
+        }
+        return Response({**payload_res, "data": payload_res})
 
 
 class ValidarQRPublicoView(APIView):
@@ -605,9 +631,9 @@ class ValidarQRPublicoView(APIView):
         if folio_payload != folio:
             return Response({"valid": False, "error": "FOLIO_MISMATCH"}, status=400)
         
-        # Buscar turno en BD
+        # Buscar turno en BD (usando all_objects para evitar filtrado por X-Sede-Id en endpoint público)
         try:
-            turno = TurnoGuardia.objects.get(sede_id=sede_id, numero_folio=folio)
+            turno = TurnoGuardia.all_objects.get(sede_id=sede_id, numero_folio=folio)
         except TurnoGuardia.DoesNotExist:
             return Response({"valid": False, "error": "FOLIO_NOT_FOUND"}, status=404)
         
@@ -615,6 +641,13 @@ class ValidarQRPublicoView(APIView):
             return Response({"valid": False, "error": "TURNO_NOT_CLOSED"}, status=400)
         
         seal_match = hmac.compare_digest(payload.get('seal', ''), turno.seal_hash)
+        if not seal_match:
+            return Response({
+                "valid": False,
+                "match": False,
+                "error": "SEAL_MISMATCH",
+                "folio": folio,
+            }, status=400)
         
         return Response({
             "valid": seal_match,
@@ -645,7 +678,7 @@ class CronogramaGuardiaViewSet(ViewSet):
     permission_classes = [HasNovedadesRole]
 
     def list(self, request, sede_id=None):
-        qs = CronogramaGuardia.objects.filter(sede_id=sede_id, activo=True).select_related('guardia_usuario')
+        qs = CronogramaGuardia.objects.filter(sede_id=sede_id, activo=True).select_related('guardia_usuario', 'puesto_area')
         fecha = request.query_params.get('fecha')
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
@@ -704,21 +737,130 @@ class CronogramaGuardiaViewSet(ViewSet):
 
         asignados_ahora = CronogramaGuardia.objects.filter(
             sede_id=sede_id, fecha=hoy, turno=turno_actual, activo=True
-        ).select_related('guardia_usuario')
+        ).select_related('guardia_usuario', 'puesto_area')
 
         programados_hoy = CronogramaGuardia.objects.filter(
             sede_id=sede_id, fecha=hoy, activo=True
-        ).select_related('guardia_usuario').order_by('turno', 'puesto')
+        ).select_related('guardia_usuario', 'puesto_area').order_by('turno', 'puesto')
+
+        from apps.tenants.models import AreaSede
+        areas = AreaSede.objects.filter(sede_id=sede_id, activo=True).order_by('nombre')
+        ahora_list = list(asignados_ahora)
+        puestos_cobertura = []
+        for area in areas:
+            match = next(
+                (
+                    g for g in ahora_list
+                    if g.puesto_area_id == area.id
+                    or (g.puesto or '').strip().lower() == area.nombre.strip().lower()
+                ),
+                None,
+            )
+            puestos_cobertura.append({
+                "id": str(area.id),
+                "nombre": area.nombre,
+                "codigo": area.codigo,
+                "descripcion": area.descripcion,
+                "guardia_actual": CronogramaGuardiaSerializer(match).data if match else None,
+            })
 
         return Response({
             "data": {
                 "fecha": hoy.isoformat(),
                 "turno_actual": turno_actual,
                 "turno_actual_display": dict(TurnoGuardia.TURNOS).get(turno_actual, turno_actual),
-                "en_turno_ahora": CronogramaGuardiaSerializer(asignados_ahora, many=True).data,
+                "en_turno_ahora": CronogramaGuardiaSerializer(ahora_list, many=True).data,
                 "programados_hoy": CronogramaGuardiaSerializer(programados_hoy, many=True).data,
+                "puestos_cobertura": puestos_cobertura,
             }
         })
+
+    @action(detail=False, methods=['get', 'post', 'delete'], url_path='puestos')
+    def puestos(self, request, sede_id=None):
+        """
+        Catálogo de puestos/puntos de vigilancia de la sede (AreaSede).
+        GET    /api/sedes/{sede_id}/novedades/cronograma/puestos/
+        POST   /api/sedes/{sede_id}/novedades/cronograma/puestos/  { nombre, descripcion? }
+        DELETE /api/sedes/{sede_id}/novedades/cronograma/puestos/?id=<uuid>
+        """
+        from apps.tenants.models import AreaSede
+        import re
+
+        if request.method == 'GET':
+            areas = AreaSede.objects.filter(sede_id=sede_id, activo=True).order_by('nombre')
+            return Response({
+                "data": [
+                    {
+                        "id": str(a.id),
+                        "nombre": a.nombre,
+                        "codigo": a.codigo,
+                        "descripcion": a.descripcion,
+                    }
+                    for a in areas
+                ]
+            })
+
+        if request.method == 'POST':
+            nombre = ' '.join((request.data.get('nombre') or '').split())
+            descripcion = (request.data.get('descripcion') or '').strip()
+            if not nombre:
+                return Response(
+                    {"error": {"code": "VALIDATION_ERROR", "message": "El nombre del puesto es obligatorio."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            existing = AreaSede.objects.filter(sede_id=sede_id, nombre__iexact=nombre).first()
+            if existing:
+                if not existing.activo:
+                    existing.activo = True
+                    existing.descripcion = descripcion or existing.descripcion
+                    existing.save(update_fields=['activo', 'descripcion'])
+                return Response({
+                    "data": {
+                        "id": str(existing.id),
+                        "nombre": existing.nombre,
+                        "codigo": existing.codigo,
+                        "descripcion": existing.descripcion,
+                    }
+                }, status=status.HTTP_200_OK)
+
+            base_code = re.sub(r'[^A-Z0-9]+', '_', nombre.upper()).strip('_')[:15] or 'PUESTO'
+            codigo = base_code
+            idx = 1
+            while AreaSede.objects.filter(sede_id=sede_id, codigo=codigo).exists():
+                idx += 1
+                codigo = f"{base_code[:12]}_{idx}"
+            area = AreaSede.objects.create(
+                sede_id=sede_id,
+                nombre=nombre,
+                codigo=codigo,
+                descripcion=descripcion,
+                activo=True,
+            )
+            return Response({
+                "data": {
+                    "id": str(area.id),
+                    "nombre": area.nombre,
+                    "codigo": area.codigo,
+                    "descripcion": area.descripcion,
+                }
+            }, status=status.HTTP_201_CREATED)
+
+        # DELETE
+        puesto_id = request.query_params.get('id') or request.data.get('id')
+        if not puesto_id:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Debe indicar el id del puesto."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        area = AreaSede.objects.filter(id=puesto_id, sede_id=sede_id, activo=True).first()
+        if not area:
+            return Response(
+                {"error": {"code": "NOT_FOUND", "message": "Puesto no encontrado."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        area.activo = False
+        area.save(update_fields=['activo'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=['get'], url_path='guardias')
     def guardias(self, request, sede_id=None):

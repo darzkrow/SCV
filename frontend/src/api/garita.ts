@@ -78,6 +78,7 @@ export interface GaritaBundle {
   departamentos: Array<{ id: string; sede_id: string; nombre: string }>;
   seed_local: SeedNacionalRecord[];
   vehiculos_catalogo?: VehiculoCatalogoResponse;
+  empresas?: Array<{ id: string; nombre: string; rif?: string }>;
 }
 
 export interface OutboxEventoPayload {
@@ -101,6 +102,7 @@ export interface KpisResumen {
   tiempo_excedido: number;
   alerta_estadia_activa?: boolean;
   tiempo_max_visita_min?: number;
+  por_motivo_hoy?: Record<string, number>;
 }
 
 export const getGaritaBundle = async (sedeId: string): Promise<GaritaBundle> => {

@@ -9,6 +9,10 @@ export interface Usuario {
   username: string;
   email: string;
   nombre_completo?: string;
+  cargo?: string;
+  jefe_inmediato?: string | null;
+  jefe_inmediato_id?: string | null;
+  jefe_inmediato_nombre?: string | null;
   rol_global: RolGlobal;
   departamento?: string | null;
   departamento_id?: string | null;
@@ -51,6 +55,9 @@ export interface SedeAsignada {
   sede_principal_id?: string | null;
   prefijo_carnet?: string;
   rol: RolSede;
+  sede_unidad_id?: string | null;
+  sede_unidad_nombre?: string | null;
+  piso_ubicacion?: string | null;
   es_sede_principal?: boolean;
 }
 
@@ -332,24 +339,35 @@ export interface UsuarioSede {
   creado_en?: string;
 }
 
+export interface UsuarioSedeInput {
+  sede_id: string;
+  rol: string;
+  sede_unidad_id?: string | null;
+  tipo_alcance?: string;
+}
+
 export interface UsuarioCreate {
   username: string;
   email: string;
   nombre_completo: string;
+  cargo?: string;
+  jefe_inmediato?: string | null;
   rol_global: string;
   departamento?: string | null;
   password: string;
-  sedes?: Array<{ sede_id: string; rol: string }>;
+  sedes?: UsuarioSedeInput[];
 }
 
 export interface UsuarioUpdate {
   email?: string;
   nombre_completo?: string;
+  cargo?: string;
+  jefe_inmediato?: string | null;
   rol_global?: string;
   departamento?: string | null;
   is_active?: boolean;
   is_staff?: boolean;
-  sedes?: Array<{ sede_id: string; rol: string }>;
+  sedes?: UsuarioSedeInput[];
 }
 
 // ==============================================================================

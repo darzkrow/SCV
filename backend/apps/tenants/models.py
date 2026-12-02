@@ -176,6 +176,15 @@ class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
     username = models.CharField(max_length=50, unique=True, verbose_name='Usuario')
     email = models.EmailField(max_length=150, unique=True, verbose_name='Correo Electrónico')
     nombre_completo = models.CharField(max_length=150, blank=True, verbose_name='Nombre Completo')
+    cargo = models.CharField(max_length=120, blank=True, default='', verbose_name='Cargo')
+    jefe_inmediato = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='subordinados',
+        verbose_name='Jefe Inmediato (Anfitrión)',
+    )
     rol_global = models.CharField(
         max_length=20,
         choices=ROLES_GLOBALES,

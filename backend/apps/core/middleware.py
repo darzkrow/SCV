@@ -96,6 +96,7 @@ class SedeEnforcementMiddleware:
         '/api/org/branding/',
         '/api/usuarios/',
         '/api/organizacion/',
+        '/api/novedades/validate/',
         '/admin/',
         '/static/',
         '/metrics/',  # Prometheus metrics endpoint

@@ -245,7 +245,12 @@ class Command(BaseCommand):
                         ('FIN', 'Administración y Finanzas', 'FIN', 'Administración - Taquilla Proveedores', 'Piso 2'),
                         ('OTEC', 'Oficina de Tecnología', 'OTEC', 'Tecnología - Centro de Datos', 'Piso 3'),
                     ],
-                    [('GAR-ADM', 'Garita Principal Administrativa'), ('LOB-ADM', 'Lobby Ejecutivo')],
+                    [
+                        ('GAR-ADM', 'Garita Principal Administrativa'),
+                        ('LOB-ADM', 'Recepción / Lobby Ejecutivo'),
+                        ('SOT-ADM', 'Sótano / Estacionamiento'),
+                        ('GAR1-ADM', 'Garita 1 - Entrada Estacionamiento'),
+                    ],
                 ),
                 (
                     sede_ope,
@@ -257,7 +262,12 @@ class Command(BaseCommand):
                         ('RRHH', 'Recursos Humanos Operativo', 'RRHH', 'RRHH - Oficina Desconcentrada Operativa', 'Piso 1'),
                         ('OTEC', 'Telemetría y SCADA', 'OTEC', 'Tecnología - Unidad SCADA', 'Piso 2'),
                     ],
-                    [('GAR-OPE', 'Garita Operativa Portón 1'), ('PAT-OPE', 'Patio de Maniobras')],
+                    [
+                        ('GAR-OPE', 'Garita Operativa Portón 1'),
+                        ('REC-OPE', 'Recepción Operativa'),
+                        ('PAT-OPE', 'Patio de Maniobras'),
+                        ('EST-OPE', 'Garita Entrada Estacionamiento'),
+                    ],
                 ),
             ]
 
@@ -276,8 +286,12 @@ class Command(BaseCommand):
                     ConfiguracionSede.objects.update_or_create(
                         sede=sede, clave=cfg_k, defaults={'valor': cfg_v, 'descripcion': cfg_desc}
                     )
+                sede_areas_map = {}
                 for a_cod, a_nom in area_sede_list:
-                    AreaSede.objects.get_or_create(sede=sede, codigo=a_cod, defaults={'nombre': a_nom, 'activo': True})
+                    a_obj, _ = AreaSede.objects.get_or_create(
+                        sede=sede, codigo=a_cod, defaults={'nombre': a_nom, 'activo': True}
+                    )
+                    sede_areas_map[a_cod] = a_obj
 
                 deptos = []
                 unidades = []
@@ -529,12 +543,23 @@ class Command(BaseCommand):
                         ent.is_locked = True
                         ent.save(update_fields=['entry_hash', 'is_locked'])
 
-                for tr, g_usr, g_nom, g_dni, g_tel, puesto in [
-                    ('manana', seg_u, seg_u.nombre_completo, 'V-18000002', '+584141234567', area_sede_list[0][1]),
-                    ('tarde', None, 'Sargento Luis Márquez', 'V-16543210', '+584129876543', area_sede_list[0][1]),
-                    ('noche', None, 'Oficial José Gregorio Rivas', 'V-19222333', '+584165554433', area_sede_list[0][1]),
+                puesto_0 = area_sede_list[0]
+                puesto_1 = area_sede_list[1] if len(area_sede_list) > 1 else puesto_0
+                puesto_2 = area_sede_list[2] if len(area_sede_list) > 2 else puesto_0
+                puesto_3 = area_sede_list[3] if len(area_sede_list) > 3 else puesto_0
+
+                for tr, g_usr, g_nom, g_dni, g_tel, p_tuple in [
+                    ('manana', seg_u, seg_u.nombre_completo, 'V-18000002', '+584141234567', puesto_0),
+                    ('manana', None, 'César Ramírez', 'V-17234561', '+584142223344', puesto_2),
+                    ('manana', None, 'Carlos Mendoza', 'V-19345672', '+584123334455', puesto_1),
+                    ('manana', None, 'Juan Pérez', 'V-20456783', '+584164445566', puesto_3),
+                    ('tarde', None, 'Sargento Luis Márquez', 'V-16543210', '+584129876543', puesto_0),
+                    ('tarde', None, 'César Ramírez', 'V-17234561', '+584142223344', puesto_2),
+                    ('tarde', None, 'Carlos Mendoza', 'V-19345672', '+584123334455', puesto_1),
+                    ('noche', None, 'Oficial José Gregorio Rivas', 'V-19222333', '+584165554433', puesto_0),
                 ]:
-                    CronogramaGuardia.objects.get_or_create(
+                    p_area = sede_areas_map.get(p_tuple[0])
+                    CronogramaGuardia.objects.update_or_create(
                         sede=sede,
                         fecha=hoy,
                         turno=tr,
@@ -543,8 +568,9 @@ class Command(BaseCommand):
                             'guardia_usuario': g_usr,
                             'guardia_dni': g_dni,
                             'guardia_telefono': g_tel,
-                            'puesto': puesto,
-                            'observaciones': 'Turno activo de guardia.',
+                            'puesto_area': p_area,
+                            'puesto': p_tuple[1],
+                            'observaciones': f'Cobertura en {p_tuple[1]}.',
                             'activo': True,
                             'creado_por': seg_u,
                         },
@@ -589,6 +615,35 @@ class Command(BaseCommand):
                 'area': area_map['RRHH'],
             },
         )
+
+        # Usuarios estándar de acceso rápido / demostración por rol (para LoginPage)
+        demo_users = [
+            ('admin_cen', 'Admin123!', 'Administrador Sede Central', 'por_sede', 'admin_sede', sede_adm),
+            ('recepcion_cen', 'Recepcion123!', 'Operador de Recepción', 'por_sede', 'recepcion', sede_adm),
+            ('seguridad_cen', 'Seguridad123!', 'Oficial de Seguridad', 'por_sede', 'seguridad', sede_adm),
+            ('auditor_cen', 'Auditor123!', 'Auditor Local de Sede', 'por_sede', 'auditor_local', sede_adm),
+            ('anfitrion_cen', 'Anfitrion123!', 'Anfitrión de Gerencia', 'por_sede', 'anfitrion', sede_adm),
+            ('auditor_global', 'AuditorGlobal123!', 'Auditor Global Corporativo', 'auditor_global', None, None),
+        ]
+        for uname, upass, unom, rglobal, rsede, target_sede in demo_users:
+            u_obj, _ = Usuario.objects.update_or_create(
+                username=uname,
+                defaults={
+                    'email': f'{uname}@hidroven.gob.ve',
+                    'nombre_completo': unom,
+                    'rol_global': rglobal,
+                    'organizacion': org,
+                    'is_active': True,
+                },
+            )
+            u_obj.set_password(upass)
+            u_obj.save(update_fields=['password'])
+            if target_sede and rsede:
+                UsuarioSede.objects.update_or_create(
+                    usuario=u_obj,
+                    sede=target_sede,
+                    defaults={'rol': rsede, 'tipo_alcance': 'SEDE'},
+                )
 
         # Catálogo estructurado de vehículos (Tipo -> Marca -> Modelo)
         catalogo_vehiculos = {

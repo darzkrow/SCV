@@ -194,7 +194,6 @@ export const Select = forwardRef<SelectRef, SelectProps>(
               type="button"
               onClick={toggle}
               onKeyDown={handleKeyDown}
-              onBlur={handleBlur}
               aria-haspopup="listbox"
               aria-expanded={isOpen}
               aria-labelledby={label ? labelId : undefined}
@@ -264,7 +263,13 @@ export const Select = forwardRef<SelectRef, SelectProps>(
                     <button
                       key={option.value}
                       type="button"
-                      onClick={() => handleOptionClick(option.value)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        if (!option.disabled) handleOptionClick(option.value);
+                      }}
+                      onClick={() => {
+                        if (!option.disabled) handleOptionClick(option.value);
+                      }}
                       className={cn(
                         'w-full px-4 py-2.5 text-sm text-left transition-colors',
                         'flex items-center gap-2',

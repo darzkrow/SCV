@@ -3,6 +3,7 @@ from django.urls import path, include, re_path
 from django.http import JsonResponse
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from config.health import comprehensive_health_check, simple_health_check
+from apps.novedades.views import ValidarQRPublicoView
 
 urlpatterns = [
     # Prometheus metrics endpoint (exempt from auth)
@@ -28,6 +29,12 @@ urlpatterns = [
     path('api/sedes/<uuid:sede_id>/estacionamiento/', include('apps.parking.urls')),
     path('api/sedes/<uuid:sede_id>/auditoria/', include('apps.audit.urls')),
     path('api/sedes/<uuid:sede_id>/novedades/', include('apps.novedades.urls')),
+    path('api/novedades/validate/<str:folio>/', ValidarQRPublicoView.as_view(), name='novedades-qr-validate-public-global'),
     path('api/sedes/<uuid:sede_id>/notificaciones/', include('apps.notifications.urls')),
     path('api/branding/', include('apps.branding.urls')),
 ]
+
+handler400 = 'config.error_views.custom_400'
+handler403 = 'config.error_views.custom_403'
+handler404 = 'config.error_views.custom_404'
+handler500 = 'config.error_views.custom_500'

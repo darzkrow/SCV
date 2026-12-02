@@ -50,17 +50,30 @@ class EntradaNovedadSerializer(serializers.ModelSerializer):
         from apps.novedades.services.hash_service import HashService
         return HashService.verify_entry_integrity(obj)
     
+    def _sanitize_rich_html(self, value: str) -> str:
+        import re
+        cleaned = re.sub(r'(?is)<(script|style|iframe|object|embed)[^>]*>.*?</\1>', '', value or '')
+        cleaned = re.sub(r'(?i)\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', '', cleaned)
+        cleaned = re.sub(r'(?i)javascript:', '', cleaned)
+        return cleaned.strip()
+
     def validate_descripcion(self, value):
-        if len(value.strip()) < 10:
+        from django.utils.html import strip_tags
+        cleaned = self._sanitize_rich_html(value)
+        plain = strip_tags(cleaned).strip()
+        if len(plain) < 10:
             raise serializers.ValidationError("La descripción debe tener al menos 10 caracteres.")
-        if len(value) > 2000:
-            raise serializers.ValidationError("La descripción no puede exceder 2000 caracteres.")
-        return value.strip()
-    
+        if len(cleaned) > 5000:
+            raise serializers.ValidationError("La descripción no puede exceder 5000 caracteres.")
+        return cleaned
+
     def validate_acciones_tomadas(self, value):
-        if value and len(value) > 1000:
-            raise serializers.ValidationError("Las acciones tomadas no pueden exceder 1000 caracteres.")
-        return value
+        if not value:
+            return ''
+        cleaned = self._sanitize_rich_html(value)
+        if len(cleaned) > 2500:
+            raise serializers.ValidationError("Las acciones tomadas no pueden exceder 2500 caracteres.")
+        return cleaned
 
 
 class EntradaNovedadCreateSerializer(serializers.ModelSerializer):
@@ -259,6 +272,7 @@ class CronogramaGuardiaSerializer(serializers.ModelSerializer):
     """Serializer para Cronograma de Guardia (usuarios del sistema o vigilantes externos)."""
     turno_display = serializers.CharField(source='get_turno_display', read_only=True)
     guardia_usuario_username = serializers.CharField(source='guardia_usuario.username', read_only=True, default=None)
+    puesto_area_nombre = serializers.CharField(source='puesto_area.nombre', read_only=True, default=None)
 
     class Meta:
         model = CronogramaGuardia
@@ -266,7 +280,8 @@ class CronogramaGuardiaSerializer(serializers.ModelSerializer):
             'id', 'sede', 'fecha', 'turno', 'turno_display',
             'guardia_usuario', 'guardia_usuario_username',
             'guardia_nombre', 'guardia_dni', 'guardia_telefono',
-            'puesto', 'observaciones', 'activo', 'creado_en',
+            'puesto_area', 'puesto_area_nombre', 'puesto',
+            'observaciones', 'activo', 'creado_en',
         ]
         read_only_fields = ['id', 'sede', 'creado_en']
 
@@ -285,4 +300,7 @@ class CronogramaGuardiaSerializer(serializers.ModelSerializer):
                 'guardia_telefono': 'El número de teléfono del guardia es obligatorio.'
             })
         attrs['guardia_telefono'] = telefono
+        puesto_area = attrs.get('puesto_area', getattr(self.instance, 'puesto_area', None))
+        if puesto_area:
+            attrs['puesto'] = puesto_area.nombre
         return attrs

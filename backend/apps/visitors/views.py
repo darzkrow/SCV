@@ -150,7 +150,7 @@ class PreRegistroView(APIView):
     """
     parser_classes = [JSONParser]
     permission_classes = [IsAuthenticated, HasSedePermission]
-    permission_map = {'post': ['visitantes.crear']}
+    permission_map = {'post': ['visitantes.crear', 'visitantes.preregistrar']}
     
     def post(self, request, sede_id):
         # Validar sede
@@ -243,13 +243,21 @@ class PreRegistroView(APIView):
                         )
                         empresa_nombre = empresa_obj.nombre
 
+                anfitrion_resuelto = (data.get('anfitrion_nombre') or '').strip()
+                if not anfitrion_resuelto:
+                    if getattr(request.user, 'jefe_inmediato_id', None) and request.user.jefe_inmediato:
+                        jefe = request.user.jefe_inmediato
+                        anfitrion_resuelto = (jefe.nombre_completo or jefe.username).strip()
+                    else:
+                        anfitrion_resuelto = (request.user.nombre_completo or request.user.username).strip()
+
                 # Crear Visita (sin carnet ni puesto; se asignan en Recepción durante Check-in)
                 visita = Visita.objects.create(
                     sede=sede,
                     sede_unidad=sede_unidad,
                     visitante=visitante,
                     departamento=departamento,
-                    anfitrion_nombre=data['anfitrion_nombre'],
+                    anfitrion_nombre=anfitrion_resuelto,
                     motivo_categoria=data.get('motivo_categoria', 'PERSONAL'),
                     empresa=empresa_obj,
                     empresa_procedencia=empresa_nombre,
@@ -348,12 +356,17 @@ class CheckInView(APIView):
         
         try:
             with transaction.atomic():
-                # Bloquear y obtener carnet con select_for_update(nowait=True)
+                # Bloquear y obtener carnet con select_for_update(nowait=True) si aplica
                 carnet_obj = data.get('carnet')
-                carnet_pk = carnet_obj.id if carnet_obj else data['carnet_id']
-                carnet = Carnet.objects.select_for_update(nowait=True).get(
-                    id=carnet_pk, sede_id=sede_id, estado='DISPONIBLE', activo=True
-                )
+                carnet = None
+                if carnet_obj:
+                    carnet = Carnet.objects.select_for_update(nowait=True).get(
+                        id=carnet_obj.id, sede_id=sede_id, estado='DISPONIBLE', activo=True
+                    )
+                elif data.get('carnet_id'):
+                    carnet = Carnet.objects.select_for_update(nowait=True).get(
+                        id=data['carnet_id'], sede_id=sede_id, estado='DISPONIBLE', activo=True
+                    )
                 
                 # Procesar foto opcional: sanitizar y cifrar si se envió
                 visitante = visita.visitante
@@ -385,21 +398,25 @@ class CheckInView(APIView):
                 visita.estado = 'EN_INSTALACIONES'
                 visita.hora_entrada = timezone.now()
                 visita.carnet = carnet
-                visita.hora_asignacion_carnet = timezone.now()
+                visita.hora_asignacion_carnet = timezone.now() if carnet else None
                 if data.get('tipo_ingreso'):
                     visita.tipo_ingreso = data['tipo_ingreso']
+                if data.get('rol_vehiculo'):
+                    visita.rol_vehiculo = data['rol_vehiculo']
                 if data.get('observaciones_recepcion'):
                     visita.observaciones_recepcion = data['observaciones_recepcion']
                 if data.get('observaciones_seguridad'):
                     visita.observaciones_seguridad = data['observaciones_seguridad']
                 visita.save(update_fields=[
                     'estado', 'hora_entrada', 'carnet', 'hora_asignacion_carnet',
-                    'tipo_ingreso', 'observaciones_recepcion', 'observaciones_seguridad', 'actualizado_en'
+                    'tipo_ingreso', 'rol_vehiculo', 'observaciones_recepcion', 'observaciones_seguridad', 'actualizado_en'
                 ])
                 
-                # Actualizar Carnet
-                carnet.estado = 'ASIGNADO'
-                carnet.save(update_fields=['estado', 'actualizado_en'])
+                # Actualizar Carnet y alerta solo si se asignó carnet físico
+                if carnet:
+                    carnet.estado = 'ASIGNADO'
+                    carnet.save(update_fields=['estado', 'actualizado_en'])
+                    programar_alerta_carnet(visita, carnet)
                 
                 # Estacionamiento si es vehicular
                 if visita.tipo_ingreso == 'VEHICULAR':
@@ -415,9 +432,6 @@ class CheckInView(APIView):
                         estado='OCUPADO',
                     )
                 
-                # Programar alerta en Redis ZSET
-                programar_alerta_carnet(visita, carnet)
-                
                 # Auditoría
                 log_audit(
                     request,
@@ -428,8 +442,8 @@ class CheckInView(APIView):
                     datos_nuevos={
                         'estado': visita.estado,
                         'hora_entrada': visita.hora_entrada.isoformat(),
-                        'carnet_numero': carnet.numero,
-                        'carnet_id': str(carnet.id),
+                        'carnet_numero': carnet.numero if carnet else 'SIN_CARNET',
+                        'carnet_id': str(carnet.id) if carnet else None,
                     }
                 )
                 
@@ -467,6 +481,8 @@ class CheckInView(APIView):
                 
                 # Respuesta
                 visita.refresh_from_db()
+                from apps.notifications.webpush import notificar_llegada_en_sede
+                notificar_llegada_en_sede(visita)
                 response_serializer = VisitaSerializer(visita)
                 return Response({"data": response_serializer.data}, status=status.HTTP_200_OK)
                 
@@ -522,9 +538,40 @@ class CheckOutView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         if not visita.carnet:
-            return Response({
-                "error": {"code": "NO_CARNET", "message": "La visita no tiene carnet asignado.", "details": []}
-            }, status=status.HTTP_400_BAD_REQUEST)
+            # Permitir salida de visitas sin carnet (ej. conductores en área externa/estacionamiento)
+            with transaction.atomic():
+                now = timezone.now()
+                datos_anteriores_visita = {
+                    'estado': visita.estado,
+                    'hora_salida': visita.hora_salida,
+                }
+                visita.estado = 'FINALIZADA'
+                visita.hora_salida = now
+                visita.cerrado_por = request.user
+                visita.save(update_fields=['estado', 'hora_salida', 'cerrado_por', 'actualizado_en'])
+
+                est = getattr(visita, 'estacionamiento', None)
+                if est and est.estado == 'OCUPADO':
+                    est.estado = 'LIBERADO'
+                    est.hora_liberacion = now
+                    est.save(update_fields=['estado', 'hora_liberacion', 'actualizado_en'])
+
+                log_audit(
+                    request,
+                    action=AuditAction.CHECK_OUT,
+                    entidad=AuditEntity.VISITA,
+                    entidad_id=visita.id,
+                    datos_anteriores=datos_anteriores_visita,
+                    datos_nuevos={
+                        'estado': visita.estado,
+                        'hora_salida': now.isoformat(),
+                        'carnet_estado_final': 'SIN_CARNET',
+                        'cerrado_por': request.user.username if request.user.is_authenticated else 'system',
+                    }
+                )
+                update_active_visitas(sede_id, Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').count())
+                visita.refresh_from_db()
+                return Response({"data": VisitaSerializer(visita).data}, status=status.HTTP_200_OK)
         
         serializer = CheckOutSerializer(data=request.data, context={'request': request, 'sede_id': str(sede_id), 'visita_id': str(visita.id)})
         if not serializer.is_valid():
@@ -573,6 +620,24 @@ class CheckOutView(APIView):
                         descripcion=data.get('incidente_descripcion', f"Carnet reportado como {estado_carnet}"),
                         severidad=severidad_map.get(estado_carnet, 'MEDIA'),
                         reportado_por=request.user if request.user.is_authenticated else None,
+                    )
+
+                    # Asiento automático inmutable en Libro de Novedades del turno activo
+                    from apps.novedades.services.turno_service import TurnoService
+                    inv = TurnoService.obtener_inventario_carnets(str(sede_id))
+                    motivo_txt = data.get('incidente_descripcion') or f"Carnet reportado como {estado_carnet}"
+                    TurnoService.asentar_entrada_automatica(
+                        sede_id=str(sede_id),
+                        usuario_id=str(request.user.id) if request.user.is_authenticated else None,
+                        tipo='incidente',
+                        severidad='critico' if estado_carnet == 'EXTRAVIADO' else 'moderado',
+                        descripcion=(
+                            f"INCIDENCIA DE CARNET ({carnet.numero}): marcado como {estado_carnet} al registrar salida "
+                            f"de {visita.visitante.nombre_completo} ({visita.visitante.dni}). "
+                            f"Detalle: {motivo_txt}. "
+                            f"Inventario disponible actual: {inv['disponibles']} de {inv['total']} carnets activos."
+                        ),
+                        acciones_tomadas=f"Carnet {carnet.numero} bloqueado en inventario e incidente registrado.",
                     )
                 
                 # Actualizar Visita
@@ -671,8 +736,40 @@ class FotoVisitanteView(APIView):
     Auditoría: VIEW_SENSITIVE en Visitante.
     """
     ROLES_PERMITIDOS = ['recepcion', 'seguridad', 'admin_sede', 'super_admin']
+    parser_classes = [MultiPartParser, FormParser]
     permission_classes = [IsAuthenticated, HasSedePermission]
-    permission_map = {'get': ['visitantes.foto']}
+    permission_map = {
+        'get': ['visitantes.foto'],
+        'post': ['visitantes.crear', 'visitantes.checkin', 'visitantes.foto'],
+    }
+
+    def post(self, request, sede_id, id):
+        foto = request.FILES.get('foto')
+        if not foto:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Debe adjuntar una imagen en 'foto'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            visitante = Visitante.objects.get(id=id)
+        except Visitante.DoesNotExist:
+            return Response(
+                {"error": {"code": "NOT_FOUND", "message": "Visitante no encontrado."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            storage_path, file_hash = sanitizar_y_cifrar_foto(foto, str(visitante.id))
+            visitante.foto_storage_path = storage_path
+            visitante.foto_hash_sha256 = file_hash
+            visitante.foto_actualizada_en = timezone.now()
+            visitante.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'])
+            return Response({"data": {"visitante_id": str(visitante.id), "foto_actualizada": True}}, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.exception(f"Error guardando foto de visitante {id}: {e}")
+            return Response(
+                {"error": {"code": "INTERNAL_ERROR", "message": "No se pudo procesar la foto."}},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def get(self, request, sede_id, id):
         # Validar autenticación y RBAC

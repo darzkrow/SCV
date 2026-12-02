@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Button, Card, Input, Select, Badge, Modal, DataTable } from '../../design-system';
+import { RichTextEditor, sanitizeRichHtml, stripHtmlToText } from '../../components/ui/RichTextEditor';
 import {
   BookOpen,
   Plus,
@@ -19,6 +20,7 @@ import {
   Calendar,
   Users,
   Trash2,
+  MapPin,
 } from 'lucide-react';
 import {
   listTurnos,
@@ -37,13 +39,18 @@ import {
   listGuardiasSistema,
   createCronograma,
   deleteCronograma,
+  listPuestosVigilancia,
+  createPuestoVigilancia,
+  deletePuestoVigilancia,
   type CronogramaGuardiaItem,
   type EnTurnoResponse,
   type GuardiaSistema,
+  type PuestoVigilancia,
   type TurnoCodigo,
 } from '../../api/novedades';
 import type { TurnoGuardia, EntradaNovedad } from '../../types';
 import { swalConfirm, swalError, swalSuccess, swalToast } from '../../utils/swal';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 export const NovedadesPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
@@ -90,8 +97,14 @@ export const NovedadesPage: React.FC = () => {
   const [cronoNombre, setCronoNombre] = useState('');
   const [cronoDni, setCronoDni] = useState('');
   const [cronoTelefono, setCronoTelefono] = useState('');
+  const [cronoPuestoAreaId, setCronoPuestoAreaId] = useState('');
   const [cronoPuesto, setCronoPuesto] = useState('Garita Principal');
   const [cronoObs, setCronoObs] = useState('');
+  const [puestos, setPuestos] = useState<PuestoVigilancia[]>([]);
+  const [filtroPuesto, setFiltroPuesto] = useState('');
+  const [isPuestosModalOpen, setIsPuestosModalOpen] = useState(false);
+  const [nuevoPuestoNombre, setNuevoPuestoNombre] = useState('');
+  const [nuevoPuestoDesc, setNuevoPuestoDesc] = useState('');
 
   const showError = (err: any, fallback: string) => {
     const errData = err?.response?.data?.error;
@@ -164,14 +177,20 @@ export const NovedadesPage: React.FC = () => {
     if (!sedeId) return;
     setCronogramaLoading(true);
     try {
-      const [enTurnoData, listData, guardiasData] = await Promise.all([
+      const [enTurnoData, listData, guardiasData, puestosData] = await Promise.all([
         getEnTurno(sedeId),
         listCronograma(sedeId, fechaFilter ? { fecha: fechaFilter } : undefined),
         listGuardiasSistema(sedeId),
+        listPuestosVigilancia(sedeId),
       ]);
       setEnTurno(enTurnoData);
       setCronograma(listData);
       setGuardiasSistema(guardiasData);
+      setPuestos(puestosData);
+      if (puestosData.length > 0 && !cronoPuestoAreaId) {
+        setCronoPuestoAreaId(puestosData[0].id);
+        setCronoPuesto(puestosData[0].nombre);
+      }
     } catch (err) {
       console.error('Error cargando cronograma de guardia:', err);
     } finally {
@@ -216,6 +235,7 @@ export const NovedadesPage: React.FC = () => {
         guardia_nombre: nombreFinal,
         guardia_dni: cronoDni.trim(),
         guardia_telefono: cronoTelefono.trim(),
+        puesto_area: cronoPuestoAreaId && cronoPuestoAreaId !== '__CUSTOM__' ? cronoPuestoAreaId : null,
         puesto: cronoPuesto.trim() || 'Garita Principal',
         observaciones: cronoObs.trim(),
       });
@@ -249,6 +269,46 @@ export const NovedadesPage: React.FC = () => {
       await fetchCronogramaData(cronoFiltroFecha || undefined);
     } catch (err) {
       showError(err, 'No se pudo eliminar la asignación.');
+    }
+  };
+
+  const handleCrearPuesto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sedeId || !nuevoPuestoNombre.trim()) return;
+    setIsSubmitting(true);
+    try {
+      const created = await createPuestoVigilancia(sedeId, {
+        nombre: nuevoPuestoNombre.trim(),
+        descripcion: nuevoPuestoDesc.trim(),
+      });
+      setNuevoPuestoNombre('');
+      setNuevoPuestoDesc('');
+      setCronoPuestoAreaId(created.id);
+      setCronoPuesto(created.nombre);
+      showSuccess(`Puesto "${created.nombre}" agregado a la sede.`);
+      await fetchCronogramaData(cronoFiltroFecha || undefined);
+    } catch (err) {
+      showError(err, 'No se pudo crear el puesto de vigilancia.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleEliminarPuesto = async (id: string, nombre: string) => {
+    if (!sedeId) return;
+    const ok = await swalConfirm(
+      '¿Desactivar puesto?',
+      `Se quitará "${nombre}" de la lista de puestos activos.`,
+      'Sí, desactivar',
+      'warning'
+    );
+    if (!ok) return;
+    try {
+      await deletePuestoVigilancia(sedeId, id);
+      showSuccess(`Puesto "${nombre}" desactivado.`);
+      await fetchCronogramaData(cronoFiltroFecha || undefined);
+    } catch (err) {
+      showError(err, 'No se pudo desactivar el puesto.');
     }
   };
 
@@ -303,7 +363,11 @@ export const NovedadesPage: React.FC = () => {
 
   const handleCreateNovedad = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!descripcion.trim() || !currentTurno) return;
+    if (!currentTurno) return;
+    if (stripHtmlToText(descripcion).length < 10) {
+      showError(null, 'La descripción debe tener al menos 10 caracteres de texto.');
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMsg(null);
@@ -311,8 +375,8 @@ export const NovedadesPage: React.FC = () => {
       const formData = new FormData();
       formData.append('tipo', tipo);
       formData.append('severidad', severidad);
-      formData.append('descripcion', descripcion.trim());
-      formData.append('acciones_tomadas', acciones.trim());
+      formData.append('descripcion', sanitizeRichHtml(descripcion).trim());
+      formData.append('acciones_tomadas', sanitizeRichHtml(acciones).trim());
       formData.append('ubicacion', ubicacion.trim());
       if (reportaModo === 'vigilante' && reportadoPorNombre.trim()) {
         formData.append('reportado_por_nombre', reportadoPorNombre.trim());
@@ -342,16 +406,20 @@ export const NovedadesPage: React.FC = () => {
   const handleValidarQR = async () => {
     if (!currentTurno) return;
     try {
-      const token = prompt('Ingrese el token QR:');
-      if (!token) return;
-      const res = await validarQRTurno(sedeId, currentTurno.numero_folio, token);
+      const raw = prompt('Ingrese el token QR (opcional si desea validar solo el folio):');
+      if (raw === null) return;
+      const res = await validarQRTurno(sedeId, currentTurno.numero_folio, raw.trim() || undefined);
+      if (!res?.valid || !res?.match) {
+        showError(null, 'El sello QR no coincide o el folio no es válido.');
+        return;
+      }
       if (res.turno) {
         setCurrentTurno(res.turno);
         await fetchEntradas(res.turno.id);
       }
       setIsQRModalOpen(true);
     } catch (err) {
-      console.error('Error validando QR:', err);
+      showError(err, 'No se pudo validar el sello QR (verifique que el turno esté cerrado y el token sea válido).');
     }
   };
 
@@ -489,9 +557,11 @@ export const NovedadesPage: React.FC = () => {
       header: 'Descripción',
       minWidth: '280px',
       accessor: (row: EntradaNovedad) => (
-        <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
-          {row.descripcion}
-        </p>
+        <div
+          className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_blockquote]:italic"
+          style={{ color: 'var(--color-text-primary)' }}
+          dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(row.descripcion) }}
+        />
       ),
     },
     {
@@ -499,10 +569,12 @@ export const NovedadesPage: React.FC = () => {
       header: 'Acciones Tomadas',
       minWidth: '200px',
       accessor: (row: EntradaNovedad) =>
-        row.acciones_tomadas ? (
-          <p className="text-xs leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-            {row.acciones_tomadas}
-          </p>
+        stripHtmlToText(row.acciones_tomadas || '') ? (
+          <div
+            className="text-xs leading-relaxed [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4"
+            style={{ color: 'var(--color-text-secondary)' }}
+            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(row.acciones_tomadas || '') }}
+          />
         ) : (
           <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>—</span>
         ),
@@ -667,54 +739,41 @@ export const NovedadesPage: React.FC = () => {
       </div>
 
       {/* Banner: Guardia en Turno Ahora */}
-      <Card className="p-4 border-l-4" style={{ borderColor: 'var(--color-border)', borderLeftColor: 'var(--color-primary)' }}>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="p-2 rounded-xl" style={{ backgroundColor: 'var(--color-surface)' }}>
+      <Card className="p-4 border-l-4 space-y-3" style={{ borderColor: 'var(--color-border)', borderLeftColor: 'var(--color-primary)' }}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--color-border)' }}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-xl shrink-0" style={{ backgroundColor: 'var(--color-surface)' }}>
               <Users className="w-5 h-5" style={{ color: 'var(--color-primary)' }} />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
-                  Guardia en Turno Ahora
-                </span>
-                {enTurno && (
-                  <Badge variant="info" size="sm">
-                    {enTurno.turno_actual_display} · {formatDate(enTurno.fecha)}
-                  </Badge>
-                )}
-              </div>
-              {enTurno && enTurno.en_turno_ahora.length > 0 ? (
-                <div className="mt-1.5 flex flex-wrap gap-3">
-                  {enTurno.en_turno_ahora.map((g) => (
-                    <div
-                      key={g.id}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs"
-                      style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-                    >
-                      <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
-                        {g.guardia_nombre}
-                      </span>
-                      <span style={{ color: 'var(--color-text-tertiary)' }}>({g.puesto})</span>
-                      <a
-                        href={`tel:${g.guardia_telefono}`}
-                        className="inline-flex items-center gap-1 font-mono font-semibold hover:underline"
-                        style={{ color: 'var(--color-primary)' }}
-                      >
-                        <Phone className="w-3 h-3" /> {g.guardia_telefono}
-                      </a>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                  No hay guardias asignados en el cronograma para este turno.
-                </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
+                Guardia en Turno Ahora
+              </span>
+              <HelpTooltip
+                title="Cobertura por Puesto"
+                text="Muestra cada punto de vigilancia de la sede (Garita, Sótano, Recepción) y el vigilante asignado al turno actual. Puede asentar una novedad o asignar un puesto desde aquí."
+                position="bottom"
+              />
+              {enTurno && (
+                <Badge variant="info" size="sm">
+                  {enTurno.turno_actual_display} · {formatDate(enTurno.fecha)}
+                </Badge>
+              )}
+              {enTurno?.puestos_cobertura && enTurno.puestos_cobertura.length > 0 && (
+                <Badge
+                  variant={
+                    enTurno.puestos_cobertura.every((p) => p.guardia_actual) ? 'success' : 'warning'
+                  }
+                  size="sm"
+                >
+                  {enTurno.puestos_cobertura.filter((p) => p.guardia_actual).length}/
+                  {enTurno.puestos_cobertura.length} puestos cubiertos
+                </Badge>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <Button
               variant={activeTab === 'libro' ? 'primary' : 'secondary'}
               size="sm"
@@ -733,6 +792,117 @@ export const NovedadesPage: React.FC = () => {
             </Button>
           </div>
         </div>
+
+        {enTurno?.puestos_cobertura && enTurno.puestos_cobertura.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {enTurno.puestos_cobertura.map((p) => {
+              const g = p.guardia_actual;
+              return (
+                <div
+                  key={p.id}
+                  className="p-3.5 rounded-xl border text-xs flex flex-col justify-between gap-2.5 min-w-0 transition-shadow hover:shadow-sm"
+                  style={{
+                    backgroundColor: 'var(--color-surface)',
+                    borderColor: g ? 'var(--color-border)' : '#f59e0b',
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--color-primary)' }} />
+                      <span className="font-bold leading-snug break-words" style={{ color: 'var(--color-text-primary)' }}>
+                        {p.nombre}
+                      </span>
+                    </div>
+                    <span className="shrink-0 whitespace-nowrap">
+                      <Badge variant={g ? 'success' : 'warning'} size="sm">
+                        {g ? 'Cubierto' : 'Sin asignar'}
+                      </Badge>
+                    </span>
+                  </div>
+
+                  {g ? (
+                    <div className="space-y-2 pt-1 border-t" style={{ borderColor: 'var(--color-border)' }}>
+                      <div className="font-semibold truncate" style={{ color: 'var(--color-text-primary)' }} title={g.guardia_nombre}>
+                        {g.guardia_nombre}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <a
+                          href={`tel:${g.guardia_telefono}`}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold hover:underline whitespace-nowrap"
+                          style={{ color: 'var(--color-primary)' }}
+                        >
+                          <Phone className="w-3 h-3 shrink-0" /> {g.guardia_telefono}
+                        </a>
+                        {canCreateNovedad && currentTurno && !currentTurno.is_closed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUbicacion(p.nombre);
+                              setReportaModo('vigilante');
+                              setReportadoPorNombre(g.guardia_nombre);
+                              setReportadoPorDni(g.guardia_dni || '');
+                              setIsModalOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg font-semibold text-[11px] border hover:opacity-80 whitespace-nowrap shrink-0"
+                            style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                          >
+                            + Novedad
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: 'var(--color-border)' }}>
+                      <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                        Sin guardia en turno
+                      </span>
+                      {canCreateNovedad && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCronoPuestoAreaId(p.id);
+                            setCronoPuesto(p.nombre);
+                            setIsCronogramaModalOpen(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg font-semibold text-[11px] border hover:opacity-80 whitespace-nowrap shrink-0"
+                          style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                        >
+                          + Asignar
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : enTurno && enTurno.en_turno_ahora.length > 0 ? (
+          <div className="flex flex-wrap gap-3">
+            {enTurno.en_turno_ahora.map((g) => (
+              <div
+                key={g.id}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs"
+                style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
+              >
+                <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                  {g.guardia_nombre}
+                </span>
+                <span style={{ color: 'var(--color-text-tertiary)' }}>({g.puesto})</span>
+                <a
+                  href={`tel:${g.guardia_telefono}`}
+                  className="inline-flex items-center gap-1 font-mono font-semibold hover:underline"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  <Phone className="w-3 h-3" /> {g.guardia_telefono}
+                </a>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            No hay guardias asignados en el cronograma para este turno.
+          </p>
+        )}
       </Card>
 
       {activeTab === 'cronograma' ? (
@@ -775,14 +945,24 @@ export const NovedadesPage: React.FC = () => {
                 </Button>
               )}
               {canCreateNovedad && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<Plus className="w-4 h-4" />}
-                  onClick={() => setIsCronogramaModalOpen(true)}
-                >
-                  Asignar Guardia
-                </Button>
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<MapPin className="w-4 h-4" />}
+                    onClick={() => setIsPuestosModalOpen(true)}
+                  >
+                    Puestos ({puestos.length})
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="w-4 h-4" />}
+                    onClick={() => setIsCronogramaModalOpen(true)}
+                  >
+                    Asignar Guardia
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -892,12 +1072,58 @@ export const NovedadesPage: React.FC = () => {
       )}
 
       <div className="space-y-4">
+        {puestos.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold mr-1" style={{ color: 'var(--color-text-secondary)' }}>
+              Filtrar por puesto:
+            </span>
+            <button
+              type="button"
+              onClick={() => setFiltroPuesto('')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                !filtroPuesto ? 'bg-blue-600 text-white border-blue-600' : ''
+              }`}
+              style={filtroPuesto ? { borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' } : undefined}
+            >
+              Todos ({entradas.length})
+            </button>
+            {puestos.map((p) => {
+              const count = entradas.filter(
+                (e) => (e.ubicacion_nombre || '').toLowerCase() === p.nombre.toLowerCase()
+              ).length;
+              const active = filtroPuesto === p.nombre;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setFiltroPuesto(active ? '' : p.nombre)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    active ? 'bg-blue-600 text-white border-blue-600' : ''
+                  }`}
+                  style={!active ? { borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' } : undefined}
+                >
+                  {p.nombre} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
         {loading ? renderLoading() : entradas.length === 0 ? renderEmpty() : (
           <DataTable
             columns={entradaColumns}
-            data={entradas}
+            data={
+              filtroPuesto
+                ? entradas.filter((e) => (e.ubicacion_nombre || '').toLowerCase() === filtroPuesto.toLowerCase())
+                : entradas
+            }
             keyAccessor="id"
-            emptyMessage="No hay novedades asentadas en este turno."
+            emptyMessage="No hay novedades asentadas para este filtro."
+            pagination={{
+              enabled: true,
+              pageSize: 15,
+              showPageSize: true,
+              showTotal: true,
+            }}
           />
         )}
       </div>
@@ -1022,7 +1248,10 @@ export const NovedadesPage: React.FC = () => {
               required
             />
             <div className="flex flex-wrap gap-1.5">
-              {['Garita Principal', 'Portón Vehicular', 'Lobby', 'Perímetro', 'Estacionamiento'].map((u) => (
+              {(puestos.length > 0
+                ? puestos.map((p) => p.nombre)
+                : ['Garita Principal', 'Portón Vehicular', 'Recepción / Lobby', 'Sótano', 'Estacionamiento']
+              ).map((u) => (
                 <button
                   key={u}
                   type="button"
@@ -1036,25 +1265,23 @@ export const NovedadesPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-              Descripción de los Hechos (Inmutable tras confirmar)
-            </label>
-            <textarea
-              className="w-full h-24 p-3 rounded-lg border text-sm resize-y"
-              style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)' }}
-              placeholder="Describa con precisión qué sucedió..."
-              value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value)}
-              required
-            />
-          </div>
+          <RichTextEditor
+            label="Descripción de los Hechos (Inmutable tras confirmar)"
+            placeholder="Describa con precisión qué sucedió... Puede usar negritas, listas o citas."
+            value={descripcion}
+            onChange={setDescripcion}
+            minHeight="135px"
+            maxChars={4000}
+            required
+          />
 
-          <Input
+          <RichTextEditor
             label="Acciones Tomadas (Opcional)"
-            placeholder="Ej. Se notificó a la cuadrilla de guardia"
+            placeholder="Ej. Se notificó a la cuadrilla de guardia y se resguardó el área..."
             value={acciones}
-            onChange={(e) => setAcciones(e.target.value)}
+            onChange={setAcciones}
+            minHeight="90px"
+            maxChars={2000}
           />
 
           <div className="p-3 rounded-xl border text-xs" style={{ backgroundColor: 'var(--color-warning)', borderColor: 'var(--color-warning)', color: 'var(--color-text-on-warning)' }}>
@@ -1259,13 +1486,34 @@ export const NovedadesPage: React.FC = () => {
               onChange={(e) => setCronoTelefono(e.target.value)}
               required
             />
-            <Input
-              label="Puesto / Garita"
-              placeholder="Ej: Garita Principal"
-              value={cronoPuesto}
-              onChange={(e) => setCronoPuesto(e.target.value)}
+            <Select
+              label="Puesto / Punto de Vigilancia"
+              value={cronoPuestoAreaId || '__CUSTOM__'}
+              onChange={(val) => {
+                setCronoPuestoAreaId(val);
+                if (val === '__CUSTOM__') {
+                  setCronoPuesto('');
+                } else {
+                  const found = puestos.find((p) => p.id === val);
+                  if (found) setCronoPuesto(found.nombre);
+                }
+              }}
+              options={[
+                ...puestos.map((p) => ({ value: p.id, label: p.nombre })),
+                { value: '__CUSTOM__', label: '+ Otro puesto (escribir manual)' },
+              ]}
             />
           </div>
+
+          {(!puestos.length || cronoPuestoAreaId === '__CUSTOM__') && (
+            <Input
+              label="Nombre del Puesto / Garita"
+              placeholder="Ej: Sótano / Garita 1 Estacionamiento"
+              value={cronoPuesto}
+              onChange={(e) => setCronoPuesto(e.target.value)}
+              required
+            />
+          )}
 
           <Input
             label="Observaciones (Opcional)"
@@ -1283,6 +1531,74 @@ export const NovedadesPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={isPuestosModalOpen}
+        onClose={() => setIsPuestosModalOpen(false)}
+        title="Puestos y Puntos de Vigilancia de la Sede"
+        size="md"
+      >
+        <div className="space-y-4">
+          <form onSubmit={handleCrearPuesto} className="space-y-3 p-3 rounded-xl border" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Input
+                label="Nombre del Puesto / Punto"
+                placeholder="Ej: Sótano / Garita 1 Estacionamiento"
+                value={nuevoPuestoNombre}
+                onChange={(e) => setNuevoPuestoNombre(e.target.value)}
+                required
+              />
+              <Input
+                label="Referencia / Ubicación (Opcional)"
+                placeholder="Ej: Nivel -1, acceso vehicular"
+                value={nuevoPuestoDesc}
+                onChange={(e) => setNuevoPuestoDesc(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" leftIcon={<Plus className="w-4 h-4" />} isLoading={isSubmitting}>
+                Agregar Puesto
+              </Button>
+            </div>
+          </form>
+
+          <div className="space-y-2 max-h-64 overflow-y-auto">
+            {puestos.length === 0 ? (
+              <p className="text-xs text-center py-4" style={{ color: 'var(--color-text-tertiary)' }}>
+                No hay puestos registrados en esta sede.
+              </p>
+            ) : (
+              puestos.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs"
+                  style={{ borderColor: 'var(--color-border)' }}
+                >
+                  <div>
+                    <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--color-text-primary)' }}>
+                      <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
+                      {p.nombre}
+                    </div>
+                    {p.descripcion && (
+                      <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                        {p.descripcion}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleEliminarPuesto(p.id, p.nombre)}
+                    className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 transition-colors"
+                    title="Desactivar puesto"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       </Modal>
 
       {/* Modal Detalle del Asiento + Imprimir PDF */}
@@ -1339,17 +1655,27 @@ export const NovedadesPage: React.FC = () => {
                 <span className="block text-[11px] uppercase font-bold mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
                   Descripción de los Hechos
                 </span>
-                <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--color-text-primary)' }}>
-                  {selectedEntrada.descripcion}
-                </p>
+                <div
+                  className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-4 [&_blockquote]:pl-3 [&_blockquote]:italic"
+                  style={{ color: 'var(--color-text-primary)' }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedEntrada.descripcion) }}
+                />
               </div>
               <div className="pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
                 <span className="block text-[11px] uppercase font-bold mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
                   Acciones Tomadas
                 </span>
-                <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--color-text-secondary)' }}>
-                  {selectedEntrada.acciones_tomadas || 'Sin acciones adicionales registradas.'}
-                </p>
+                {stripHtmlToText(selectedEntrada.acciones_tomadas || '') ? (
+                  <div
+                    className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                    style={{ color: 'var(--color-text-secondary)' }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedEntrada.acciones_tomadas || '') }}
+                  />
+                ) : (
+                  <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    Sin acciones adicionales registradas.
+                  </p>
+                )}
               </div>
             </div>
 

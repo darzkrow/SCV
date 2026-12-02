@@ -20,6 +20,9 @@ import { ConfigPage } from './features/config/ConfigPage';
 import { OrganizationPage } from './features/organization/OrganizationPage';
 import { RolesAdminPage } from './features/roles-admin/RolesAdminPage';
 import { SedesPage } from './features/sedes/SedesPage';
+import { HelpCenterPage } from './features/help/HelpCenterPage';
+import { ErrorPage } from './features/errors/ErrorPage';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 export default function App() {
   return (
@@ -30,6 +33,7 @@ export default function App() {
           v7_relativeSplatPath: true,
         }}
       >
+      <ErrorBoundary>
       <Routes>
         {/* Ruta pública de acceso */}
         <Route path="/login" element={<LoginPage />} />
@@ -54,12 +58,19 @@ export default function App() {
             <Route path="/organizacion" element={<OrganizationPage />} />
             <Route path="/admin/roles" element={<RolesAdminPage />} />
             <Route path="/sedes" element={<SedesPage />} />
+            <Route path="/ayuda" element={<HelpCenterPage />} />
+            <Route path="/400" element={<ErrorPage code={400} />} />
+            <Route path="/403" element={<ErrorPage code={403} />} />
+            <Route path="/404" element={<ErrorPage code={404} />} />
+            <Route path="/500" element={<ErrorPage code={500} />} />
+            <Route path="*" element={<ErrorPage code={404} />} />
           </Route>
         </Route>
 
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        {/* Fallback para rutas no autenticadas */}
+        <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
+      </ErrorBoundary>
       </BrowserRouter>
     </ThemeProvider>
   );

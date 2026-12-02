@@ -1,6 +1,7 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { AppHeader } from './AppHeader';
+import { AppFooter } from './AppFooter';
 import { Sidebar } from './Sidebar';
 
 export const AppLayout: React.FC = () => {
@@ -15,15 +16,12 @@ export const AppLayout: React.FC = () => {
       <AppHeader />
       <div className="flex flex-1">
         <Sidebar />
-        <main
-          className="flex-1 p-6 overflow-y-auto max-w-7xl mx-auto w-full"
-          style={{
-            padding: 'var(--space-6)',
-            maxWidth: 'var(--container-max-width)',
-          }}
-        >
-          <Outlet />
-        </main>
+        <div className="flex-1 flex flex-col min-w-0">
+          <main className="flex-1 p-4 sm:p-6 overflow-y-auto w-full min-w-0">
+            <Outlet />
+          </main>
+          <AppFooter />
+        </div>
       </div>
     </div>
   );

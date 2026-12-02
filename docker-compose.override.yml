@@ -1,6 +1,7 @@
 # ==============================================================================
-# SCGV - Docker Compose Override for Local Development
-# Uso: docker compose -f docker-compose.full.yml -f docker-compose.override.yml up
+# SCGV - Docker Compose Override para Desarrollo Local (Hot-Reload)
+# Uso automático: docker compose up -d
+# Para producción (ignorar override): docker compose -f docker-compose.yml up -d
 # ==============================================================================
 
 services:

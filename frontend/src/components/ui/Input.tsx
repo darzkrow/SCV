@@ -63,9 +63,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
           id={inputId}
           type={type}
           onChange={handleChange}
-          className={`input ${leftIcon ? 'pl-10' : ''} ${rightIcon ? 'pr-10' : ''} ${error ? 'input-error' : ''} ${className}`}
+          className={`input ${error ? 'input-error' : ''} ${className}`}
           style={{
-            padding: 'var(--space-2) var(--space-3)',
+            paddingTop: 'var(--space-2)',
+            paddingBottom: 'var(--space-2)',
+            paddingLeft: leftIcon ? '2.5rem' : 'var(--space-3)',
+            paddingRight: rightIcon ? '2.5rem' : 'var(--space-3)',
             fontSize: 'var(--font-size-sm)',
             color: 'var(--color-text-primary)',
             backgroundColor: 'var(--color-surface-card)',

@@ -461,6 +461,8 @@ export const ParkingPage: React.FC = () => {
         await fetchBackendPuestos();
       } catch (err) {
         console.error('Error liberando en backend:', err);
+        alert('No se pudo liberar el puesto en el servidor.');
+        return;
       }
     }
     setLocalOcc((prev) => {
@@ -920,6 +922,12 @@ export const ParkingPage: React.FC = () => {
               setNewSubForm({ nombre: '', tipo: 'SOTANO', descripcion: '' });
               setShowNewSubModal(false);
               await handleSelectSub(created.id);
+            } catch (err: any) {
+              console.error('Error creando sub-estacionamiento:', err);
+              const detail =
+                err?.response?.data?.error?.message ||
+                (typeof err?.response?.data?.error === 'string' ? err.response.data.error : '');
+              alert(detail || 'No se pudo crear el sub-estacionamiento.');
             } finally {
               setSubSaving(false);
             }

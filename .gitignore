@@ -11,6 +11,8 @@
 *.key
 *.crt
 *.pfx
+*.p12
+*.jks
 docker/nginx/certs/*.pem
 docker/nginx/certs/*.crt
 docker/nginx/certs/*.key
@@ -50,6 +52,8 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 *.sqlite3
+backend/data/*.db
+backend/data/*.sqlite3
 backend/staticfiles/
 backend/static_root/
 backend/media/fotos/*
@@ -61,6 +65,7 @@ backend/media/*
 # --- TESTING Y LINTERS (PYTHON) ---
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 .tox/
 .nox/
@@ -83,10 +88,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# --- RUST ---
-target/
-rust-alertas/target/
-**/*.rs.bk
+# --- BINARIOS / ARTEFACTOS ---
 *.pdb
 
 # --- IDES, EDITORES Y SISTEMA OPERATIVO ---
@@ -135,10 +137,11 @@ frontend/.vitest/
 *.temp
 *.orig
 *.rej
-fix_*.py
-test_*.py
-test_*.ps1
-login*.json
+/fix_*.py
+/test_*.py
+/test_*.ps1
+/login*.json
+/backend_logs.txt
 
 # --- LOGS ---
 *.log

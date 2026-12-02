@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Script para levantar todos los servicios SCGV usando Docker Compose.
-    Usa docker-compose.full.yml como base y docker-compose.override.yml para desarrollo.
+    Usa docker-compose.yml como base y docker-compose.override.yml para desarrollo.
 
 .PARAMETER Mode
     "dev" para desarrollo con hot-reload (default)
@@ -54,7 +54,7 @@ if ($Mode -eq "prod") {
 }
 
 # Construir comando
-$composeFiles = "-f docker-compose.full.yml"
+$composeFiles = "-f docker-compose.yml"
 if ($Mode -eq "dev") {
     $composeFiles += " -f docker-compose.override.yml"
     Write-Host "Modo DESARROLLO: Hot-reload activado, puertos expuestos: 5173 (frontend), 8000 (backend), 5432 (postgres), 6379 (redis)" -ForegroundColor Green
