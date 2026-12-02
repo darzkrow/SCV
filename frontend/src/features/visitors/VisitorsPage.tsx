@@ -395,127 +395,108 @@ export const VisitorsPage: React.FC = () => {
       ) : (
         <>
 
-      {/* Grid de Fichas de Visitantes */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {loading ? (
-          Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="space-y-4 animate-pulse">
-              <div className="flex items-start justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--color-border)' }}>
-                <div>
-                  <div className="h-4 w-24 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-                  <div className="h-5 w-48 bg-slate-200 rounded mt-1" style={{ backgroundColor: 'var(--color-surface)' }} />
-                </div>
-                <div className="h-5 w-20 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-              </div>
-              <div className="space-y-1.5">
-                <div className="h-3 w-32 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-                <div className="h-3 w-40 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-                <div className="h-3 w-48 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-              </div>
-              <div className="pt-2 border-t flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="h-3 w-32 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-                <div className="h-3 w-24 bg-slate-200 rounded" style={{ backgroundColor: 'var(--color-surface)' }} />
-              </div>
-            </Card>
-          ))
-        ) : visitantes.length === 0 ? (
-          <div className="col-span-full text-center py-12" style={{ color: 'var(--color-text-tertiary)' }}>
-            <Users className="w-12 h-12 mx-auto mb-4" style={{ opacity: 0.5 }} />
-            <p>No se encontraron visitantes</p>
-          </div>
-        ) : (
-          visitantes.map((v) => {
-            const activoBadge =
-              v.ultimo_estado === 'EN_INSTALACIONES' || v.ultimo_estado === 'PRE_REGISTRADO'
-                ? getEstadoBadge(v.ultimo_estado)
-                : null;
-            const sedeCardLabel = getSedeLabel(null, v);
-            const deptoCardLabel = getDepartamentoLabel(null, v);
+      {/* Directorio limpio en tabla */}
+      <Card className="overflow-hidden p-0" style={{ borderColor: 'var(--color-border)' }}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead
+              className="border-b text-[11px] font-bold uppercase"
+              style={{
+                backgroundColor: 'var(--color-surface)',
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-tertiary)',
+              }}
+            >
+              <tr>
+                <th className="py-3 px-4">Visitante / Cédula</th>
+                <th className="py-3 px-4">Teléfono</th>
+                <th className="py-3 px-4">Último Destino / Anfitrión</th>
+                <th className="py-3 px-4">Último Acceso</th>
+                <th className="py-3 px-4">Estado</th>
+                <th className="py-3 px-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                    Cargando visitantes...
+                  </td>
+                </tr>
+              ) : visitantes.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                    No se encontraron visitantes.
+                  </td>
+                </tr>
+              ) : (
+                visitantes.map((v) => {
+                  const docClean = /^[VEJGP]-/i.test(v.dni || '') ? v.dni : `${v.tipo_documento}-${v.dni}`;
+                  const activoBadge =
+                    v.ultimo_estado === 'EN_INSTALACIONES' || v.ultimo_estado === 'PRE_REGISTRADO'
+                      ? getEstadoBadge(v.ultimo_estado)
+                      : null;
+                  const sedeCardLabel = getSedeLabel(null, v);
+                  const deptoCardLabel = getDepartamentoLabel(null, v);
 
-            return (
-              <Card key={v.id} className="space-y-3 hover:shadow-md transition-shadow" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="flex items-start justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--color-border)' }}>
-                  <div>
-                    <span
-                      className="text-xs font-mono font-bold px-2 py-0.5 rounded"
-                      style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)' }}
-                    >
-                      {v.tipo_documento}-{v.dni}
-                    </span>
-                    <h3 className="font-bold text-sm mt-1" style={{ color: 'var(--color-text-primary)' }}>
-                      {v.nombre_completo}
-                    </h3>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <Badge variant={v.bloqueado ? 'danger' : 'success'} size="sm">
-                      {v.bloqueado ? 'Observado' : 'Habilitado'}
-                    </Badge>
-                    {activoBadge && (
-                      <Badge variant={activoBadge.variant} size="sm">
-                        {activoBadge.label}
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-
-                {/* Ubicación / Destino actual o más reciente */}
-                <div
-                  className="p-2.5 rounded-lg border text-xs space-y-1"
-                  style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-                >
-                  <div className="flex items-center gap-1.5" style={{ color: 'var(--color-text-primary)' }}>
-                    <MapPin className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
-                    <span className="truncate">
-                      Sede: <strong>{sedeCardLabel}</strong>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5" style={{ color: 'var(--color-text-primary)' }}>
-                    <Building2 className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
-                    <span className="truncate">
-                      Departamento: <strong>{deptoCardLabel}</strong>
-                    </span>
-                  </div>
-                  {v.ultimo_anfitrion && (
-                    <div className="flex items-center gap-1.5" style={{ color: 'var(--color-text-secondary)' }}>
-                      <UserCheck className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span className="truncate">Anfitrión: {v.ultimo_anfitrion}</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1.5 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                  <div className="flex items-center gap-2">
-                    <Phone className="w-3.5 h-3.5" style={{ color: 'var(--color-text-tertiary)' }} />
-                    <span>{v.telefono_e164}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--color-text-tertiary)' }} />
-                    <span>Último acceso: <strong>{formatFechaSegura(v.ultima_visita, true)}</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-3.5 h-3.5" style={{ color: 'var(--color-text-tertiary)' }} />
-                    <span>Visitas acumuladas: <strong>{v.visitas_totales ?? 0}</strong></span>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t flex items-center justify-between text-[11px]" style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-tertiary)' }}>
-                  <span className="flex items-center gap-1 text-emerald-600">
-                    <CheckCircle className="w-3 h-3" /> {v.consentimiento ? 'Consentimiento CRBV 60' : 'Sin consentimiento'}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleOpenHistorial(v)}
-                  >
-                    <Clock className="w-3.5 h-3.5 mr-1" />
-                    Ver Detalle / Historial
-                  </Button>
-                </div>
-              </Card>
-            );
-          })
-        )}
-      </div>
+                  return (
+                    <tr key={v.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-sm" style={{ color: 'var(--color-text-primary)' }}>
+                          {v.nombre_completo}
+                        </div>
+                        <div className="font-mono text-[11px]" style={{ color: 'var(--color-primary)' }}>
+                          {docClean}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono whitespace-nowrap" style={{ color: 'var(--color-text-secondary)' }}>
+                        {v.telefono_e164 || '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                          {deptoCardLabel}
+                        </div>
+                        <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                          {sedeCardLabel}{v.ultimo_anfitrion ? ` · ${v.ultimo_anfitrion}` : ''}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div style={{ color: 'var(--color-text-primary)' }}>
+                          {formatFechaSegura(v.ultima_visita, true)}
+                        </div>
+                        <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                          {v.visitas_totales ?? 0} {(v.visitas_totales ?? 0) === 1 ? 'visita' : 'visitas'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant={v.bloqueado ? 'danger' : 'success'} size="sm">
+                            {v.bloqueado ? 'Observado' : 'Habilitado'}
+                          </Badge>
+                          {activoBadge && (
+                            <Badge variant={activoBadge.variant} size="sm">
+                              {activoBadge.label}
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleOpenHistorial(v)}
+                        >
+                          Ver Detalle
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       {pagination.total_pages > 1 && (
         <div className="flex items-center justify-center gap-2">
