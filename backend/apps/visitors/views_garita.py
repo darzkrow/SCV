@@ -777,3 +777,188 @@ class AlertaEstadiaView(APIView):
 
         _invalidate_kpi_cache(sede)
         return self.get(request, sede_id)
+
+
+class ReportesMetricasView(APIView):
+    """
+    GET /api/sedes/{sede_id}/reportes/metricas/?alcance=GLOBAL|SEDE&periodo=HOY|SEMANA|MES&filter_sede_id=...
+    Métricas operativas agregadas a nivel global (todas las sedes permitidas) o por sede.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
+    def get(self, request, sede_id):
+        from datetime import datetime, time
+        from django.db.models import Count, Q
+
+        scope = resolve_user_scope(request.user, sede_id=str(sede_id))
+        can_global = scope.get('tipo_alcance') in ('GLOBAL', 'ESTADO') or getattr(request.user, 'rol_global', '') in ('super_admin', 'auditor_global')
+        alcance_req = (request.query_params.get('alcance') or ('GLOBAL' if can_global else 'SEDE')).upper()
+        alcance = 'GLOBAL' if (alcance_req == 'GLOBAL' and can_global) else 'SEDE'
+
+        periodo = (request.query_params.get('periodo') or 'HOY').upper()
+        if periodo not in ('HOY', 'SEMANA', 'MES'):
+            periodo = 'HOY'
+
+        hoy = timezone.localdate()
+        if periodo == 'HOY':
+            start_date = hoy
+        elif periodo == 'SEMANA':
+            start_date = hoy - timedelta(days=7)
+        else:
+            start_date = hoy - timedelta(days=30)
+
+        tz = timezone.get_current_timezone()
+        start_dt = timezone.make_aware(datetime.combine(start_date, time.min), tz)
+
+        visitas_qs = Visita.objects.select_related('sede', 'departamento', 'visitante')
+        carnets_qs = Carnet.objects.filter(activo=True).select_related('sede')
+
+        if alcance == 'GLOBAL':
+            visitas_qs = apply_scope_filter(visitas_qs, request.user, sede_id=str(sede_id))
+            carnets_qs = apply_scope_filter(carnets_qs, request.user, sede_id=str(sede_id))
+            filter_sede_id = request.query_params.get('filter_sede_id')
+            if filter_sede_id:
+                sede_ids = get_descendant_sede_ids(filter_sede_id)
+                visitas_qs = visitas_qs.filter(sede_id__in=sede_ids)
+                carnets_qs = carnets_qs.filter(sede_id__in=sede_ids)
+        else:
+            sede_ids = get_descendant_sede_ids(str(sede_id))
+            visitas_qs = visitas_qs.filter(sede_id__in=sede_ids)
+            carnets_qs = carnets_qs.filter(sede_id__in=sede_ids)
+
+        visitas_periodo = visitas_qs.filter(
+            Q(hora_entrada__gte=start_dt) | Q(hora_entrada__isnull=True, fecha_cita__gte=start_date)
+        )
+
+        total = visitas_periodo.count()
+        en_sitio = visitas_periodo.filter(estado='EN_INSTALACIONES').count()
+        vehiculares = visitas_periodo.filter(tipo_ingreso='VEHICULAR').count()
+        pct_vehicular = round((vehiculares / total) * 100) if total > 0 else 0
+
+        duraciones_min = []
+        buckets = {h: 0 for h in range(7, 18)}
+        depto_counts = {}
+        motivo_counts = {code: 0 for code, _ in Visita.MOTIVOS_VISITA}
+
+        for v in visitas_periodo.only(
+            'hora_entrada', 'hora_salida', 'creado_en', 'motivo_categoria', 'departamento__nombre'
+        ):
+            if v.hora_entrada and v.hora_salida and v.hora_salida > v.hora_entrada:
+                duraciones_min.append((v.hora_salida - v.hora_entrada).total_seconds() / 60.0)
+            ref = v.hora_entrada or v.creado_en
+            if ref:
+                local_dt = timezone.localtime(ref, tz)
+                if 7 <= local_dt.hour <= 17:
+                    buckets[local_dt.hour] += 1
+            depto_nom = v.departamento.nombre if v.departamento else 'Sin departamento'
+            depto_counts[depto_nom] = depto_counts.get(depto_nom, 0) + 1
+            cat = v.motivo_categoria or 'PERSONAL'
+            motivo_counts[cat] = motivo_counts.get(cat, 0) + 1
+
+        avg_minutos = round(sum(duraciones_min) / len(duraciones_min)) if duraciones_min else 0
+
+        total_carnets = carnets_qs.count()
+        incidencias_carnets = carnets_qs.filter(estado__in=['EXTRAVIADO', 'DAÑADO', 'RETENIDO']).count()
+        retorno_pct = round(((total_carnets - incidencias_carnets) / total_carnets) * 100, 1) if total_carnets > 0 else 100.0
+
+        hourly = [{'hora': f'{h:02d}h', 'visitas': buckets[h]} for h in range(7, 18)]
+
+        denom = total or 1
+        por_departamento = [
+            {'nombre': nom, 'total': cnt, 'pct': f'{round((cnt / denom) * 100)}%'}
+            for nom, cnt in sorted(depto_counts.items(), key=lambda x: x[1], reverse=True)[:8]
+        ]
+
+        motivo_labels = dict(Visita.MOTIVOS_VISITA)
+        por_motivo = [
+            {'categoria': code, 'label': motivo_labels.get(code, code), 'total': motivo_counts.get(code, 0)}
+            for code, _ in Visita.MOTIVOS_VISITA
+        ]
+
+        sede_rows = (
+            visitas_periodo.values('sede_id', 'sede__codigo', 'sede__nombre')
+            .annotate(
+                total=Count('id'),
+                en_sitio=Count('id', filter=Q(estado='EN_INSTALACIONES')),
+                vehiculares=Count('id', filter=Q(tipo_ingreso='VEHICULAR')),
+            )
+            .order_by('-total', 'sede__nombre')
+        )
+        carnet_sede_rows = {
+            str(r['sede_id']): r
+            for r in carnets_qs.values('sede_id').annotate(
+                total=Count('id'),
+                incidencias=Count('id', filter=Q(estado__in=['EXTRAVIADO', 'DAÑADO', 'RETENIDO'])),
+            )
+        }
+        por_sede = []
+        seen_sedes = set()
+        for r in sede_rows:
+            sid = str(r['sede_id'])
+            seen_sedes.add(sid)
+            c_info = carnet_sede_rows.get(sid, {})
+            por_sede.append({
+                'sede_id': sid,
+                'codigo': r['sede__codigo'],
+                'nombre': r['sede__nombre'],
+                'total': r['total'],
+                'en_sitio': r['en_sitio'],
+                'vehiculares': r['vehiculares'],
+                'carnets_total': c_info.get('total', 0),
+                'incidencias_carnets': c_info.get('incidencias', 0),
+            })
+
+        # Incluir sedes que tienen carnets aunque no tengan visitas en el período
+        if alcance == 'GLOBAL':
+            extra_sedes = Sede.objects.filter(id__in=[sid for sid in carnet_sede_rows if sid not in seen_sedes], activa=True)
+            for s in extra_sedes:
+                c_info = carnet_sede_rows.get(str(s.id), {})
+                por_sede.append({
+                    'sede_id': str(s.id),
+                    'codigo': s.codigo,
+                    'nombre': s.nombre,
+                    'total': 0,
+                    'en_sitio': 0,
+                    'vehiculares': 0,
+                    'carnets_total': c_info.get('total', 0),
+                    'incidencias_carnets': c_info.get('incidencias', 0),
+                })
+
+        visitas_export = [
+            {
+                'codigo_visita': v.codigo_visita,
+                'visitante_nombre': v.visitante.nombre_completo if v.visitante else '',
+                'visitante_dni': v.visitante.dni if v.visitante else '',
+                'sede_nombre': f'{v.sede.codigo} - {v.sede.nombre}' if v.sede else '',
+                'departamento_nombre': v.departamento.nombre if v.departamento else '',
+                'tipo_ingreso': v.tipo_ingreso,
+                'motivo_categoria': v.motivo_categoria,
+                'estado': v.estado,
+                'hora_entrada': v.hora_entrada.isoformat() if v.hora_entrada else '',
+                'hora_salida': v.hora_salida.isoformat() if v.hora_salida else '',
+            }
+            for v in visitas_periodo.order_by('-creado_en')[:500]
+        ]
+
+        return Response({
+            'data': {
+                'alcance': alcance,
+                'can_global': can_global,
+                'periodo': periodo,
+                'kpis': {
+                    'total': total,
+                    'en_sitio': en_sitio,
+                    'avg_minutos': avg_minutos,
+                    'pct_vehicular': pct_vehicular,
+                    'retorno_carnets_pct': retorno_pct,
+                    'incidencias_carnets': incidencias_carnets,
+                    'total_carnets': total_carnets,
+                },
+                'hourly': hourly,
+                'por_departamento': por_departamento,
+                'por_motivo': por_motivo,
+                'por_sede': por_sede,
+                'visitas_export': visitas_export,
+            }
+        })

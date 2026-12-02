@@ -279,3 +279,55 @@ export const addVehiculoCatalogo = async (
   ).data;
   return resp.data;
 };
+
+export interface ReportesMetricasData {
+  alcance: 'GLOBAL' | 'SEDE';
+  can_global: boolean;
+  periodo: 'HOY' | 'SEMANA' | 'MES';
+  kpis: {
+    total: number;
+    en_sitio: number;
+    avg_minutos: number;
+    pct_vehicular: number;
+    retorno_carnets_pct: number;
+    incidencias_carnets: number;
+    total_carnets: number;
+  };
+  hourly: Array<{ hora: string; visitas: number }>;
+  por_departamento: Array<{ nombre: string; total: number; pct: string }>;
+  por_motivo: Array<{ categoria: string; label: string; total: number }>;
+  por_sede: Array<{
+    sede_id: string;
+    codigo: string;
+    nombre: string;
+    total: number;
+    en_sitio: number;
+    vehiculares: number;
+    carnets_total: number;
+    incidencias_carnets: number;
+  }>;
+  visitas_export: Array<{
+    codigo_visita: string;
+    visitante_nombre: string;
+    visitante_dni: string;
+    sede_nombre: string;
+    departamento_nombre: string;
+    tipo_ingreso: string;
+    motivo_categoria: string;
+    estado: string;
+    hora_entrada: string;
+    hora_salida: string;
+  }>;
+}
+
+export const getReportesMetricas = async (
+  sedeId: string,
+  params?: { alcance?: 'GLOBAL' | 'SEDE'; periodo?: 'HOY' | 'SEMANA' | 'MES'; filter_sede_id?: string }
+): Promise<ReportesMetricasData> => {
+  const resp = (
+    await apiClient.get<{ data: ReportesMetricasData }>(`/sedes/${sedeId}/reportes/metricas/`, {
+      params,
+    })
+  ).data;
+  return resp.data;
+};

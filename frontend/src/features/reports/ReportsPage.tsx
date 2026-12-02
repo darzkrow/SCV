@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
-import { listVisitas } from '../../api/visitors';
-import { listCarnets } from '../../api/badges';
+import { PaginationBar, useClientPagination } from '../../components/ui/PaginationBar';
+import { getReportesMetricas, type ReportesMetricasData } from '../../api/visitors';
 import {
   BarChart3,
   Download,
@@ -13,209 +13,270 @@ import {
   Car,
   ShieldCheck,
   TrendingUp,
+  Globe,
+  Building2,
+  RefreshCw,
 } from 'lucide-react';
 
 export const ReportsPage: React.FC = () => {
-  const { sedeActiva } = useAuthStore();
+  const { user, sedeActiva, sedes } = useAuthStore();
   const sedeId = sedeActiva?.id || '';
+  const sedesList = sedes || [];
+  const isGlobalCapable =
+    user?.rol_global === 'super_admin' ||
+    user?.rol_global === 'auditor_global' ||
+    sedesList.length > 1;
+
+  const [alcance, setAlcance] = useState<'GLOBAL' | 'SEDE'>(isGlobalCapable ? 'GLOBAL' : 'SEDE');
+  const [filterSedeId, setFilterSedeId] = useState<string>('');
   const [periodo, setPeriodo] = useState<'HOY' | 'SEMANA' | 'MES'>('HOY');
-  const [visitas, setVisitas] = useState<any[]>([]);
-  const [carnets, setCarnets] = useState<any[]>([]);
+  const [data, setData] = useState<ReportesMetricasData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadMetricas = useCallback(async () => {
+    if (!sedeId) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await getReportesMetricas(sedeId, {
+        alcance,
+        periodo,
+        filter_sede_id: alcance === 'GLOBAL' && filterSedeId ? filterSedeId : undefined,
+      });
+      setData(res);
+    } catch {
+      setErrorMsg('No se pudieron cargar las métricas operativas.');
+    } finally {
+      setLoading(false);
+    }
+  }, [sedeId, alcance, periodo, filterSedeId]);
 
   useEffect(() => {
-    if (!sedeId) return;
-    let cancelled = false;
-    setLoading(true);
-    Promise.all([
-      listVisitas(sedeId, { page_size: 200 }).catch(() => ({ data: [] })),
-      listCarnets(sedeId).catch(() => []),
-    ]).then(([vRes, cRes]) => {
-      if (cancelled) return;
-      const vList = Array.isArray(vRes) ? vRes : (vRes as any)?.data || (vRes as any)?.results || [];
-      setVisitas(vList);
-      setCarnets(Array.isArray(cRes) ? cRes : []);
-      setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [sedeId]);
+    loadMetricas();
+  }, [loadMetricas]);
 
-  const visitasPeriodo = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const daysMs = periodo === 'HOY' ? 0 : periodo === 'SEMANA' ? 7 * 86400000 : 30 * 86400000;
-    const cutoff = startOfToday - daysMs;
-    return visitas.filter((v) => {
-      const ref = v.hora_entrada || v.creado_en || v.fecha_cita;
-      if (!ref) return true;
-      const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(ref)) ? `${ref}T00:00:00` : ref;
-      const ts = new Date(normalized).getTime();
-      return Number.isNaN(ts) || ts >= cutoff;
-    });
-  }, [visitas, periodo]);
+  const kpis = data?.kpis || {
+    total: 0,
+    en_sitio: 0,
+    avg_minutos: 0,
+    pct_vehicular: 0,
+    retorno_carnets_pct: 100,
+    incidencias_carnets: 0,
+    total_carnets: 0,
+  };
+  const avgStr =
+    kpis.avg_minutos >= 60
+      ? `${Math.floor(kpis.avg_minutos / 60)}h ${kpis.avg_minutos % 60}m`
+      : `${kpis.avg_minutos}m`;
 
-  const kpis = useMemo(() => {
-    const total = visitasPeriodo.length;
-    const vehiculares = visitasPeriodo.filter((v) => v.tipo_ingreso === 'VEHICULAR').length;
-    const pctVehicular = total > 0 ? Math.round((vehiculares / total) * 100) : 0;
-
-    const duraciones = visitasPeriodo
-      .filter((v) => v.hora_entrada && v.hora_salida)
-      .map((v) => Math.max(0, new Date(v.hora_salida).getTime() - new Date(v.hora_entrada).getTime()))
-      .filter((ms) => !Number.isNaN(ms) && ms > 0);
-    const avgMin = duraciones.length > 0
-      ? Math.round(duraciones.reduce((a, b) => a + b, 0) / duraciones.length / 60000)
-      : 0;
-    const avgStr = avgMin >= 60 ? `${Math.floor(avgMin / 60)}h ${avgMin % 60}m` : `${avgMin}m`;
-
-    const extraviados = carnets.filter((c) => c.estado === 'EXTRAVIADO' || c.estado === 'DAÑADO').length;
-    const pctRetorno = carnets.length > 0
-      ? (((carnets.length - extraviados) / carnets.length) * 100).toFixed(1)
-      : '100.0';
-
-    return { total, pctVehicular, avgStr, pctRetorno, extraviados, enSitio: visitasPeriodo.filter((v) => v.estado === 'EN_INSTALACIONES').length };
-  }, [visitasPeriodo, carnets]);
-
-  const hourlyData = useMemo(() => {
-    const buckets: Record<number, number> = {};
-    for (let h = 7; h <= 17; h++) buckets[h] = 0;
-    for (const v of visitasPeriodo) {
-      const ref = v.hora_entrada || v.creado_en;
-      if (!ref) continue;
-      const d = new Date(ref);
-      if (Number.isNaN(d.getTime())) continue;
-      const h = d.getHours();
-      if (h >= 7 && h <= 17) buckets[h] += 1;
-    }
-    return Object.entries(buckets).map(([h, count]) => ({
-      hora: `${String(h).padStart(2, '0')}h`,
-      visitas: count,
-    }));
-  }, [visitasPeriodo]);
-
+  const hourlyData = data?.hourly || [];
   const maxVisitas = Math.max(1, ...hourlyData.map((d) => d.visitas));
-
-  const deptosData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const v of visitasPeriodo) {
-      const name = v.departamento_nombre || 'Sin departamento';
-      counts[name] = (counts[name] || 0) + 1;
-    }
-    const total = visitasPeriodo.length || 1;
-    return Object.entries(counts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([nombre, count]) => ({
-        nombre,
-        total: count,
-        pct: `${Math.round((count / total) * 100)}%`,
-      }));
-  }, [visitasPeriodo]);
+  const deptosData = data?.por_departamento || [];
+  const motivosData = data?.por_motivo || [];
+  const sedesRows = data?.por_sede || [];
+  const sedesPagination = useClientPagination(sedesRows, 10);
 
   const handleExportCSV = () => {
+    const visitasExport = data?.visitas_export || [];
     const rows = [
-      ['Codigo', 'Visitante', 'DNI', 'Departamento', 'Tipo Ingreso', 'Estado', 'Hora Entrada', 'Hora Salida'],
-      ...visitasPeriodo.map((v) => [
+      ['Codigo', 'Sede', 'Visitante', 'DNI', 'Departamento', 'Tipo Ingreso', 'Motivo', 'Estado', 'Hora Entrada', 'Hora Salida'],
+      ...visitasExport.map((v) => [
         v.codigo_visita || '',
+        v.sede_nombre || '',
         v.visitante_nombre || '',
         v.visitante_dni || '',
         v.departamento_nombre || '',
         v.tipo_ingreso || '',
+        v.motivo_categoria || '',
         v.estado || '',
         v.hora_entrada || '',
         v.hora_salida || '',
       ]),
     ];
-    const csvContent = 'data:text/csv;charset=utf-8,' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csv = rows
+      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `reporte_visitas_${periodo.toLowerCase()}.csv`);
-    document.body.appendChild(link);
+    link.href = url;
+    link.download = `reporte_scgv_${alcance.toLowerCase()}_${periodo.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
-    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Cabecera */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+      <div
+        className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-5 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <BarChart3 className="w-6 h-6 text-primary" /> Reportes y Métricas Operativas
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+              <BarChart3 className="w-6 h-6" style={{ color: 'var(--color-primary)' }} />
+              Reportes y Métricas Operativas
             </h2>
-            <Badge variant="info">Analítica SCGV</Badge>
+            <Badge variant="info">
+              {data?.alcance === 'GLOBAL'
+                ? 'Alcance Global (Todas las Sedes)'
+                : sedeActiva
+                ? `${sedeActiva.codigo} - ${sedeActiva.nombre}`
+                : 'Sede Actual'}
+            </Badge>
           </div>
-          <p className="text-xs text-slate-500">
-            Inteligencia operativa en tiempo real sobre flujo peatonal, ocupación vehicular y cumplimiento de seguridad.
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            Inteligencia operativa en tiempo real sobre flujo peatonal, ocupación vehicular, carnets y comparativa por sede.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Selector de Período */}
-          <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-2">
+          {(data?.can_global || isGlobalCapable) && (
+            <div
+              className="p-1 rounded-xl border flex gap-1"
+              style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setAlcance('GLOBAL');
+                  setFilterSedeId('');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-colors"
+                style={
+                  alcance === 'GLOBAL'
+                    ? { backgroundColor: 'var(--color-primary)', color: '#ffffff' }
+                    : { color: 'var(--color-text-secondary)' }
+                }
+              >
+                <Globe className="w-3.5 h-3.5" /> Global
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAlcance('SEDE');
+                  setFilterSedeId('');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-colors"
+                style={
+                  alcance === 'SEDE'
+                    ? { backgroundColor: 'var(--color-primary)', color: '#ffffff' }
+                    : { color: 'var(--color-text-secondary)' }
+                }
+              >
+                <Building2 className="w-3.5 h-3.5" /> Sede Actual
+              </button>
+            </div>
+          )}
+
+          {alcance === 'GLOBAL' && sedesList.length > 1 && (
+            <select
+              value={filterSedeId}
+              onChange={(e) => setFilterSedeId(e.target.value)}
+              className="rounded-xl border px-3 py-1.5 text-xs font-medium"
+              style={{
+                backgroundColor: 'var(--color-surface)',
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-primary)',
+              }}
+            >
+              <option value="">Todas las sedes</option>
+              {sedesList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.codigo} - {s.nombre}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <div
+            className="p-1 rounded-xl border flex gap-1"
+            style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
+          >
             {(['HOY', 'SEMANA', 'MES'] as const).map((p) => (
               <button
                 key={p}
+                type="button"
                 onClick={() => setPeriodo(p)}
-                className={`px-3 py-1.5 rounded-lg transition-colors ${
-                  periodo === p ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className="px-3 py-1 rounded-lg text-xs font-semibold transition-colors"
+                style={
+                  periodo === p
+                    ? { backgroundColor: 'var(--color-primary)', color: '#ffffff' }
+                    : { color: 'var(--color-text-secondary)' }
+                }
               >
                 {p}
               </button>
             ))}
           </div>
 
-          <Button
-            variant="outline"
-            leftIcon={<Download className="w-4 h-4" />}
-            onClick={handleExportCSV}
-          >
+          <Button variant="secondary" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={loadMetricas} isLoading={loading}>
+            Actualizar
+          </Button>
+          <Button variant="outline" leftIcon={<Download className="w-4 h-4" />} onClick={handleExportCSV}>
             Exportar CSV
           </Button>
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs">{errorMsg}</div>
+      )}
+
       {/* Tarjetas KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="space-y-2">
-          <div className="flex justify-between items-center text-xs text-slate-500">
-            <span>Visitas Totales</span>
+          <div className="flex justify-between items-center text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            <span>Visitas ({periodo})</span>
             <Users className="w-4 h-4 text-blue-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">{loading ? '...' : kpis.total}</div>
+          <div className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>
+            {loading ? '...' : kpis.total}
+          </div>
           <span className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1">
-            <TrendingUp className="w-3 h-3" /> {kpis.enSitio} actualmente en sitio
+            <TrendingUp className="w-3 h-3" /> {kpis.en_sitio} actualmente en sitio
           </span>
         </Card>
 
         <Card className="space-y-2">
-          <div className="flex justify-between items-center text-xs text-slate-500">
+          <div className="flex justify-between items-center text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             <span>Tiempo Promedio</span>
             <Clock className="w-4 h-4 text-purple-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">{loading ? '...' : kpis.avgStr}</div>
-          <span className="text-[11px] text-slate-400">Permanencia en instalaciones</span>
+          <div className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>
+            {loading ? '...' : avgStr}
+          </div>
+          <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+            Permanencia en instalaciones
+          </span>
         </Card>
 
         <Card className="space-y-2">
-          <div className="flex justify-between items-center text-xs text-slate-500">
+          <div className="flex justify-between items-center text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             <span>Acceso Vehicular</span>
             <Car className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">{loading ? '...' : `${kpis.pctVehicular}%`}</div>
-          <span className="text-[11px] text-slate-400">Del total de ingresos</span>
+          <div className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>
+            {loading ? '...' : `${kpis.pct_vehicular}%`}
+          </div>
+          <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+            Del total de ingresos
+          </span>
         </Card>
 
         <Card className="space-y-2">
-          <div className="flex justify-between items-center text-xs text-slate-500">
+          <div className="flex justify-between items-center text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             <span>Retorno de Carnets</span>
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">{loading ? '...' : `${kpis.pctRetorno}%`}</div>
-          <span className="text-[11px] text-emerald-600 font-semibold">{kpis.extraviados} incidencia(s) de carnet</span>
+          <div className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>
+            {loading ? '...' : `${kpis.retorno_carnets_pct}%`}
+          </div>
+          <span className="text-[11px] text-emerald-600 font-semibold">
+            {kpis.incidencias_carnets} incidencia(s) de {kpis.total_carnets} carnets
+          </span>
         </Card>
       </div>
 
@@ -235,20 +296,20 @@ export const ReportsPage: React.FC = () => {
             <Badge variant="info" size="sm">07h – 17h</Badge>
           </div>
 
-          {visitasPeriodo.length === 0 ? (
+          {kpis.total === 0 ? (
             <div className="h-56 flex flex-col items-center justify-center text-center px-4">
               <BarChart3 className="w-8 h-8 mb-2 opacity-30" style={{ color: 'var(--color-text-tertiary)' }} />
               <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                 No hay ingresos registrados en el período {periodo.toLowerCase()}.
               </p>
-              {periodo === 'HOY' && visitas.length > 0 && (
+              {periodo === 'HOY' && (
                 <button
                   type="button"
                   onClick={() => setPeriodo('MES')}
                   className="mt-2 text-xs font-semibold underline"
                   style={{ color: 'var(--color-primary)' }}
                 >
-                  Ver acumulado del mes ({visitas.length} visitas)
+                  Consultar acumulado del mes
                 </button>
               )}
             </div>
@@ -309,17 +370,14 @@ export const ReportsPage: React.FC = () => {
               {deptosData.map((depto) => (
                 <div key={depto.nombre} className="space-y-1">
                   <div className="flex justify-between text-xs">
-                    <span className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                    <span className="font-semibold truncate pr-2" style={{ color: 'var(--color-text-primary)' }}>
                       {depto.nombre}
                     </span>
-                    <span className="font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+                    <span className="font-mono shrink-0" style={{ color: 'var(--color-text-secondary)' }}>
                       {depto.total} ({depto.pct})
                     </span>
                   </div>
-                  <div
-                    className="w-full h-2 rounded-full overflow-hidden"
-                    style={{ backgroundColor: 'var(--color-surface)' }}
-                  >
+                  <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--color-surface)' }}>
                     <div
                       className="h-full rounded-full"
                       style={{ width: depto.pct, backgroundColor: 'var(--color-primary)' }}
@@ -327,6 +385,102 @@ export const ReportsPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Desglose por Motivo y Comparativa por Sede */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <Card className="lg:col-span-4 space-y-3">
+          <div className="border-b pb-2.5" style={{ borderColor: 'var(--color-border)' }}>
+            <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+              Motivos de Visita
+            </h3>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              Clasificación de visitantes (incluye Ex-Trabajadores y Jubilados)
+            </p>
+          </div>
+          <div className="space-y-2">
+            {motivosData.map((m) => (
+              <div
+                key={m.categoria}
+                className="flex items-center justify-between px-3 py-2 rounded-xl border text-xs"
+                style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
+              >
+                <span className="font-medium" style={{ color: 'var(--color-text-primary)' }}>{m.label}</span>
+                <Badge variant={m.total > 0 ? 'info' : 'neutral'} size="sm">{m.total}</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="lg:col-span-8 space-y-3">
+          <div className="border-b pb-2.5 flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
+            <div>
+              <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                Resumen Operativo por Sede
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                Consolidado de visitas, permanencia en sitio y carnets por sede
+              </p>
+            </div>
+            <Badge variant="neutral" size="sm">{sedesRows.length} sede(s)</Badge>
+          </div>
+
+          {sedesRows.length === 0 ? (
+            <div className="py-10 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              No hay actividad por sede en el período seleccionado.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead
+                    className="border-b text-[11px] font-bold uppercase"
+                    style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)', color: 'var(--color-text-tertiary)' }}
+                  >
+                    <tr>
+                      <th className="py-2.5 px-3">Sede</th>
+                      <th className="py-2.5 px-3 text-right">Visitas</th>
+                      <th className="py-2.5 px-3 text-right">En Sitio</th>
+                      <th className="py-2.5 px-3 text-right">Vehicular</th>
+                      <th className="py-2.5 px-3 text-right">Carnets</th>
+                      <th className="py-2.5 px-3 text-right">Incidencias</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
+                    {sedesPagination.paginatedItems.map((s) => (
+                      <tr key={s.sede_id}>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{s.nombre}</div>
+                          <div className="text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>{s.codigo}</div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-bold" style={{ color: 'var(--color-text-primary)' }}>{s.total}</td>
+                        <td className="py-2.5 px-3 text-right">
+                          <Badge variant={s.en_sitio > 0 ? 'success' : 'neutral'} size="sm">{s.en_sitio}</Badge>
+                        </td>
+                        <td className="py-2.5 px-3 text-right" style={{ color: 'var(--color-text-secondary)' }}>{s.vehiculares}</td>
+                        <td className="py-2.5 px-3 text-right" style={{ color: 'var(--color-text-secondary)' }}>{s.carnets_total}</td>
+                        <td className="py-2.5 px-3 text-right">
+                          <Badge variant={s.incidencias_carnets > 0 ? 'danger' : 'neutral'} size="sm">
+                            {s.incidencias_carnets}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={sedesPagination.page}
+                totalPages={sedesPagination.totalPages}
+                totalItems={sedesPagination.totalItems}
+                pageSize={sedesPagination.pageSize}
+                onPageChange={sedesPagination.setPage}
+                onPageSizeChange={sedesPagination.setPageSize}
+                itemLabel="sedes"
+              />
             </div>
           )}
         </Card>

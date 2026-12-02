@@ -23,6 +23,7 @@ from .views_garita import (
     SalidaGrupalView,
     KpisResumenView,
     AlertaEstadiaView,
+    ReportesMetricasView,
 )
 
 urlpatterns = [
@@ -68,4 +69,5 @@ urlpatterns = [
     path('visitas/salida-grupal/', SalidaGrupalView.as_view(), name='visitas-salida-grupal'),
     path('kpis/resumen/', KpisResumenView.as_view(), name='kpis-resumen'),
     path('alerta-estadia/', AlertaEstadiaView.as_view(), name='alerta-estadia'),
+    path('reportes/metricas/', ReportesMetricasView.as_view(), name='reportes-metricas'),
 ]
