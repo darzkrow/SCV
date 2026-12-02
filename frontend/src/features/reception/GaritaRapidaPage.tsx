@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
-import { Button, Card, Badge, Input } from '../../design-system';
+import { Button, Card, Badge, Input, Modal } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
@@ -99,6 +99,8 @@ export const GaritaRapidaPage: React.FC = () => {
   const [showFotoCapture, setShowFotoCapture] = useState(false);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [fotoBase64, setFotoBase64] = useState<string | null>(null);
+  const [isCierreJornadaOpen, setIsCierreJornadaOpen] = useState(false);
+  const [cierreIds, setCierreIds] = useState<string[]>([]);
   const [origenEntrada, setOrigenEntrada] = useState<'PREREGISTRO' | 'CONTINGENCIA'>('CONTINGENCIA');
 
   // Campos de Salida (3-5s)
@@ -221,7 +223,7 @@ export const GaritaRapidaPage: React.FC = () => {
     if (e) e.preventDefault();
     const q = (overrideQuery ?? scanValue).trim();
     if (!q) return;
-    const upper = q.toUpperCase();
+    const upper = q.toUpperCase().replace(/^CARNET:/, '').trim();
     const normCed = normalizeCedula(q);
 
     // 1. Verificar si corresponde a una SALIDA (por carnet, placa, código o visita activa)
@@ -492,6 +494,19 @@ export const GaritaRapidaPage: React.FC = () => {
           <Button variant="secondary" size="sm" leftIcon={<RefreshCw className="w-3.5 h-3.5" />} onClick={syncNow} isLoading={syncing}>
             Sync Now
           </Button>
+          {visitasActivas.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<LogOut className="w-3.5 h-3.5" />}
+              onClick={() => {
+                setCierreIds(visitasActivas.map((v) => v.id));
+                setIsCierreJornadaOpen(true);
+              }}
+            >
+              Cierre Jornada ({visitasActivas.length})
+            </Button>
+          )}
         </div>
       </div>
 
@@ -832,6 +847,22 @@ export const GaritaRapidaPage: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                onClick={() => {
+                  const nextConductor = rolVehiculo !== 'CONDUCTOR';
+                  setRolVehiculo(nextConductor ? 'CONDUCTOR' : 'N/A');
+                  if (nextConductor) setSelectedCarnetId('');
+                }}
+                className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  rolVehiculo === 'CONDUCTOR'
+                    ? 'bg-amber-50 border-amber-400 text-amber-800'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Car className="w-4 h-4" />
+                {rolVehiculo === 'CONDUCTOR' ? 'Conductor en espera (Sin carnet)' : 'Solo Conductor / Sin carnet'}
+              </button>
+              <button
+                type="button"
                 onClick={() => setEquiposActivos((v) => !v)}
                 className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
                   equiposActivos
@@ -1004,6 +1035,110 @@ export const GaritaRapidaPage: React.FC = () => {
           </div>
         </Card>
       )}
+
+      {/* Modal: Cierre Masivo de Fin de Jornada */}
+      <Modal
+        isOpen={isCierreJornadaOpen}
+        onClose={() => setIsCierreJornadaOpen(false)}
+        title="Cierre Masivo de Fin de Jornada"
+        size="lg"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-slate-600">
+            Seleccione las visitas cuya salida desea registrar simultáneamente (carnets devueltos en mano o conductores retirándose al cierre del día).
+          </p>
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-700">
+              Seleccionadas: {cierreIds.length} de {visitasActivas.length}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="text-blue-600 font-semibold hover:underline"
+                onClick={() => setCierreIds(visitasActivas.map((v) => v.id))}
+              >
+                Seleccionar todas
+              </button>
+              <button
+                type="button"
+                className="text-slate-500 hover:underline"
+                onClick={() => setCierreIds([])}
+              >
+                Ninguna
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y border rounded-xl">
+            {visitasActivas.map((v) => {
+              const checked = cierreIds.includes(v.id);
+              return (
+                <label key={v.id} className="flex items-center justify-between gap-2 p-2.5 cursor-pointer hover:bg-slate-50">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        setCierreIds((prev) =>
+                          e.target.checked ? [...prev, v.id] : prev.filter((id) => id !== v.id)
+                        );
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{v.nombre_completo}</div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        {v.cedula}
+                        {v.placa_vehiculo ? ` · 🚗 ${v.placa_vehiculo}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge variant={v.carnet_numero ? 'info' : 'warning'} size="sm">
+                    {v.carnet_numero ? `Carnet ${v.carnet_numero}` : 'Sin carnet'}
+                  </Badge>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t">
+            <Button variant="secondary" type="button" onClick={() => setIsCierreJornadaOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              type="button"
+              disabled={cierreIds.length === 0}
+              leftIcon={<LogOut className="w-4 h-4" />}
+              onClick={async () => {
+                if (!sedeId || cierreIds.length === 0) return;
+                const ids = [...cierreIds];
+                setIsCierreJornadaOpen(false);
+                setVisitasActivas((prev) => prev.filter((v) => !ids.includes(v.id)));
+                notify('ok', `Cierre de jornada aplicado a ${ids.length} visitas.`);
+                await enqueueOutboxEvent(sedeId, 'CIERRE_GRUPAL', {
+                  visita_ids: ids,
+                  visita_id: ids[0],
+                  carnet_extraviado: false,
+                });
+                for (const vid of ids) {
+                  const target = visitasActivas.find((v) => v.id === vid);
+                  await deleteStoreItem('visitas_activas', vid);
+                  if (target?.carnet_id) {
+                    const c = carnets.find((x) => x.id === target.carnet_id);
+                    if (c) await putStoreItem('carnets_sede', { ...c, estado: 'DISPONIBLE' });
+                  }
+                }
+                if (navigator.onLine) {
+                  await flushOutbox(sedeId);
+                }
+                await refreshLocalState();
+              }}
+            >
+              Confirmar Cierre Masivo ({cierreIds.length})
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

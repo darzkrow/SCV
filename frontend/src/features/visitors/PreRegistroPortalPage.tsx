@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Input, Select, Modal } from '../../design-system';
-import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2, Search } from 'lucide-react';
+import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2, Search, QrCode } from 'lucide-react';
+import { QrCodeBox } from '../../components/common/QrCodeBox';
 import { preRegistrarVisita, listVisitas, listEmpresas, createEmpresa, type EmpresaItem } from '../../api/visitors';
 import { listDepartamentos, getTerritorioCascade } from '../../api/config';
 import type { Departamento, Visita, TerritorioEstado } from '../../types';
@@ -33,6 +34,12 @@ export const PreRegistroPortalPage: React.FC = () => {
   const [createdCode, setCreatedCode] = useState<string | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [qrTarget, setQrTarget] = useState<{
+    codigo: string;
+    nombre: string;
+    fecha: string;
+    destino: string;
+  } | null>(null);
   const [acompanantes, setAcompanantes] = useState<
     Array<{ tipo_documento: 'V' | 'E' | 'J' | 'G' | 'P'; dni: string; nombre_completo: string; telefono_e164: string }>
   >([]);
@@ -205,6 +212,12 @@ export const PreRegistroPortalPage: React.FC = () => {
       }
 
       setCreatedCode(codes.join(', '));
+      setQrTarget({
+        codigo: codes[0],
+        nombre: form.nombre_completo.trim(),
+        fecha: `${form.fecha_cita} ${form.hora_cita_estimada}`,
+        destino: form.anfitrion_nombre,
+      });
       setIsFormModalOpen(false);
       setForm((f) => ({
         ...f,
@@ -333,12 +346,13 @@ export const PreRegistroPortalPage: React.FC = () => {
                 <th className="py-3 px-4">Destino / Anfitrión</th>
                 <th className="py-3 px-4">Cita</th>
                 <th className="py-3 px-4">Ingreso / Motivo</th>
+                <th className="py-3 px-4 text-right">Pase QR</th>
               </tr>
             </thead>
             <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                  <td colSpan={6} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
                     Cargando citas...
                   </td>
                 </tr>
@@ -357,7 +371,7 @@ export const PreRegistroPortalPage: React.FC = () => {
                 if (filteredCitas.length === 0) {
                   return (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                      <td colSpan={6} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
                         {q
                           ? 'No se encontraron citas que coincidan con la búsqueda.'
                           : 'No hay visitas pre-registradas pendientes en esta sede.'}
@@ -415,6 +429,23 @@ export const PreRegistroPortalPage: React.FC = () => {
                           ? `Médica (Fam: ${(v as any).familiar_de_empleado || '—'})`
                           : 'Personal'}
                       </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQrTarget({
+                            codigo: v.codigo_visita,
+                            nombre: (v as any).visitante_nombre || v.visitante?.nombre_completo || 'Visitante',
+                            fecha: `${v.fecha_cita} ${v.hora_cita_estimada || ''}`.trim(),
+                            destino: v.sede_unidad_nombre || v.departamento_nombre || v.anfitrion_nombre || '',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 hover:bg-slate-100 text-slate-700"
+                        title="Ver / Descargar QR para el visitante"
+                      >
+                        <QrCode className="w-3.5 h-3.5 text-blue-600" /> Pase QR
+                      </button>
                     </td>
                   </tr>
                 ));
@@ -896,6 +927,31 @@ export const PreRegistroPortalPage: React.FC = () => {
             </div>
           </form>
         </div>
+      </Modal>
+
+      {/* Modal: Pase QR de Cita Pre-Registrada */}
+      <Modal
+        isOpen={Boolean(qrTarget)}
+        onClose={() => setQrTarget(null)}
+        title="Pase QR de Autorización"
+        size="sm"
+      >
+        {qrTarget && (
+          <div className="flex flex-col items-center gap-3 text-center py-2">
+            <p className="text-xs text-slate-600">
+              Comparta este código QR con el visitante para agilizar su entrada en Recepción o Garita.
+            </p>
+            <QrCodeBox
+              value={qrTarget.codigo}
+              title={qrTarget.nombre}
+              subtitle={`${qrTarget.fecha}${qrTarget.destino ? ` · ${qrTarget.destino}` : ''}`}
+              size={200}
+            />
+            <Button type="button" variant="secondary" className="w-full" onClick={() => setQrTarget(null)}>
+              Cerrar
+            </Button>
+          </div>
+        )}
       </Modal>
     </div>
   );

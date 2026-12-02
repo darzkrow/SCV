@@ -348,12 +348,17 @@ class CheckInView(APIView):
         
         try:
             with transaction.atomic():
-                # Bloquear y obtener carnet con select_for_update(nowait=True)
+                # Bloquear y obtener carnet con select_for_update(nowait=True) si aplica
                 carnet_obj = data.get('carnet')
-                carnet_pk = carnet_obj.id if carnet_obj else data['carnet_id']
-                carnet = Carnet.objects.select_for_update(nowait=True).get(
-                    id=carnet_pk, sede_id=sede_id, estado='DISPONIBLE', activo=True
-                )
+                carnet = None
+                if carnet_obj:
+                    carnet = Carnet.objects.select_for_update(nowait=True).get(
+                        id=carnet_obj.id, sede_id=sede_id, estado='DISPONIBLE', activo=True
+                    )
+                elif data.get('carnet_id'):
+                    carnet = Carnet.objects.select_for_update(nowait=True).get(
+                        id=data['carnet_id'], sede_id=sede_id, estado='DISPONIBLE', activo=True
+                    )
                 
                 # Procesar foto opcional: sanitizar y cifrar si se envió
                 visitante = visita.visitante
@@ -385,21 +390,25 @@ class CheckInView(APIView):
                 visita.estado = 'EN_INSTALACIONES'
                 visita.hora_entrada = timezone.now()
                 visita.carnet = carnet
-                visita.hora_asignacion_carnet = timezone.now()
+                visita.hora_asignacion_carnet = timezone.now() if carnet else None
                 if data.get('tipo_ingreso'):
                     visita.tipo_ingreso = data['tipo_ingreso']
+                if data.get('rol_vehiculo'):
+                    visita.rol_vehiculo = data['rol_vehiculo']
                 if data.get('observaciones_recepcion'):
                     visita.observaciones_recepcion = data['observaciones_recepcion']
                 if data.get('observaciones_seguridad'):
                     visita.observaciones_seguridad = data['observaciones_seguridad']
                 visita.save(update_fields=[
                     'estado', 'hora_entrada', 'carnet', 'hora_asignacion_carnet',
-                    'tipo_ingreso', 'observaciones_recepcion', 'observaciones_seguridad', 'actualizado_en'
+                    'tipo_ingreso', 'rol_vehiculo', 'observaciones_recepcion', 'observaciones_seguridad', 'actualizado_en'
                 ])
                 
-                # Actualizar Carnet
-                carnet.estado = 'ASIGNADO'
-                carnet.save(update_fields=['estado', 'actualizado_en'])
+                # Actualizar Carnet y alerta solo si se asignó carnet físico
+                if carnet:
+                    carnet.estado = 'ASIGNADO'
+                    carnet.save(update_fields=['estado', 'actualizado_en'])
+                    programar_alerta_carnet(visita, carnet)
                 
                 # Estacionamiento si es vehicular
                 if visita.tipo_ingreso == 'VEHICULAR':
@@ -415,9 +424,6 @@ class CheckInView(APIView):
                         estado='OCUPADO',
                     )
                 
-                # Programar alerta en Redis ZSET
-                programar_alerta_carnet(visita, carnet)
-                
                 # Auditoría
                 log_audit(
                     request,
@@ -428,8 +434,8 @@ class CheckInView(APIView):
                     datos_nuevos={
                         'estado': visita.estado,
                         'hora_entrada': visita.hora_entrada.isoformat(),
-                        'carnet_numero': carnet.numero,
-                        'carnet_id': str(carnet.id),
+                        'carnet_numero': carnet.numero if carnet else 'SIN_CARNET',
+                        'carnet_id': str(carnet.id) if carnet else None,
                     }
                 )
                 
@@ -522,9 +528,40 @@ class CheckOutView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         if not visita.carnet:
-            return Response({
-                "error": {"code": "NO_CARNET", "message": "La visita no tiene carnet asignado.", "details": []}
-            }, status=status.HTTP_400_BAD_REQUEST)
+            # Permitir salida de visitas sin carnet (ej. conductores en área externa/estacionamiento)
+            with transaction.atomic():
+                now = timezone.now()
+                datos_anteriores_visita = {
+                    'estado': visita.estado,
+                    'hora_salida': visita.hora_salida,
+                }
+                visita.estado = 'FINALIZADA'
+                visita.hora_salida = now
+                visita.cerrado_por = request.user
+                visita.save(update_fields=['estado', 'hora_salida', 'cerrado_por', 'actualizado_en'])
+
+                est = getattr(visita, 'estacionamiento', None)
+                if est and est.estado == 'OCUPADO':
+                    est.estado = 'LIBERADO'
+                    est.hora_salida = now
+                    est.save(update_fields=['estado', 'hora_salida', 'actualizado_en'])
+
+                log_audit(
+                    request,
+                    action=AuditAction.CHECK_OUT,
+                    entidad=AuditEntity.VISITA,
+                    entidad_id=visita.id,
+                    datos_anteriores=datos_anteriores_visita,
+                    datos_nuevos={
+                        'estado': visita.estado,
+                        'hora_salida': now.isoformat(),
+                        'carnet_estado_final': 'SIN_CARNET',
+                        'cerrado_por': request.user.username if request.user.is_authenticated else 'system',
+                    }
+                )
+                update_active_visitas(sede_id, Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').count())
+                visita.refresh_from_db()
+                return Response({"data": VisitaSerializer(visita).data}, status=status.HTTP_200_OK)
         
         serializer = CheckOutSerializer(data=request.data, context={'request': request, 'sede_id': str(sede_id), 'visita_id': str(visita.id)})
         if not serializer.is_valid():

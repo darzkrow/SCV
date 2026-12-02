@@ -32,7 +32,9 @@ import {
   Star,
   Trash2,
   CreditCard,
+  QrCode,
 } from 'lucide-react';
+import { salidaGrupal } from '../../api/garita';
 import {
   listDepartamentos,
 } from '../../api/config';
@@ -93,6 +95,7 @@ function formatHoraVisitaSegura(raw?: string | null): string {
 
 interface CitaPrevia {
   id: string;
+  codigo_visita?: string;
   dni: string;
   tipo_documento: 'V' | 'E' | 'J' | 'G' | 'P';
   visitante_nombre: string;
@@ -173,6 +176,11 @@ export const ReceptionPage: React.FC = () => {
   const [puesto, setPuesto] = useState('');
   const [equiposDeclarados, setEquiposDeclarados] = useState('');
   const [observacionesCheckIn, setObservacionesCheckIn] = useState('');
+  const [sinCarnetConductor, setSinCarnetConductor] = useState(false);
+  const [qrScanInput, setQrScanInput] = useState('');
+  const [isCierreJornadaOpen, setIsCierreJornadaOpen] = useState(false);
+  const [cierreIds, setCierreIds] = useState<string[]>([]);
+  const [cierreSubmitting, setCierreSubmitting] = useState(false);
   const [motivoCategoria, setMotivoCategoria] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
   const [empresas, setEmpresas] = useState<EmpresaItem[]>([]);
   const [empresaId, setEmpresaId] = useState('');
@@ -241,6 +249,7 @@ export const ReceptionPage: React.FC = () => {
         .filter((v) => v.estado === 'PRE_REGISTRADO')
         .map((v) => ({
           id: v.id,
+          codigo_visita: v.codigo_visita || '',
           dni: (v.visitante_dni || '').replace(/^[VEJGP]-/i, ''),
           tipo_documento: (v.visitante_tipo_documento || 'V') as any,
           visitante_nombre: v.visitante_nombre || '',
@@ -386,6 +395,7 @@ export const ReceptionPage: React.FC = () => {
     setPuesto('');
     setEquiposDeclarados('');
     setObservacionesCheckIn('');
+    setSinCarnetConductor(false);
     setMotivoCategoria('PERSONAL');
     setEmpresaId('');
     setEmpresaNombre('');
@@ -486,6 +496,9 @@ export const ReceptionPage: React.FC = () => {
       setFotoEnArchivo(true);
     }
     setCitaDetectada(cita);
+    if (carnetsDisponibles.length > 0) {
+      setCarnet(carnetsDisponibles[0].numero);
+    }
     setStep(2);
     setIsCheckInOpen(true);
   };
@@ -545,12 +558,12 @@ export const ReceptionPage: React.FC = () => {
     if (!dni || !nombre || !sedeActiva?.id) return;
 
     const carnetInput = carnet.trim().toUpperCase();
-    if (!carnetInput) {
-      setErrorToast('Escriba el número de carnet físico a asignar (ej. 88 o CEN-001).');
+    if (!sinCarnetConductor && !carnetInput) {
+      setErrorToast('Escriba el número de carnet físico a asignar (o marque "Conductor sin carnet").');
       setTimeout(() => setErrorToast(null), 4500);
       return;
     }
-    const selectedCarnetObj = resolveCarnetInput(carnetInput);
+    const selectedCarnetObj = sinCarnetConductor ? undefined : resolveCarnetInput(carnetInput);
 
     setIsSubmitting(true);
     setErrorToast(null);
@@ -595,7 +608,10 @@ export const ReceptionPage: React.FC = () => {
       }
 
       const formData = new FormData();
-      if (selectedCarnetObj) {
+      if (sinCarnetConductor) {
+        formData.append('sin_carnet', 'true');
+        formData.append('rol_vehiculo', 'CONDUCTOR');
+      } else if (selectedCarnetObj) {
         formData.append('carnet_id', selectedCarnetObj.id);
       } else {
         formData.append('carnet_numero', carnetInput);
@@ -625,7 +641,11 @@ export const ReceptionPage: React.FC = () => {
       await checkIn(sedeActiva.id, targetVisitaId, formData);
       await loadReceptionData();
 
-      setSuccessToast(`¡Ingreso registrado exitosamente! Carnet ${selectedCarnetObj?.numero || carnetInput} asignado.`);
+      setSuccessToast(
+        sinCarnetConductor
+          ? `¡Conductor registrado en área externa / estacionamiento (sin carnet)!`
+          : `¡Ingreso registrado exitosamente! Carnet ${selectedCarnetObj?.numero || carnetInput} asignado.`
+      );
       setTimeout(() => setSuccessToast(null), 4500);
 
       setIsCheckInOpen(false);
@@ -929,22 +949,91 @@ export const ReceptionPage: React.FC = () => {
           </p>
         </div>
 
-        {canCheckIn && (
-          <Button
-            variant="primary"
-            size="lg"
-            leftIcon={<Plus className="w-5 h-5" />}
-            onClick={() => {
-              resetForm();
-              loadReceptionData();
-              setIsCheckInOpen(true);
-            }}
-            className="shadow-md"
-          >
-            Nuevo Check-in (F2)
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canCheckOut && visitas.filter((v) => v.estado === 'EN_INSTALACIONES').length > 0 && (
+            <Button
+              variant="secondary"
+              size="lg"
+              leftIcon={<LogOut className="w-4 h-4" />}
+              onClick={() => {
+                const activas = visitas.filter((v) => v.estado === 'EN_INSTALACIONES');
+                setCierreIds(activas.map((v) => v.id));
+                setIsCierreJornadaOpen(true);
+              }}
+            >
+              Cierre Jornada ({visitas.filter((v) => v.estado === 'EN_INSTALACIONES').length})
+            </Button>
+          )}
+          {canCheckIn && (
+            <Button
+              variant="primary"
+              size="lg"
+              leftIcon={<Plus className="w-5 h-5" />}
+              onClick={() => {
+                resetForm();
+                loadReceptionData();
+                setIsCheckInOpen(true);
+              }}
+              className="shadow-md"
+            >
+              Nuevo Check-in (F2)
+            </Button>
+          )}
+        </div>
       </div>
+
+      {/* Escáner Rápido QR (Cita Pre-Registrada o Carnet de Salida) */}
+      <Card className="p-3.5 border-dashed border-2" style={{ borderColor: 'var(--color-border)' }}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const raw = qrScanInput.trim().toUpperCase();
+            if (!raw) return;
+            // 1. Buscar cita pre-registrada por código VIS-...
+            const citaByCode = citas.find(
+              (c) => c.estado === 'PENDIENTE' && (raw === c.id.toUpperCase() || raw.includes(c.dni.toUpperCase()))
+            );
+            // También buscar por codigo_visita en citas cargadas o recargar
+            if (raw.startsWith('VIS-') || citaByCode) {
+              const target = citaByCode || citas.find((c) => c.estado === 'PENDIENTE' && (c as any).codigo_visita === raw);
+              if (target) {
+                setQrScanInput('');
+                handleSelectCitaDirecta(target);
+                setSuccessToast(`Cita detectada. Carnet autoasignado: ${carnetsDisponibles[0]?.numero || 'Manual'}.`);
+                setTimeout(() => setSuccessToast(null), 3500);
+                return;
+              }
+            }
+            // 2. Buscar visita activa por QR de carnet (CARNET:ADM-001 o ADM-001) para salida sin cédula
+            const carnetCode = raw.replace(/^CARNET:/, '').trim();
+            const activeByCarnet = visitas.find(
+              (v) => v.estado === 'EN_INSTALACIONES' && v.carnet_numero.toUpperCase() === carnetCode
+            );
+            if (activeByCarnet) {
+              setQrScanInput('');
+              openCheckOutModal(activeByCarnet);
+              return;
+            }
+            setErrorToast(`No se encontró cita pendiente ni visita activa con el código "${raw}".`);
+            setTimeout(() => setErrorToast(null), 4000);
+          }}
+          className="flex flex-col sm:flex-row items-center gap-2"
+        >
+          <div className="flex items-center gap-2 text-xs font-bold shrink-0" style={{ color: 'var(--color-primary)' }}>
+            <QrCode className="w-4 h-4" /> Escáner QR Rápido:
+          </div>
+          <div className="flex-1 w-full">
+            <Input
+              placeholder="Escanee QR de Cita (VIS-...) para autoasignar carnet o QR de Carnet (CARNET:...) para salida..."
+              value={qrScanInput}
+              onChange={(e) => setQrScanInput(e.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="secondary" size="sm" className="whitespace-nowrap shrink-0">
+            Procesar QR
+          </Button>
+        </form>
+      </Card>
 
       <Card className="p-4">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -1687,12 +1776,28 @@ export const ReceptionPage: React.FC = () => {
                 <div>
                   <Input
                     label="Carnet Físico a Asignar"
-                    placeholder="Escriba # carnet (Ej. 88 o CEN-001)"
-                    value={carnet}
+                    placeholder={sinCarnetConductor ? 'Omitido (Conductor sin carnet)' : 'Escriba # carnet (Ej. 88 o CEN-001)'}
+                    value={sinCarnetConductor ? '' : carnet}
                     onChange={(e) => setCarnet(e.target.value)}
                     list="carnets-disponibles-list"
-                    required
+                    disabled={sinCarnetConductor}
+                    required={!sinCarnetConductor}
                   />
+                  <label className="mt-1.5 flex items-center gap-2 text-xs font-semibold text-amber-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sinCarnetConductor}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSinCarnetConductor(checked);
+                        if (checked) {
+                          setCarnet('');
+                          setTipoIngreso('VEHICULAR');
+                        }
+                      }}
+                    />
+                    <span>Conductor en área externa / estacionamiento (Sin carnet)</span>
+                  </label>
                   <datalist id="carnets-disponibles-list">
                     {carnetsDisponibles.slice(0, 50).map((c) => (
                       <option key={c.id} value={c.numero} />
@@ -2069,6 +2174,105 @@ export const ReceptionPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal: Cierre Masivo de Fin de Jornada */}
+      <Modal
+        isOpen={isCierreJornadaOpen}
+        onClose={() => setIsCierreJornadaOpen(false)}
+        title="Cierre Masivo de Fin de Jornada"
+        size="lg"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-slate-600">
+            Confirme la salida simultánea de las visitas activas al finalizar la jornada. Todos los carnets físicos seleccionados volverán automáticamente a estado <strong>Disponible</strong>.
+          </p>
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-800">
+              Seleccionadas: {cierreIds.length} de {visitas.filter((v) => v.estado === 'EN_INSTALACIONES').length}
+            </span>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                className="text-blue-600 font-semibold hover:underline"
+                onClick={() => setCierreIds(visitas.filter((v) => v.estado === 'EN_INSTALACIONES').map((v) => v.id))}
+              >
+                Seleccionar todas
+              </button>
+              <button
+                type="button"
+                className="text-slate-500 hover:underline"
+                onClick={() => setCierreIds([])}
+              >
+                Limpiar
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y border rounded-xl">
+            {visitas
+              .filter((v) => v.estado === 'EN_INSTALACIONES')
+              .map((v) => {
+                const checked = cierreIds.includes(v.id);
+                return (
+                  <label key={v.id} className="flex items-center justify-between gap-2 p-2.5 cursor-pointer hover:bg-slate-50">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setCierreIds((prev) =>
+                            e.target.checked ? [...prev, v.id] : prev.filter((id) => id !== v.id)
+                          );
+                        }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{v.visitante_nombre}</div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {v.tipo_documento}-{v.visitante_dni} · {v.codigo_visita}
+                          {v.placa ? ` · 🚗 ${v.placa}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <Badge variant={v.carnet_numero && v.carnet_numero !== '—' ? 'info' : 'warning'} size="sm">
+                      {v.carnet_numero && v.carnet_numero !== '—' ? `Carnet ${v.carnet_numero}` : 'Sin carnet'}
+                    </Badge>
+                  </label>
+                );
+              })}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t">
+            <Button type="button" variant="secondary" onClick={() => setIsCierreJornadaOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={cierreIds.length === 0}
+              isLoading={cierreSubmitting}
+              leftIcon={<LogOut className="w-4 h-4" />}
+              onClick={async () => {
+                if (!sedeActiva?.id || cierreIds.length === 0) return;
+                setCierreSubmitting(true);
+                try {
+                  await salidaGrupal(sedeActiva.id, { visita_ids: cierreIds });
+                  setIsCierreJornadaOpen(false);
+                  await loadReceptionData();
+                  setSuccessToast(`Cierre de jornada completado (${cierreIds.length} visitas finalizadas).`);
+                  setTimeout(() => setSuccessToast(null), 4500);
+                } catch (err: any) {
+                  setErrorToast(err?.response?.data?.error?.message || 'Error al ejecutar cierre masivo.');
+                  setTimeout(() => setErrorToast(null), 4500);
+                } finally {
+                  setCierreSubmitting(false);
+                }
+              }}
+            >
+              Confirmar Cierre Masivo ({cierreIds.length})
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -6,7 +6,8 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
-import { CreditCard, Plus, Search, RefreshCcw, Trash2, Ban, CheckCircle } from 'lucide-react';
+import { CreditCard, Plus, Search, RefreshCcw, Trash2, Ban, CheckCircle, QrCode } from 'lucide-react';
+import { QrCodeBox } from '../../components/common/QrCodeBox';
 import { listCarnets, createCarnet, createCarnetLote, updateCarnet, deleteCarnet } from '../../api/badges';
 import type { Carnet } from '../../types';
 
@@ -28,6 +29,7 @@ export const BadgesPage: React.FC = () => {
   const [filtro, setFiltro] = useState<'TODOS' | 'DISPONIBLE' | 'ASIGNADO' | 'VIP_PERMANENTE' | 'RETENIDO'>('TODOS');
   const [isLoteModalOpen, setIsLoteModalOpen] = useState(false);
   const [isSingleModalOpen, setIsSingleModalOpen] = useState(false);
+  const [qrCarnet, setQrCarnet] = useState<Carnet | null>(null);
   const [singleNumero, setSingleNumero] = useState('');
   const [prefijo, setPrefijo] = useState(defaultPrefix);
   const [inicio, setInicio] = useState(11);
@@ -261,6 +263,16 @@ export const BadgesPage: React.FC = () => {
                   {carnet.estado}
                 </Badge>
               </div>
+              <div className="mt-2 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setQrCarnet(carnet)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                  title="Ver / Imprimir QR del Carnet"
+                >
+                  <QrCode className="w-3 h-3 text-blue-600" /> QR
+                </button>
+              </div>
               {canCreateCarnets && carnet.estado !== 'ASIGNADO' && (
                 <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-center gap-1">
                   {carnet.estado === 'DISPONIBLE' ? (
@@ -358,6 +370,25 @@ export const BadgesPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal isOpen={Boolean(qrCarnet)} onClose={() => setQrCarnet(null)} title={`Código QR — Carnet ${qrCarnet?.numero || ''}`} maxWidth="sm">
+        {qrCarnet && (
+          <div className="flex flex-col items-center gap-3 py-2 text-center">
+            <p className="text-xs text-slate-600">
+              Imprima y adhiera este código QR al carnet físico para registrar salidas automáticas sin pedir cédula.
+            </p>
+            <QrCodeBox
+              value={`CARNET:${qrCarnet.numero}`}
+              title={`Carnet ${qrCarnet.numero}`}
+              subtitle={sedeActiva?.nombre || 'SCGV'}
+              size={190}
+            />
+            <Button variant="secondary" type="button" className="w-full" onClick={() => setQrCarnet(null)}>
+              Cerrar
+            </Button>
+          </div>
+        )}
       </Modal>
     </div>
   );

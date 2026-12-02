@@ -162,6 +162,11 @@ class CheckInSerializer(serializers.Serializer):
     """Serializer para check-in (multipart/form-data)."""
     carnet_id = serializers.UUIDField(required=False)
     carnet_numero = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    sin_carnet = serializers.BooleanField(required=False, default=False)
+    auto_asignar_carnet = serializers.BooleanField(required=False, default=False)
+    rol_vehiculo = serializers.ChoiceField(
+        choices=['N/A', 'CONDUCTOR', 'ACOMPANANTE'], required=False
+    )
     foto = serializers.ImageField(required=False, allow_null=True)
     tipo_ingreso = serializers.ChoiceField(
         choices=['PEATONAL', 'VEHICULAR', 'ACOMPAÑADO'], required=False
@@ -233,11 +238,23 @@ class CheckInSerializer(serializers.Serializer):
         visita_id = self.context.get('visita_id')
 
         if sede_id:
-            attrs['carnet'] = self._resolve_carnet(
-                sede_id,
-                carnet_id=attrs.get('carnet_id'),
-                carnet_numero=attrs.get('carnet_numero'),
-            )
+            if attrs.get('sin_carnet'):
+                attrs['carnet'] = None
+            elif attrs.get('auto_asignar_carnet') and not attrs.get('carnet_id') and not (attrs.get('carnet_numero') or '').strip():
+                auto_c = Carnet.objects.filter(
+                    sede_id=sede_id, estado='DISPONIBLE', activo=True
+                ).order_by('numero').first()
+                if not auto_c:
+                    raise serializers.ValidationError({
+                        'carnet_numero': "No hay carnets disponibles en esta sede para autoasignar."
+                    })
+                attrs['carnet'] = auto_c
+            else:
+                attrs['carnet'] = self._resolve_carnet(
+                    sede_id,
+                    carnet_id=attrs.get('carnet_id'),
+                    carnet_numero=attrs.get('carnet_numero'),
+                )
         
         if visita_id and sede_id:
             try:
@@ -363,7 +380,7 @@ class VisitaListSerializer(serializers.ModelSerializer):
             'departamento', 'departamento_codigo', 'departamento_nombre', 'anfitrion_nombre',
             'motivo_categoria', 'empresa_procedencia', 'familiar_de_empleado', 'parentesco',
             'fecha_cita', 'hora_cita_estimada',
-            'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'numero_acompanantes',
+            'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'rol_vehiculo', 'numero_acompanantes',
             'carnet_numero', 'puesto_codigo', 'placa', 'vehiculo_marca_modelo', 'vehiculo_color',
             'observaciones_recepcion', 'creado_en'
         ]
