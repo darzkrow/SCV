@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
-import { Button, Card, Badge, Input, Modal, Select } from '../../design-system';
+import { Button, Card, Badge, Input, Modal } from '../../design-system';
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
+import { EmpresaAutocomplete } from '../../components/visitors/EmpresaAutocomplete';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import type { VehiculoCatalogoResponse } from '../../api/visitors';
 import {
@@ -841,36 +842,19 @@ export const GaritaRapidaPage: React.FC = () => {
               </div>
 
               {motivo === 'EMPRESA' && (
-                <div className="p-3 rounded-xl border bg-slate-50 border-slate-200 space-y-2.5 mt-2">
-                  <Select
-                    label="Empresa que Representa"
-                    value={empresaId}
-                    onChange={(val) => {
-                      setEmpresaId(val);
-                      if (val === '__CUSTOM__') {
-                        setEmpresaNombre('');
-                      } else {
-                        const found = empresas.find((em) => em.id === val);
-                        setEmpresaNombre(found ? found.nombre : '');
-                      }
+                <div className="p-3 rounded-xl border bg-slate-50 border-slate-200 mt-2">
+                  <EmpresaAutocomplete
+                    sedeId={sedeId}
+                    empresas={empresas}
+                    empresaId={empresaId}
+                    empresaNombre={empresaNombre}
+                    onSelect={(id, nombre) => {
+                      setEmpresaId(id);
+                      setEmpresaNombre(nombre);
                     }}
-                    options={[
-                      { value: '', label: '-- Seleccionar empresa --' },
-                      ...empresas.map((em) => ({
-                        value: em.id,
-                        label: em.rif ? `${em.nombre} (${em.rif})` : em.nombre,
-                      })),
-                      { value: '__CUSTOM__', label: '+ Escribir otra empresa manualmente' },
-                    ]}
+                    onCreated={(created) => setEmpresas((prev) => [created, ...prev])}
+                    allowOfflineFallback
                   />
-                  {(empresaId === '__CUSTOM__' || empresas.length === 0) && (
-                    <Input
-                      label="Nombre de la Empresa"
-                      placeholder="Ej: Corporación Hidráulica C.A."
-                      value={empresaNombre}
-                      onChange={(e) => setEmpresaNombre(e.target.value)}
-                    />
-                  )}
                 </div>
               )}
 

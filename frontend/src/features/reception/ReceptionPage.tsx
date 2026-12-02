@@ -5,6 +5,7 @@ import { Button, Card, Input, Select, Badge, Modal, DataTable } from '../../desi
 import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import { VisitanteFotoAvatar } from '../../components/visitors/VisitanteFotoAvatar';
+import { EmpresaAutocomplete } from '../../components/visitors/EmpresaAutocomplete';
 import { isCedulaConsultable, lookupCedulaNombre } from '../../utils/cedulaLookup';
 import { friendlyBackendErrors } from '../../utils/formErrors';
 import {
@@ -1670,87 +1671,18 @@ export const ReceptionPage: React.FC = () => {
                   />
 
                   {motivoCategoria === 'EMPRESA' && (
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-700">Empresa que Representa *</span>
-                        <button
-                          type="button"
-                          onClick={() => setShowNewEmpresa((s) => !s)}
-                          className="text-[11px] font-semibold text-blue-600 hover:underline"
-                        >
-                          {showNewEmpresa ? 'Cancelar' : '+ Registrar nueva empresa'}
-                        </button>
-                      </div>
-
-                      {!showNewEmpresa ? (
-                        <Select
-                          label="Seleccionar Empresa"
-                          value={empresaId}
-                          onChange={(val) => {
-                            const emp = empresas.find((x) => x.id === val);
-                            setEmpresaId(val);
-                            setEmpresaNombre(emp ? emp.nombre : '');
-                          }}
-                          options={
-                            empresas.length > 0
-                              ? [
-                                  { value: '', label: '-- Seleccione una empresa --' },
-                                  ...empresas.map((em) => ({
-                                    value: em.id,
-                                    label: em.rif ? `${em.nombre} (${em.rif})` : em.nombre,
-                                  })),
-                                ]
-                              : [{ value: '', label: 'Sin empresas registradas — cree una nueva' }]
-                          }
-                        />
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-2.5 rounded-lg border border-slate-200">
-                          <Input
-                            label="Razón Social"
-                            placeholder="Ej. Corporación C.A."
-                            value={newEmpresaNombre}
-                            onChange={(e) => setNewEmpresaNombre(e.target.value)}
-                          />
-                          <Input
-                            label="RIF / NIT (Opcional)"
-                            placeholder="Ej. J-12345678-9"
-                            value={newEmpresaRif}
-                            onChange={(e) => setNewEmpresaRif(e.target.value)}
-                          />
-                          <div className="sm:col-span-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              className="w-full"
-                              onClick={async () => {
-                                if (!sedeActiva?.id || !newEmpresaNombre.trim()) return;
-                                try {
-                                  const created = await createEmpresa(sedeActiva.id, {
-                                    nombre: newEmpresaNombre,
-                                    rif: newEmpresaRif,
-                                  });
-                                  setEmpresas((prev) => [created, ...prev]);
-                                  setEmpresaId(created.id);
-                                  setEmpresaNombre(created.nombre);
-                                  setNewEmpresaNombre('');
-                                  setNewEmpresaRif('');
-                                  setShowNewEmpresa(false);
-                                } catch (err: any) {
-                                  const dup = err?.response?.data?.data;
-                                  if (err?.response?.status === 409 && dup) {
-                                    setEmpresaId(dup.id);
-                                    setEmpresaNombre(dup.nombre);
-                                    setShowNewEmpresa(false);
-                                  }
-                                }
-                              }}
-                            >
-                              Guardar y Seleccionar Empresa
-                            </Button>
-                          </div>
-                        </div>
-                      )}
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <EmpresaAutocomplete
+                        sedeId={sedeActiva?.id}
+                        empresas={empresas}
+                        empresaId={empresaId}
+                        empresaNombre={empresaNombre}
+                        onSelect={(id, nombre) => {
+                          setEmpresaId(id);
+                          setEmpresaNombre(nombre);
+                        }}
+                        onCreated={(created) => setEmpresas((prev) => [created, ...prev])}
+                      />
                     </div>
                   )}
 
