@@ -23,6 +23,9 @@ import {
   ClipboardList,
   Globe,
   MapPin,
+  DoorOpen,
+  Zap,
+  History,
 } from 'lucide-react';
 import { NAVEGACION_CONFIG, filtrarNavegacion } from '../../config/permissions';
 
@@ -30,8 +33,8 @@ const ICONOS: Record<string, React.ReactNode> = {
   '/dashboard': <LayoutDashboard className="w-5 h-5" />,
   '/pre-registro': <CalendarPlus className="w-4 h-4" />,
   '/recepcion': <UserCheck className="w-4 h-4" />,
-  '/garita': <UserCheck className="w-4 h-4" />,
-  '/visitantes': <Users className="w-4 h-4" />,
+  '/garita': <Zap className="w-4 h-4" />,
+  '/visitantes': <History className="w-4 h-4" />,
   '/carnets': <CreditCard className="w-4 h-4" />,
   '/estacionamiento': <Car className="w-4 h-4" />,
   '/novedades': <BookOpen className="w-4 h-4" />,
@@ -62,18 +65,21 @@ interface SidebarCategory {
   paths: string[];
 }
 
+// Orden por flujo de trabajo: lo que se usa a diario en garita va primero;
+// la gestión de citas, reportes y administración quedan agrupadas aparte.
+// Cada usuario solo ve los items que su rol permite (filtrarNavegacion).
 const CATEGORIAS_SIDEBAR: SidebarCategory[] = [
   {
-    id: 'visitas',
-    label: 'Control de Visitas',
-    icon: <UserCheck className="w-5 h-5" />,
-    paths: ['/pre-registro', '/recepcion', '/garita', '/visitantes'],
+    id: 'garita',
+    label: 'Garita y Acceso',
+    icon: <DoorOpen className="w-5 h-5" />,
+    paths: ['/garita', '/recepcion', '/estacionamiento', '/carnets', '/novedades'],
   },
   {
-    id: 'seguridad',
-    label: 'Seguridad y Recursos',
-    icon: <ShieldAlert className="w-5 h-5" />,
-    paths: ['/carnets', '/estacionamiento', '/novedades'],
+    id: 'visitas',
+    label: 'Visitas y Citas',
+    icon: <Users className="w-5 h-5" />,
+    paths: ['/pre-registro', '/visitantes'],
   },
   {
     id: 'reportes',
@@ -134,9 +140,15 @@ export const Sidebar: React.FC = () => {
   }, [navItems]);
 
   const [openCategories, setOpenCategories] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = { visitas: true };
+    const initial: Record<string, boolean> = {};
     const activeCat = CATEGORIAS_SIDEBAR.find((c) => c.paths.some((p) => location.pathname.startsWith(p)));
-    if (activeCat) initial[activeCat.id] = true;
+    if (activeCat) {
+      initial[activeCat.id] = true;
+    } else {
+      // Sin ruta activa: abrir el primer grupo que el usuario realmente puede ver
+      const first = CATEGORIAS_SIDEBAR.find((c) => c.paths.some((p) => navItems.some((n) => n.path === p)));
+      if (first) initial[first.id] = true;
+    }
     return initial;
   });
 
