@@ -616,6 +616,35 @@ class Command(BaseCommand):
             },
         )
 
+        # Usuarios estándar de acceso rápido / demostración por rol (para LoginPage)
+        demo_users = [
+            ('admin_cen', 'Admin123!', 'Administrador Sede Central', 'por_sede', 'admin_sede', sede_adm),
+            ('recepcion_cen', 'Recepcion123!', 'Operador de Recepción', 'por_sede', 'recepcion', sede_adm),
+            ('seguridad_cen', 'Seguridad123!', 'Oficial de Seguridad', 'por_sede', 'seguridad', sede_adm),
+            ('auditor_cen', 'Auditor123!', 'Auditor Local de Sede', 'por_sede', 'auditor_local', sede_adm),
+            ('anfitrion_cen', 'Anfitrion123!', 'Anfitrión de Gerencia', 'por_sede', 'anfitrion', sede_adm),
+            ('auditor_global', 'AuditorGlobal123!', 'Auditor Global Corporativo', 'auditor_global', None, None),
+        ]
+        for uname, upass, unom, rglobal, rsede, target_sede in demo_users:
+            u_obj, _ = Usuario.objects.update_or_create(
+                username=uname,
+                defaults={
+                    'email': f'{uname}@hidroven.gob.ve',
+                    'nombre_completo': unom,
+                    'rol_global': rglobal,
+                    'organizacion': org,
+                    'is_active': True,
+                },
+            )
+            u_obj.set_password(upass)
+            u_obj.save(update_fields=['password'])
+            if target_sede and rsede:
+                UsuarioSede.objects.update_or_create(
+                    usuario=u_obj,
+                    sede=target_sede,
+                    defaults={'rol': rsede, 'tipo_alcance': 'SEDE'},
+                )
+
         # Catálogo estructurado de vehículos (Tipo -> Marca -> Modelo)
         catalogo_vehiculos = {
             'AUTOMOVIL': {
