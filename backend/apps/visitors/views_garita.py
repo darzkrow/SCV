@@ -511,6 +511,22 @@ class OutboxSyncView(APIView):
             visita.carnet.estado = 'EXTRAVIADO' if tipo == 'INCIDENCIA_CARNET' else 'DISPONIBLE'
             visita.carnet.save(update_fields=['estado', 'actualizado_en'])
 
+            if tipo == 'INCIDENCIA_CARNET':
+                from apps.novedades.services.turno_service import TurnoService
+                inv = TurnoService.obtener_inventario_carnets(str(sede.id))
+                TurnoService.asentar_entrada_automatica(
+                    sede_id=str(sede.id),
+                    usuario_id=str(user.id) if user else None,
+                    tipo='incidente',
+                    severidad='critico',
+                    descripcion=(
+                        f"INCIDENCIA DE CARNET EN GARITA ({visita.carnet.numero}): visitante "
+                        f"{visita.visitante.nombre_completo} ({visita.visitante.dni}) se retiró sin devolver el carnet. "
+                        f"Inventario disponible actual: {inv['disponibles']} de {inv['total']} carnets activos."
+                    ),
+                    acciones_tomadas=f"Carnet {visita.carnet.numero} marcado automáticamente como EXTRAVIADO.",
+                )
+
         return 'SYNCED', ''
 
     def _process_group_checkout(self, sede, user, payload, ts_local):

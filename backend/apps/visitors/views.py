@@ -611,6 +611,24 @@ class CheckOutView(APIView):
                         severidad=severidad_map.get(estado_carnet, 'MEDIA'),
                         reportado_por=request.user if request.user.is_authenticated else None,
                     )
+
+                    # Asiento automático inmutable en Libro de Novedades del turno activo
+                    from apps.novedades.services.turno_service import TurnoService
+                    inv = TurnoService.obtener_inventario_carnets(str(sede_id))
+                    motivo_txt = data.get('incidente_descripcion') or f"Carnet reportado como {estado_carnet}"
+                    TurnoService.asentar_entrada_automatica(
+                        sede_id=str(sede_id),
+                        usuario_id=str(request.user.id) if request.user.is_authenticated else None,
+                        tipo='incidente',
+                        severidad='critico' if estado_carnet == 'EXTRAVIADO' else 'moderado',
+                        descripcion=(
+                            f"INCIDENCIA DE CARNET ({carnet.numero}): marcado como {estado_carnet} al registrar salida "
+                            f"de {visita.visitante.nombre_completo} ({visita.visitante.dni}). "
+                            f"Detalle: {motivo_txt}. "
+                            f"Inventario disponible actual: {inv['disponibles']} de {inv['total']} carnets activos."
+                        ),
+                        acciones_tomadas=f"Carnet {carnet.numero} bloqueado en inventario e incidente registrado.",
+                    )
                 
                 # Actualizar Visita
                 datos_anteriores_visita = {
