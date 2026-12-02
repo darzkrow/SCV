@@ -4,6 +4,7 @@
  */
 
 import axios from 'axios';
+import { apiClient } from '../api/client';
 import { getOutboxPendientes, removeFromOutbox, incrementarIntentosOutbox } from '../lib/db';
 import type { SCGVDatabase } from '../lib/db';
 
@@ -79,21 +80,22 @@ export async function sincronizarOutbox(): Promise<SyncResult> {
 async function procesarItemOutbox(item: SCGVDatabase['outbox']['value']): Promise<void> {
   const { endpoint, method, payload } = item;
 
-  // Construir URL completa
-  const url = endpoint.startsWith('http') ? endpoint : `/api${endpoint}`;
+  // Reparar endpoints antiguos con doble slash (visitas//check-in/) usando payload.id
+  let cleanEndpoint = endpoint;
+  if (cleanEndpoint.includes('//check-in/') && payload && typeof (payload as Record<string, unknown>).id === 'string') {
+    cleanEndpoint = cleanEndpoint.replace('//check-in/', `/${(payload as Record<string, unknown>).id}/check-in/`);
+  }
 
-  // Configurar petición según método
-  const config = {
+  // apiClient ya tiene baseURL='/api'; evitar prefijo duplicado /api/api/
+  const relativeUrl = cleanEndpoint.startsWith('/api/') ? cleanEndpoint.slice(4) : cleanEndpoint;
+
+  // Configurar petición según método usando apiClient (inyecta JWT y X-Sede-Id)
+  const response = await apiClient.request({
     method: method.toUpperCase(),
-    url: endpoint.startsWith('http') ? endpoint : endpoint,
+    url: relativeUrl,
     data: method !== 'GET' && method !== 'DELETE' ? payload : undefined,
     params: method === 'GET' ? payload : undefined,
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  };
-
-  const response = await axios(config);
+  });
 
   // Verificar respuesta exitosa
   if (response.status >= 200 && response.status < 300) {

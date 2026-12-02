@@ -12,12 +12,16 @@ from rest_framework.viewsets import ViewSet
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import JSONParser
+from rest_framework.permissions import IsAuthenticated
 
-from .models import Estacionamiento
+from .models import Estacionamiento, CroquisEstacionamiento, PuestoEstacionamiento
 from .serializers import EstacionamientoSerializer, EstacionamientoCreateSerializer, EstacionamientoLiberarSerializer
+from .services import sincronizar_puestos_croquis
+from apps.tenants.models import Sede
 from apps.visitors.models import Visita
 from apps.badges.models import Carnet
 from apps.core.audit import log_audit, AuditAction, AuditEntity
+from apps.core.permissions import HasSedePermission
 
 logger = logging.getLogger('scgv.parking')
 perf_logger = logging.getLogger('scgv.performance')
@@ -35,6 +39,14 @@ class EstacionamientoViewSet(ViewSet):
     - PATCH  /api/sedes/{sede_id}/parking/{id}/      -> partial_update (liberar puesto)
     - DELETE /api/sedes/{sede_id}/parking/{id}/      -> destroy (solo si LIBERADO)
     """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'list': ['parking.ver'],
+        'retrieve': ['parking.ver'],
+        'create': ['parking.ocupar'],
+        'partial_update': ['parking.liberar'],
+        'destroy': ['admin.config.editar'],
+    }
     
     def list(self, request, sede_id=None):
         """Lista estacionamientos con filtros opcionales."""
@@ -307,6 +319,8 @@ class EstacionamientosActivosView(APIView):
     Lista vehículos actualmente en el estacionamiento (estado OCUPADO).
     Incluye tiempo de permanencia calculado.
     """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['parking.ver']}
     
     def get(self, request, sede_id):
         import logging
@@ -358,6 +372,120 @@ class EstacionamientosActivosView(APIView):
         
         logger.info(f"EstacionamientosActivosView: returning {len(items)} items")
         return Response({"data": items, "total": len(items)})
+
+
+class CroquisSedeView(APIView):
+    """
+    GET/PUT /api/sedes/{sede_id}/estacionamiento/croquis/
+    Persiste y consulta el croquis vectorial (JSON) estrictamente vinculado a la Sede/Sucursal.
+    Al guardar, sincroniza ZonaEstacionamiento y PuestoEstacionamiento de esa sede.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'get': ['parking.ver'],
+        'put': ['parking.ver'],
+    }
+
+    def get(self, request, sede_id):
+        sede = Sede.objects.filter(id=sede_id).first()
+        if not sede:
+            return Response(
+                {"error": {"code": "SEDE_NOT_FOUND", "message": "Sede o sucursal no encontrada."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        croquis = CroquisEstacionamiento.objects.filter(sede=sede).first()
+        return Response({
+            "data": {
+                "sede_id": str(sede.id),
+                "sede_codigo": sede.codigo,
+                "sede_nombre": sede.nombre,
+                "version": croquis.version if croquis else 0,
+                "documento": croquis.documento if croquis else None,
+                "actualizado_en": croquis.actualizado_en.isoformat() if croquis else None,
+            }
+        })
+
+    def put(self, request, sede_id):
+        sede = Sede.objects.filter(id=sede_id).first()
+        if not sede:
+            return Response(
+                {"error": {"code": "SEDE_NOT_FOUND", "message": "No puede existir un estacionamiento sin sede o sucursal válida."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        documento = request.data.get('documento') if isinstance(request.data, dict) and 'documento' in request.data else request.data
+        if not isinstance(documento, dict):
+            return Response(
+                {"error": {"code": "INVALID_CROQUIS", "message": "El documento del croquis debe ser un objeto JSON válido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Forzar anclaje geográfico del documento a la sede de la URL
+        documento['sedeId'] = str(sede.id)
+
+        try:
+            with transaction.atomic():
+                sync_res = sincronizar_puestos_croquis(sede, documento)
+                croquis, created = CroquisEstacionamiento.objects.get_or_create(
+                    sede=sede,
+                    defaults={
+                        'documento': documento,
+                        'version': 1,
+                        'actualizado_por': request.user if request.user.is_authenticated else None,
+                    },
+                )
+                if not created:
+                    croquis.documento = documento
+                    croquis.version += 1
+                    croquis.actualizado_por = request.user if request.user.is_authenticated else None
+                    croquis.save(update_fields=['documento', 'version', 'actualizado_por', 'actualizado_en'])
+        except ValueError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response({
+            "data": {
+                "sede_id": str(sede.id),
+                "version": croquis.version,
+                "documento": croquis.documento,
+                "sync": sync_res,
+                "actualizado_en": croquis.actualizado_en.isoformat(),
+            }
+        })
+
+
+class PuestosSedeListView(APIView):
+    """
+    GET /api/sedes/{sede_id}/estacionamiento/puestos/
+    Lista el catálogo oficial de puestos físicos de la sede/sucursal y si están libres u ocupados.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['parking.ver']}
+
+    def get(self, request, sede_id):
+        ocupados = set(
+            Estacionamiento.objects.filter(sede_id=sede_id, estado='OCUPADO')
+            .values_list('plaza_numero', flat=True)
+        )
+        puestos = (
+            PuestoEstacionamiento.objects.filter(zona__sede_id=sede_id)
+            .select_related('zona')
+            .order_by('zona__nombre', 'numero')
+        )
+        data = [
+            {
+                'id': str(p.id),
+                'numero': p.numero,
+                'zona': p.zona.nombre,
+                'nivel': p.nivel,
+                'ocupado': p.numero in ocupados,
+                'estado_actual': 'OCUPADO' if p.numero in ocupados else 'DISPONIBLE',
+            }
+            for p in puestos
+        ]
+        return Response({"data": data, "total": len(data)})
 
 
 import time

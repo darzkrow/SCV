@@ -1,207 +1,738 @@
-import React, { useState } from 'react';
-import { Card } from '../../components/ui/Card';
-import { Button } from '../../components/ui/Button';
-import { Badge } from '../../components/ui/Badge';
-import { Modal } from '../../components/ui/Modal';
-import { Car, Clock, ShieldCheck, MapPin, CheckCircle, AlertCircle, XCircle } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useAuthStore } from '../../stores/authStore';
+import { Button, Card, Badge, Modal, Input, Select } from '../../design-system';
+import {
+  Car,
+  Edit3,
+  Eye,
+  Upload,
+  EyeOff,
+  Lock,
+  Unlock,
+  Trash2,
+  Grid,
+  MousePointer,
+  Hand,
+  Square,
+  Columns,
+  Minus,
+  ArrowRight,
+  LogIn,
+  LogOut,
+  Download,
+  RefreshCw,
+} from 'lucide-react';
+import { listPuestos, liberarPuesto, ocuparPuesto, getCroquisSede, saveCroquisSede } from '../../api/parking';
+import type { EstacionamientoItem } from '../../api/parking';
+import { getVisitasActivas } from '../../api/visitors';
+import {
+  createDefaultCroquis,
+  type CroquisDocument,
+  type CroquisPuesto,
+  type CroquisElementoVial,
+  type EditorTool,
+  type PuestoCategoria,
+  type PuestoOcupacionMap,
+  type PuestoOcupacionState,
+} from '../../types/croquis';
+import { CroquisCanvas } from './components/CroquisCanvas';
+import { PuestoFloatingPanel } from './components/PuestoFloatingPanel';
+import { LiveMetricsBar, OcupacionDetailCard } from './components/OcupacionPanel';
 
-interface PuestoItem {
-  codigo: string;
-  zona: string;
-  estado: 'LIBRE' | 'OCUPADO' | 'RESERVADO';
-  placa?: string;
-  visitante?: string;
-  hora_ingreso?: string;
-  tiempo?: string;
-}
+const storageKeyCroquis = (sedeId: string) => `scgv:croquis:${sedeId || 'default'}`;
+const storageKeyLocalOcc = (sedeId: string) => `scgv:croquis_occ:${sedeId || 'default'}`;
 
 export const ParkingPage: React.FC = () => {
-  const [selectedZona, setSelectedZona] = useState<'TODAS' | 'ZONA_A' | 'ZONA_B' | 'VIP'>('TODAS');
-  const [selectedPuesto, setSelectedPuesto] = useState<PuestoItem | null>(null);
+  const { sedeActiva } = useAuthStore();
+  const sedeId = sedeActiva?.id || '';
 
-  const [puestos, setPuestos] = useState<PuestoItem[]>([
-    { codigo: 'A-01', zona: 'ZONA_A', estado: 'LIBRE' },
-    { codigo: 'A-02', zona: 'ZONA_A', estado: 'OCUPADO', placa: 'ABC-1234', visitante: 'Carlos Mendoza', hora_ingreso: '08:15 AM', tiempo: '1h 45m' },
-    { codigo: 'A-03', zona: 'ZONA_A', estado: 'LIBRE' },
-    { codigo: 'A-04', zona: 'ZONA_A', estado: 'OCUPADO', placa: 'XYZ-7890', visitante: 'Mariana Valero', hora_ingreso: '09:05 AM', tiempo: '55m' },
-    { codigo: 'A-05', zona: 'ZONA_A', estado: 'LIBRE' },
-    { codigo: 'A-06', zona: 'ZONA_A', estado: 'LIBRE' },
-    { codigo: 'B-01', zona: 'ZONA_B', estado: 'LIBRE' },
-    { codigo: 'B-02', zona: 'ZONA_B', estado: 'OCUPADO', placa: 'DEF-5521', visitante: 'Contratista Eléctrico', hora_ingreso: '07:20 AM', tiempo: '2h 40m' },
-    { codigo: 'B-03', zona: 'ZONA_B', estado: 'LIBRE' },
-    { codigo: 'B-04', zona: 'ZONA_B', estado: 'LIBRE' },
-    { codigo: 'VIP-01', zona: 'VIP', estado: 'RESERVADO', visitante: 'Presidencia Hidroven' },
-    { codigo: 'VIP-02', zona: 'VIP', estado: 'LIBRE' },
-  ]);
+  const [mode, setMode] = useState<'operation' | 'edit'>('operation');
+  const [tool, setTool] = useState<EditorTool>('select');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [croquisSyncMsg, setCroquisSyncMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const libres = puestos.filter((p) => p.estado === 'LIBRE').length;
-  const ocupados = puestos.filter((p) => p.estado === 'OCUPADO').length;
-  const reservados = puestos.filter((p) => p.estado === 'RESERVADO').length;
-
-  const handleLiberarPuesto = (codigo: string) => {
-    setPuestos((prev) =>
-      prev.map((p) =>
-        p.codigo === codigo
-          ? { ...p, estado: 'LIBRE', placa: undefined, visitante: undefined, hora_ingreso: undefined, tiempo: undefined }
-          : p
-      )
-    );
-    setSelectedPuesto(null);
-  };
-
-  const puestosFiltrados = puestos.filter((p) => {
-    if (selectedZona === 'TODAS') return true;
-    return p.zona === selectedZona;
+  // Documento JSON puro del croquis (anclado obligatoriamente a sedeId)
+  const [doc, setDoc] = useState<CroquisDocument>(() => {
+    if (sedeId) {
+      try {
+        const saved = localStorage.getItem(storageKeyCroquis(sedeId));
+        if (saved) return JSON.parse(saved) as CroquisDocument;
+      } catch { /* fallback */ }
+    }
+    return createDefaultCroquis(sedeId);
   });
 
+  // Estado operativo separado del vector (sincronizado con API + offline local)
+  const [backendPuestos, setBackendPuestos] = useState<EstacionamientoItem[]>([]);
+  const [localOcc, setLocalOcc] = useState<PuestoOcupacionMap>(() => {
+    try {
+      const saved = localStorage.getItem(storageKeyLocalOcc(sedeId));
+      if (saved) return JSON.parse(saved) as PuestoOcupacionMap;
+    } catch { /* fallback */ }
+    return {
+      'A-02': {
+        status: 'OCUPADO',
+        placa: 'ABC-1234',
+        modelo: 'Toyota Corolla Gris',
+        visitante: 'Carlos Eduardo Mendoza',
+        horaIngreso: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
+      },
+      'A-04': {
+        status: 'RESERVADO',
+        visitante: 'Presidencia Hidroven',
+      },
+    };
+  });
+
+  // Configuración por defecto para nuevos puestos trazados
+  const [defaultPuestoConfig, setDefaultPuestoConfig] = useState<{
+    width: number;
+    height: number;
+    angle: number;
+    category: PuestoCategoria;
+    prefix: string;
+    startNumber: number;
+  }>({
+    width: 64,
+    height: 116,
+    angle: 0,
+    category: 'regular',
+    prefix: 'A-',
+    startNumber: 1,
+  });
+
+  // Modal de asignación rápida en modo operación
+  const [assignTarget, setAssignTarget] = useState<CroquisPuesto | null>(null);
+  const [assignForm, setAssignForm] = useState({ visita_id: '', placa: '', modelo: '', visitante: '' });
+  const [visitasActivas, setVisitasActivas] = useState<any[]>([]);
+  const [assignError, setAssignError] = useState<string | null>(null);
+
+  // Recargar croquis desde el backend (con fallback a caché local) al cambiar de sede
+  useEffect(() => {
+    if (!sedeId) return;
+    let cancelled = false;
+    setSelectedId(null);
+
+    try {
+      const savedOcc = localStorage.getItem(storageKeyLocalOcc(sedeId));
+      setLocalOcc(savedOcc ? (JSON.parse(savedOcc) as PuestoOcupacionMap) : {});
+    } catch {
+      setLocalOcc({});
+    }
+
+    (async () => {
+      try {
+        const remote = await getCroquisSede(sedeId);
+        if (cancelled) return;
+        if (remote?.documento && Array.isArray(remote.documento.puestos)) {
+          setDoc({ ...remote.documento, sedeId });
+          localStorage.setItem(storageKeyCroquis(sedeId), JSON.stringify({ ...remote.documento, sedeId }));
+          return;
+        }
+      } catch {
+        /* fallback a caché local */
+      }
+      if (cancelled) return;
+      try {
+        const saved = localStorage.getItem(storageKeyCroquis(sedeId));
+        setDoc(saved ? { ...(JSON.parse(saved) as CroquisDocument), sedeId } : createDefaultCroquis(sedeId));
+      } catch {
+        setDoc(createDefaultCroquis(sedeId));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sedeId]);
+
+  // Persistir croquis JSON en caché local y sincronizar con backend (debounce 700ms)
+  useEffect(() => {
+    if (!sedeId) return;
+    try {
+      localStorage.setItem(storageKeyCroquis(sedeId), JSON.stringify(doc));
+    } catch { /* quota */ }
+
+    const timer = setTimeout(() => {
+      saveCroquisSede(sedeId, { ...doc, sedeId })
+        .then(() => setCroquisSyncMsg(null))
+        .catch((err) => {
+          const msg = err?.response?.data?.error?.message;
+          if (msg) setCroquisSyncMsg(msg);
+        });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [doc, sedeId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKeyLocalOcc(sedeId), JSON.stringify(localOcc));
+    } catch { /* quota */ }
+  }, [localOcc, sedeId]);
+
+  // Cargar ocupación real del backend + visitas activas
+  const fetchBackendPuestos = useCallback(async () => {
+    if (!sedeActiva?.id) return;
+    try {
+      const [data, activas] = await Promise.all([
+        listPuestos(sedeActiva.id, { estado: 'OCUPADO' }),
+        getVisitasActivas(sedeActiva.id).catch(() => []),
+      ]);
+      setBackendPuestos(Array.isArray(data) ? data : []);
+      const vList = Array.isArray(activas) ? activas : (activas as any)?.data || [];
+      setVisitasActivas(vList);
+    } catch (err) {
+      console.error('Error cargando estacionamiento:', err);
+    }
+  }, [sedeActiva?.id]);
+
+  useEffect(() => {
+    fetchBackendPuestos();
+  }, [fetchBackendPuestos]);
+
+  // Combinar ocupación backend + local offline-first
+  const ocupacionMap: PuestoOcupacionMap = useMemo(() => {
+    const map: PuestoOcupacionMap = { ...localOcc };
+    for (const bp of backendPuestos) {
+      if (bp.estado === 'OCUPADO' && bp.plaza_numero) {
+        map[bp.plaza_numero.toUpperCase()] = {
+          status: 'OCUPADO',
+          estacionamientoId: bp.id,
+          placa: bp.placa,
+          modelo: [bp.marca_modelo, bp.color].filter(Boolean).join(' · ') || undefined,
+          visitante: bp.visitante_nombre || 'Visitante en sitio',
+          horaIngreso: bp.hora_ingreso,
+        };
+      }
+    }
+    return map;
+  }, [localOcc, backendPuestos]);
+
+  // Métricas en vivo
+  const totalPuestos = doc.puestos.length;
+  const ocupadosCount = doc.puestos.filter((p) => (ocupacionMap[p.code]?.status || 'LIBRE') === 'OCUPADO').length;
+  const libresCount = doc.puestos.filter((p) => (ocupacionMap[p.code]?.status || 'LIBRE') === 'LIBRE').length;
+
+  // Resaltado por buscador (placa o código de puesto)
+  const highlightIds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const set = new Set<string>();
+    if (!q) return set;
+    for (const p of doc.puestos) {
+      const occ = ocupacionMap[p.code];
+      if (p.code.toLowerCase().includes(q) || (occ?.placa && occ.placa.toLowerCase().includes(q))) {
+        set.add(p.id);
+      }
+    }
+    return set;
+  }, [searchQuery, doc.puestos, ocupacionMap]);
+
+  const selectedPuesto = useMemo(
+    () => doc.puestos.find((p) => p.id === selectedId) || null,
+    [doc.puestos, selectedId]
+  );
+
+  // Handlers de Edición Vectorial
+  const updateDoc = (updater: (prev: CroquisDocument) => CroquisDocument) => {
+    setDoc((prev) => ({ ...updater(prev), updatedAt: new Date().toISOString() }));
+  };
+
+  const handleAddPuesto = (p: CroquisPuesto) => {
+    updateDoc((prev) => ({ ...prev, puestos: [...prev.puestos, p] }));
+  };
+
+  const handleAddPuestosBatch = (batch: CroquisPuesto[]) => {
+    updateDoc((prev) => ({ ...prev, puestos: [...prev.puestos, ...batch] }));
+  };
+
+  const handleAddVial = (v: CroquisElementoVial) => {
+    updateDoc((prev) => ({ ...prev, vialidad: [...prev.vialidad, v] }));
+  };
+
+  const handleMoveElement = (id: string, x: number, y: number) => {
+    updateDoc((prev) => ({
+      ...prev,
+      puestos: prev.puestos.map((p) => (p.id === id ? { ...p, x, y } : p)),
+      vialidad: prev.vialidad.map((v) => (v.id === id ? { ...v, x, y } : v)),
+    }));
+  };
+
+  const handleUpdatePuesto = (id: string, patch: Partial<CroquisPuesto>) => {
+    updateDoc((prev) => ({
+      ...prev,
+      puestos: prev.puestos.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  };
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (!selectedId) return;
+    const orig = doc.puestos.find((p) => p.id === selectedId);
+    if (!orig) return;
+    const copy: CroquisPuesto = {
+      ...orig,
+      id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      code: `${orig.code}-C`,
+      x: orig.x + 20,
+      y: orig.y + 20,
+    };
+    handleAddPuesto(copy);
+    setSelectedId(copy.id);
+  }, [selectedId, doc.puestos]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!selectedId) return;
+    updateDoc((prev) => ({
+      ...prev,
+      puestos: prev.puestos.filter((p) => p.id !== selectedId),
+      vialidad: prev.vialidad.filter((v) => v.id !== selectedId),
+    }));
+    setSelectedId(null);
+  }, [selectedId]);
+
+  // Subida de imagen de calco (cámara o galería)
+  const handleUploadBackground = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      updateDoc((prev) => ({
+        ...prev,
+        backgroundLayer: {
+          ...prev.backgroundLayer,
+          imageDataUrl: typeof reader.result === 'string' ? reader.result : null,
+          fileName: file.name,
+          visible: true,
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `croquis_${sedeActiva?.codigo || 'sede'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Operación: Asignar ingreso o Liberar salida
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignTarget || !assignForm.placa.trim()) return;
+    setAssignError(null);
+
+    if (assignForm.visita_id && sedeActiva?.id) {
+      try {
+        await ocuparPuesto(sedeActiva.id, {
+          visita_id: assignForm.visita_id,
+          placa: assignForm.placa.trim().toUpperCase(),
+          zona: assignTarget.code.startsWith('B') ? 'ZONA B' : 'ZONA A',
+          plaza_numero: assignTarget.code,
+          marca_modelo: assignForm.modelo.trim().toUpperCase() || undefined,
+        });
+        await fetchBackendPuestos();
+        setAssignTarget(null);
+        setAssignForm({ visita_id: '', placa: '', modelo: '', visitante: '' });
+        return;
+      } catch (err: any) {
+        setAssignError(err?.response?.data?.error?.message || 'Error asignando puesto en backend.');
+        return;
+      }
+    }
+
+    setLocalOcc((prev) => ({
+      ...prev,
+      [assignTarget.code]: {
+        status: 'OCUPADO',
+        placa: assignForm.placa.trim().toUpperCase(),
+        modelo: assignForm.modelo.trim() || undefined,
+        visitante: assignForm.visitante.trim() || 'Visitante en sitio',
+        horaIngreso: new Date().toISOString(),
+      },
+    }));
+    setAssignTarget(null);
+    setAssignForm({ visita_id: '', placa: '', modelo: '', visitante: '' });
+  };
+
+  const handleReleasePuesto = async (puesto: CroquisPuesto, estado: PuestoOcupacionState) => {
+    if (estado.estacionamientoId && sedeActiva?.id) {
+      try {
+        await liberarPuesto(sedeActiva.id, estado.estacionamientoId, 'DEVUELTO', '');
+        await fetchBackendPuestos();
+      } catch (err) {
+        console.error('Error liberando en backend:', err);
+      }
+    }
+    setLocalOcc((prev) => {
+      const next = { ...prev };
+      delete next[puesto.code];
+      return next;
+    });
+  };
+
+  if (!sedeActiva?.id) {
+    return (
+      <Card className="p-8 text-center space-y-2 border-amber-300 bg-amber-50">
+        <h3 className="text-base font-bold text-amber-900">Sede / Sucursal requerida</h3>
+        <p className="text-xs text-amber-800">
+          No puede existir un estacionamiento ni croquis sin una sede o sucursal seleccionada. Seleccione una sede activa en la barra superior.
+        </p>
+      </Card>
+    );
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {croquisSyncMsg && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 font-medium">
+          {croquisSyncMsg}
+        </div>
+      )}
       {/* Cabecera */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Car className="w-6 h-6 text-primary" /> Croquis Interactivo de Estacionamiento
+            <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+              <Car className="w-6 h-6" style={{ color: 'var(--color-primary)' }} /> Croquis Interactivo de Estacionamiento
             </h2>
-            <Badge variant="info">Sede Central</Badge>
+            <Badge variant="info">{sedeActiva?.codigo || 'SCGV'}</Badge>
           </div>
-          <p className="text-xs text-slate-500">
-            Control visual de plazas en tiempo real con transacciones atómicas que impiden doble asignación.
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            Editor vectorial SVG (Calco sobre foto o Dibujo Libre) y monitoreo operativo en tiempo real.
           </p>
         </div>
 
-        {/* Resumen de Capacidad */}
-        <div className="flex gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold border border-emerald-200">
-            🟢 Libres: {libres}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => { setMode('operation'); setTool('select'); }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
+                mode === 'operation' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" /> Modo Operación
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('edit')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
+                mode === 'edit' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              <Edit3 className="w-3.5 h-3.5" /> Modo Editor / Calco
+            </button>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 text-red-700 rounded-lg text-xs font-bold border border-red-200">
-            🔴 Ocupados: {ocupados}
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-700 rounded-lg text-xs font-bold border border-amber-200">
-            🟡 Reservados: {reservados}
-          </div>
+          <Button variant="secondary" size="sm" leftIcon={<Download className="w-4 h-4" />} onClick={handleExportJson}>
+            JSON
+          </Button>
+          <Button variant="secondary" size="sm" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={fetchBackendPuestos}>
+            Sync
+          </Button>
         </div>
       </div>
 
-      {/* Selector de Zonas */}
-      <div className="flex gap-2 border-b border-slate-200 pb-2">
-        {(['TODAS', 'ZONA_A', 'ZONA_B', 'VIP'] as const).map((zona) => (
-          <button
-            key={zona}
-            onClick={() => setSelectedZona(zona)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-              selectedZona === zona ? 'bg-primary text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {zona === 'TODAS' ? 'Todas las Zonas' : zona.replace('_', ' ')}
-          </button>
-        ))}
-      </div>
+      {/* Barra de métricas en vivo + buscador */}
+      <LiveMetricsBar
+        total={totalPuestos}
+        libres={libresCount}
+        ocupados={ocupadosCount}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+      />
 
-      {/* Croquis Vectorial Interactivo */}
-      <Card className="p-6 bg-slate-950 text-white border-slate-800 shadow-xl">
-        <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
-          <span className="text-xs font-mono font-bold text-slate-400 flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-primary" /> CROQUIS PLANTA GARITA PRINCIPAL
-          </span>
-          <span className="text-[11px] text-slate-400">
-            Haga click en cualquier puesto para ver detalles o liberar plaza
-          </span>
-        </div>
-
-        {/* Layout de Puestos */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
-          {puestosFiltrados.map((p) => {
-            const isLibre = p.estado === 'LIBRE';
-            const isOcupado = p.estado === 'OCUPADO';
-
-            return (
+      {/* Barra de Herramientas del Editor (Modo Calco + Trazado Vectorial) */}
+      {mode === 'edit' && (
+        <Card className="p-3 space-y-3 bg-slate-50 border-slate-200">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'select', label: 'Seleccionar', icon: <MousePointer className="w-3.5 h-3.5" /> },
+              { id: 'pan', label: 'Mover', icon: <Hand className="w-3.5 h-3.5" /> },
+              { id: 'puesto', label: 'Puesto', icon: <Square className="w-3.5 h-3.5" /> },
+              { id: 'fila', label: 'Fila en Lote', icon: <Columns className="w-3.5 h-3.5" /> },
+              { id: 'muro', label: 'Muro', icon: <Minus className="w-3.5 h-3.5" /> },
+              { id: 'isla', label: 'Isla', icon: <Square className="w-3.5 h-3.5" /> },
+              { id: 'entrada', label: 'Entrada', icon: <LogIn className="w-3.5 h-3.5" /> },
+              { id: 'salida', label: 'Salida', icon: <LogOut className="w-3.5 h-3.5" /> },
+              { id: 'flecha', label: 'Sentido', icon: <ArrowRight className="w-3.5 h-3.5" /> },
+            ].map((item) => (
               <button
-                key={p.codigo}
-                onClick={() => setSelectedPuesto(p)}
-                className={`p-4 rounded-xl border text-center transition-all transform hover:scale-[1.02] cursor-pointer flex flex-col justify-between h-28 ${
-                  isLibre
-                    ? 'border-emerald-500/40 bg-emerald-950/20 hover:bg-emerald-950/40'
-                    : isOcupado
-                    ? 'border-red-500/40 bg-red-950/20 hover:bg-red-950/40'
-                    : 'border-amber-500/40 bg-amber-950/20 hover:bg-amber-950/40'
+                key={item.id}
+                type="button"
+                onClick={() => setTool(item.id as EditorTool)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  tool === item.id
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                <div className="flex justify-between items-center w-full">
-                  <span className="font-mono font-bold text-xs text-white">{p.codigo}</span>
-                  <span className="text-xs">{isLibre ? '🟢' : isOcupado ? '🔴' : '🟡'}</span>
-                </div>
-
-                {isOcupado ? (
-                  <div className="space-y-0.5 text-left">
-                    <span className="block text-xs font-bold text-red-400 font-mono">{p.placa}</span>
-                    <span className="block text-[10px] text-slate-400 truncate">{p.visitante}</span>
-                    <span className="block text-[10px] text-slate-500">{p.tiempo}</span>
-                  </div>
-                ) : isLibre ? (
-                  <div className="text-[11px] text-emerald-400 font-semibold text-center">
-                    DISPONIBLE
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-amber-400 font-semibold text-center">
-                    RESERVADO
-                  </div>
-                )}
+                {item.icon}
+                {item.label}
               </button>
-            );
-          })}
-        </div>
-      </Card>
+            ))}
 
-      {/* Modal Detalle de Puesto */}
-      {selectedPuesto && (
-        <Modal
-          isOpen={true}
-          onClose={() => setSelectedPuesto(null)}
-          title={`Detalle de Puesto ${selectedPuesto.codigo}`}
-        >
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="text-xs font-semibold text-slate-500">Estado Actual:</span>
-              <Badge
-                variant={
-                  selectedPuesto.estado === 'LIBRE'
-                    ? 'success'
-                    : selectedPuesto.estado === 'OCUPADO'
-                    ? 'danger'
-                    : 'warning'
-                }
-              >
-                {selectedPuesto.estado}
-              </Badge>
-            </div>
+            <div className="h-5 w-px bg-slate-300 mx-1" />
 
-            {selectedPuesto.estado === 'OCUPADO' ? (
-              <div className="space-y-2 text-sm text-slate-700 bg-white p-3 rounded-xl border border-slate-100">
-                <div><strong>Placa Vehicular:</strong> <span className="font-mono font-bold">{selectedPuesto.placa}</span></div>
-                <div><strong>Conductor / Visitante:</strong> {selectedPuesto.visitante}</div>
-                <div><strong>Hora de Ingreso:</strong> {selectedPuesto.hora_ingreso}</div>
-                <div><strong>Tiempo en Instalaciones:</strong> {selectedPuesto.tiempo}</div>
-                <div className="pt-3">
-                  <Button
-                    variant="danger"
-                    className="w-full"
-                    onClick={() => handleLiberarPuesto(selectedPuesto.codigo)}
-                  >
-                    Liberar Puesto Ahora (Salida de Vehículo)
-                  </Button>
+            {/* Snap to Grid */}
+            <button
+              type="button"
+              onClick={() =>
+                updateDoc((prev) => ({
+                  ...prev,
+                  canvas: { ...prev.canvas, snapToGrid: !prev.canvas.snapToGrid, showGrid: !prev.canvas.snapToGrid },
+                }))
+              }
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                doc.canvas.snapToGrid ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" /> Cuadrícula
+            </button>
+
+            {/* Calco sobre Imagen */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleUploadBackground}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+            >
+              <Upload className="w-3.5 h-3.5" /> Subir Plano / Foto
+            </button>
+
+            {doc.backgroundLayer.imageDataUrl && (
+              <>
+                <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-xs">
+                  <span className="text-slate-500">Opacidad:</span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={doc.backgroundLayer.opacity}
+                    onChange={(e) =>
+                      updateDoc((prev) => ({
+                        ...prev,
+                        backgroundLayer: { ...prev.backgroundLayer, opacity: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-20"
+                  />
+                  <span className="font-mono w-8">{Math.round(doc.backgroundLayer.opacity * 100)}%</span>
                 </div>
-              </div>
-            ) : (
-              <div className="text-center py-4 text-slate-500 text-sm">
-                Este puesto se encuentra libre y disponible para asignación automática durante el check-in.
-              </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateDoc((prev) => ({
+                      ...prev,
+                      backgroundLayer: { ...prev.backgroundLayer, visible: !prev.backgroundLayer.visible },
+                    }))
+                  }
+                  className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  title="Ocultar / Mostrar foto base"
+                >
+                  {doc.backgroundLayer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateDoc((prev) => ({
+                      ...prev,
+                      backgroundLayer: { ...prev.backgroundLayer, locked: !prev.backgroundLayer.locked },
+                    }))
+                  }
+                  className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  title="Bloquear capa"
+                >
+                  {doc.backgroundLayer.locked ? <Lock className="w-3.5 h-3.5 text-amber-600" /> : <Unlock className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateDoc((prev) => ({
+                      ...prev,
+                      backgroundLayer: { ...prev.backgroundLayer, imageDataUrl: null, fileName: undefined },
+                    }))
+                  }
+                  className="p-1.5 rounded-lg bg-red-50 border border-red-200 text-red-600 hover:bg-red-100"
+                  title="Eliminar foto base (dejar solo vectores)"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
             )}
           </div>
+
+          {/* Configuración rápida para herramientas Puesto / Fila */}
+          {(tool === 'puesto' || tool === 'fila') && (
+            <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 text-xs">
+              <span className="font-semibold text-slate-600">Nuevo puesto:</span>
+              <label className="flex items-center gap-1">
+                Prefijo:
+                <input
+                  type="text"
+                  value={defaultPuestoConfig.prefix}
+                  onChange={(e) => setDefaultPuestoConfig((c) => ({ ...c, prefix: e.target.value.toUpperCase() }))}
+                  className="w-16 px-2 py-1 border border-slate-300 rounded font-mono bg-white"
+                />
+              </label>
+              <label className="flex items-center gap-1">
+                Ángulo:
+                <select
+                  value={defaultPuestoConfig.angle}
+                  onChange={(e) => setDefaultPuestoConfig((c) => ({ ...c, angle: Number(e.target.value) }))}
+                  className="px-2 py-1 border border-slate-300 rounded bg-white"
+                >
+                  <option value={0}>0° (Vertical)</option>
+                  <option value={45}>45° (Espiga)</option>
+                  <option value={-45}>-45° (Espiga Inv.)</option>
+                  <option value={90}>90° (Paralelo)</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                Categoría:
+                <select
+                  value={defaultPuestoConfig.category}
+                  onChange={(e) => setDefaultPuestoConfig((c) => ({ ...c, category: e.target.value as PuestoCategoria }))}
+                  className="px-2 py-1 border border-slate-300 rounded bg-white"
+                >
+                  <option value="regular">Regular</option>
+                  <option value="vip">VIP</option>
+                  <option value="discapacitados">Discapacitados</option>
+                  <option value="moto">Moto</option>
+                  <option value="carga">Carga</option>
+                </select>
+              </label>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Área Principal: Lienzo SVG + Panel Contextual (Edición u Operación) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className={selectedPuesto ? 'lg:col-span-8' : 'lg:col-span-12'}>
+          <CroquisCanvas
+            doc={doc}
+            mode={mode}
+            tool={tool}
+            ocupacion={ocupacionMap}
+            selectedId={selectedId}
+            highlightIds={highlightIds}
+            defaultPuestoConfig={defaultPuestoConfig}
+            onSelectElement={setSelectedId}
+            onAddPuesto={handleAddPuesto}
+            onAddPuestosBatch={handleAddPuestosBatch}
+            onAddVial={handleAddVial}
+            onMoveElement={handleMoveElement}
+            onDuplicateSelected={handleDuplicateSelected}
+            onDeleteSelected={handleDeleteSelected}
+          />
+        </div>
+
+        {selectedPuesto && (
+          <div className="lg:col-span-4">
+            {mode === 'edit' ? (
+              <PuestoFloatingPanel
+                puesto={selectedPuesto}
+                onChange={(patch) => handleUpdatePuesto(selectedPuesto.id, patch)}
+                onDuplicate={handleDuplicateSelected}
+                onDelete={handleDeleteSelected}
+                onClose={() => setSelectedId(null)}
+              />
+            ) : (
+              <OcupacionDetailCard
+                puesto={selectedPuesto}
+                estado={ocupacionMap[selectedPuesto.code]}
+                onAssign={(p) => {
+                  setAssignTarget(p);
+                  setAssignError(null);
+                  setAssignForm({ visita_id: '', placa: '', modelo: '', visitante: '' });
+                }}
+                onRelease={handleReleasePuesto}
+              />
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Modal de Asignación Rápida de Vehículo */}
+      {assignTarget && (
+        <Modal
+          isOpen={true}
+          onClose={() => setAssignTarget(null)}
+          title={`Asignar Vehículo — Puesto ${assignTarget.code}`}
+        >
+          <form onSubmit={handleAssignSubmit} className="space-y-4">
+            {assignError && (
+              <div className="p-2.5 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg">
+                {assignError}
+              </div>
+            )}
+            <Select
+              label="Vincular a Visita Activa (Opcional — persiste en servidor)"
+              value={assignForm.visita_id}
+              onChange={(val) => {
+                const vis = visitasActivas.find((v) => v.id === val);
+                setAssignForm((f) => ({
+                  ...f,
+                  visita_id: val,
+                  visitante: vis ? vis.visitante_nombre : f.visitante,
+                }));
+              }}
+              options={[
+                { value: '', label: '-- Registro local rápido (sin vincular visita) --' },
+                ...visitasActivas.map((v) => ({
+                  value: v.id,
+                  label: `${v.codigo_visita} · ${v.visitante_nombre} (${v.carnet_numero || 'Sin carnet'})`,
+                })),
+              ]}
+            />
+            <Input
+              label="Placa del Vehículo"
+              placeholder="Ej. ABC-1234"
+              value={assignForm.placa}
+              onChange={(e) => setAssignForm((f) => ({ ...f, placa: e.target.value.toUpperCase() }))}
+              required
+            />
+            <Input
+              label="Tipo / Modelo / Color"
+              placeholder="Ej. Toyota Corolla Gris"
+              value={assignForm.modelo}
+              onChange={(e) => setAssignForm((f) => ({ ...f, modelo: e.target.value }))}
+            />
+            <Input
+              label="Conductor / Visitante"
+              placeholder="Ej. Carlos Mendoza"
+              value={assignForm.visitante}
+              onChange={(e) => setAssignForm((f) => ({ ...f, visitante: e.target.value }))}
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={() => setAssignTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="primary">
+                Confirmar Ingreso
+              </Button>
+            </div>
+          </form>
         </Modal>
       )}
     </div>
   );
 };
+
 export default ParkingPage;

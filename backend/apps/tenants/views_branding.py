@@ -38,3 +38,43 @@ class ConfiguracionEfectivaView(APIView):
     def get(self, request, sede_id):
         config = ConfigResolver.get_effective_config(sede_id)
         return Response({'config': config})
+
+
+class OrganizacionInfoView(APIView):
+    """
+    GET /api/organizacion/
+    Endpoint PRIVADO (requiere auth) para obtener información de la organización
+    """
+    permission_classes = [IsAuthenticated]
+    
+    def get(self, request):
+        # Para super_admin, usar su organización
+        # Para otros roles, usar la organización de la sede activa
+        user = request.user
+        if user.rol_global == 'super_admin':
+            org = user.organizacion
+        else:
+            # Obtener sede activa del header X-Sede-Id
+            sede_id = request.headers.get('X-Sede-Id')
+            if sede_id:
+                try:
+                    from apps.tenants.models import Sede
+                    sede = Sede.objects.get(id=sede_id)
+                    org = sede.organizacion
+                except Sede.DoesNotExist:
+                    return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada"}}, status=404)
+            else:
+                # Fallback: primera organización activa
+                org = Organizacion.objects.filter(activa=True).first()
+        
+        if not org:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Organización no encontrada"}}, status=404)
+        
+        return Response({
+            "id": str(org.id),
+            "nombre": org.nombre,
+            "rif": org.rif,
+            "activa": org.activa,
+            "creado_en": org.creado_en,
+            "actualizado_en": org.actualizado_en,
+        })

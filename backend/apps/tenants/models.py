@@ -19,10 +19,35 @@ class Organizacion(TimeStampedModel):
 
 
 class Sede(TimeStampedModel):
-    """Tenant operativo: Unidad física de aislamiento y control de acceso."""
+    """Tenant operativo: Unidad física de aislamiento y control de acceso (Sede Principal o Sucursal/Oficina)."""
+    TIPOS_SEDE = [
+        ('PRINCIPAL', 'Sede Principal'),
+        ('SUCURSAL', 'Sucursal / Oficina'),
+    ]
+
     organizacion = models.ForeignKey(Organizacion, on_delete=models.RESTRICT, related_name='sedes')
-    codigo = models.CharField(max_length=10, verbose_name='Código Mnemónico (Ej. CEN, MAR)')
+    codigo = models.CharField(max_length=10, verbose_name='Código Mnemónico (Ej. DC-01, DC-02)')
     nombre = models.CharField(max_length=120, verbose_name='Nombre de la Sede')
+    tipo_sede = models.CharField(
+        max_length=15,
+        choices=TIPOS_SEDE,
+        default='PRINCIPAL',
+        verbose_name='Tipo de Sede',
+    )
+    sede_principal = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='sucursales',
+        verbose_name='Sede Principal',
+    )
+    prefijo_carnet = models.CharField(
+        max_length=10,
+        blank=True,
+        default='',
+        verbose_name='Prefijo de Carnet (Ej. DC, MI)',
+    )
     direccion = models.TextField(verbose_name='Dirección Física')
     ciudad = models.CharField(max_length=80, verbose_name='Ciudad')
     estado = models.CharField(max_length=80, verbose_name='Estado / Región')
@@ -94,6 +119,14 @@ class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
         null=True,
         blank=True
     )
+    departamento = models.ForeignKey(
+        Departamento,
+        on_delete=models.SET_NULL,
+        related_name='usuarios',
+        null=True,
+        blank=True,
+        verbose_name='Departamento Asignado'
+    )
     username = models.CharField(max_length=50, unique=True, verbose_name='Usuario')
     email = models.EmailField(max_length=150, unique=True, verbose_name='Correo Electrónico')
     nombre_completo = models.CharField(max_length=150, blank=True, verbose_name='Nombre Completo')
@@ -134,15 +167,22 @@ class Usuario(AbstractBaseUser, PermissionsMixin, UUIDModel):
         verbose_name = 'Usuario'
         verbose_name_plural = 'Usuarios'
 
+    def get_full_name(self):
+        return self.nombre_completo or self.username
+
+    def get_short_name(self):
+        return self.nombre_completo.split()[0] if self.nombre_completo else self.username
+
     def __str__(self):
         return f"{self.username} ({self.get_rol_global_display()})"
 
 
 class UsuarioSede(UUIDModel):
-    """Asignación de roles específicos por cada sede física autorizada."""
+    """Asignación de roles específicos por cada sede física autorizada, con overrides granulares."""
     ROLES_SEDE = [
         ('admin_sede', 'Administrador de Sede'),
         ('recepcion', 'Recepción / Mostrador'),
+        ('recepcion_lectura', 'Recepción (Solo Lectura)'),
         ('seguridad', 'Seguridad y Vigilancia'),
         ('auditor_local', 'Auditor Local'),
         ('anfitrion', 'Anfitrión de Departamento'),
@@ -150,7 +190,19 @@ class UsuarioSede(UUIDModel):
 
     usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='sedes_asignadas')
     sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='operadores')
-    rol = models.CharField(max_length=20, choices=ROLES_SEDE, verbose_name='Rol en Sede')
+    rol = models.CharField(max_length=40, verbose_name='Rol en Sede')
+    permisos_extra = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name='Permisos Adicionales',
+        help_text='Permisos granulares añadidos exclusivamente a este usuario en esta sede.',
+    )
+    permisos_denegados = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name='Permisos Denegados',
+        help_text='Permisos del rol revocados exclusivamente para este usuario en esta sede.',
+    )
 
     class Meta(UUIDModel.Meta):
         db_table = 'usuario_sede'
@@ -161,7 +213,39 @@ class UsuarioSede(UUIDModel):
         ]
 
     def __str__(self):
-        return f"{self.usuario.username} -> {self.sede.codigo} [{self.get_rol_display()}]"
+        return f"{self.usuario.username} -> {self.sede.codigo} [{self.rol}]"
+
+
+class RolPermiso(UUIDModel):
+    """
+    Plantilla parametrizable de permisos por rol (global o por organización).
+    Si organizacion es NULL, actúa como plantilla base del sistema (precargada por fixture).
+    """
+    organizacion = models.ForeignKey(
+        Organizacion,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='roles_permisos',
+    )
+    rol = models.CharField(max_length=40, verbose_name='Código de Rol')
+    nombre_display = models.CharField(max_length=80, verbose_name='Nombre Visible')
+    descripcion = models.TextField(blank=True, default='')
+    permisos = models.JSONField(default=list, verbose_name='Lista de Permisos')
+    es_sistema = models.BooleanField(default=False)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta(UUIDModel.Meta):
+        db_table = 'rol_permiso'
+        verbose_name = 'Rol y Permisos'
+        verbose_name_plural = 'Roles y Permisos'
+        constraints = [
+            models.UniqueConstraint(fields=['organizacion', 'rol'], name='uq_rol_permiso_org_rol')
+        ]
+
+    def __str__(self):
+        scope = self.organizacion.nombre if self.organizacion else 'SISTEMA'
+        return f"{self.rol} ({scope})"
 
 
 class ConfiguracionSede(UUIDModel):

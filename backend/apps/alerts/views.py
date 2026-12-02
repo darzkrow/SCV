@@ -3,6 +3,7 @@ Vistas para el módulo de Alertas WhatsApp.
 Incluye endpoints internos (Rust Worker) y endpoints públicos (UI).
 """
 import logging
+from django.db import transaction
 from django.http import JsonResponse
 from django.views import View
 from django.utils.decorators import method_decorator
@@ -15,11 +16,14 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import JSONParser
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 
 from .models import AlertaWhatsApp
 from apps.visitors.models import Visita
 from apps.badges.models import Carnet
+from apps.tenants.models import Sede, ConfiguracionSede
 from apps.core.audit import log_audit, AuditAction, AuditEntity
+from apps.core.permissions import HasSedePermission
 
 logger = logging.getLogger('scgv.alerts')
 
@@ -82,25 +86,38 @@ class SedesActivasView(View):
     """
     
     def get(self, request):
-        from apps.tenants.models import Sede
-        
-        sedes = Sede.objects.filter(activo=True).values(
-            'id', 'nombre', 'codigo', 'zona_horaria', 'tiempo_gracia_minutos'
-        )
+        sedes = Sede.objects.filter(activo=True).values('id', 'nombre', 'codigo', 'timezone')
         
         result = []
         for sede in sedes:
+            # Obtener tiempo de gracia de configuración
+            tiempo_gracia = 30
+            config = ConfiguracionSede.objects.filter(
+                sede_id=sede['id'], clave='TIEMPO_GRACIA_CARNET_MINUTOS'
+            ).first()
+            if config and isinstance(config.valor, dict) and 'minutos' in config.valor:
+                tiempo_gracia = int(config.valor['minutos'])
+            elif config and isinstance(config.valor, (int, str)):
+                tiempo_gracia = int(config.valor)
+            
+            # Obtener config WhatsApp
+            whatsapp_config = {'phone_id': '', 'access_token': '', 'api_version': 'v18.0'}
+            wa_config = ConfiguracionSede.objects.filter(
+                sede_id=sede['id'], clave__in=['WHATSAPP_PHONE_ID', 'WHATSAPP_ACCESS_TOKEN']
+            )
+            for c in wa_config:
+                if c.clave == 'WHATSAPP_PHONE_ID' and isinstance(c.valor, str):
+                    whatsapp_config['phone_id'] = c.valor
+                elif c.clave == 'WHATSAPP_ACCESS_TOKEN' and isinstance(c.valor, str):
+                    whatsapp_config['access_token'] = c.valor
+            
             result.append({
                 'id': str(sede['id']),
                 'nombre': sede['nombre'],
                 'codigo': sede['codigo'],
-                'zona_horaria': sede['zona_horaria'],
-                'tiempo_gracia_minutos': sede['tiempo_gracia_minutos'],
-                'whatsapp': {
-                    'phone_id': '',  # Se configura por sede
-                    'access_token': '',
-                    'api_version': 'v18.0',
-                },
+                'zona_horaria': sede['timezone'],
+                'tiempo_gracia_minutos': tiempo_gracia,
+                'whatsapp': whatsapp_config,
                 'activo': True,
             })
         
@@ -116,8 +133,6 @@ class SedeConfigView(View):
     """
     
     def get(self, request, sede_id):
-        from apps.tenants.models import Sede
-        
         try:
             sede = Sede.objects.get(id=sede_id, activo=True)
         except Sede.DoesNotExist:
@@ -126,18 +141,35 @@ class SedeConfigView(View):
                 status=404
             )
         
+        # Obtener tiempo de gracia de configuración
+        tiempo_gracia = 30
+        config = ConfiguracionSede.objects.filter(
+            sede_id=sede_id, clave='TIEMPO_GRACIA_CARNET_MINUTOS'
+        ).first()
+        if config and isinstance(config.valor, dict) and 'minutos' in config.valor:
+            tiempo_gracia = int(config.valor['minutos'])
+        elif config and isinstance(config.valor, (int, str)):
+            tiempo_gracia = int(config.valor)
+        
+        # Obtener config WhatsApp
+        whatsapp_config = {'phone_id': '', 'access_token': '', 'api_version': 'v18.0'}
+        wa_configs = ConfiguracionSede.objects.filter(
+            sede_id=sede_id, clave__in=['WHATSAPP_PHONE_ID', 'WHATSAPP_ACCESS_TOKEN']
+        )
+        for c in wa_configs:
+            if c.clave == 'WHATSAPP_PHONE_ID' and isinstance(c.valor, str):
+                whatsapp_config['phone_id'] = c.valor
+            elif c.clave == 'WHATSAPP_ACCESS_TOKEN' and isinstance(c.valor, str):
+                whatsapp_config['access_token'] = c.valor
+        
         return JsonResponse({
             'id': str(sede.id),
             'nombre': sede.nombre,
             'codigo': sede.codigo,
-            'zona_horaria': sede.zona_horaria,
-            'tiempo_gracia_minutos': sede.tiempo_gracia_minutos,
-            'whatsapp': {
-                'phone_id': getattr(sede, 'whatsapp_phone_id', ''),
-                'access_token': getattr(sede, 'whatsapp_access_token', ''),
-                'api_version': 'v18.0',
-            },
-            'activo': sede.activo,
+            'zona_horaria': sede.timezone,
+            'tiempo_gracia_minutos': tiempo_gracia,
+            'whatsapp': whatsapp_config,
+            'activo': sede.activa,
         })
 
 
@@ -171,6 +203,13 @@ class AlertaWhatsAppViewSet(ViewSet):
     - PATCH  /api/sedes/{sede_id}/alertas/{id}/      -> partial_update (resolver manual)
     - GET    /api/sedes/{sede_id}/alertas/activas/   -> list solo activas
     """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'list': ['alertas.ver'],
+        'retrieve': ['alertas.ver'],
+        'activas': ['alertas.ver'],
+        'partial_update': ['alertas.resolver'],
+    }
     
     def get_queryset(self, request, sede_id):
         if request.user.rol_global == 'super_admin':
@@ -338,38 +377,6 @@ class AlertaWhatsAppViewSet(ViewSet):
         return Response({"data": serializer.data, "total": queryset.count()})
 
 
-# ==============================================================================
-# SERIALIZERS (inline para simplicidad)
-# ==============================================================================
-
-from rest_framework import serializers
-
-
-class AlertaWhatsAppSerializer(serializers.ModelSerializer):
-    """Serializer para AlertaWhatsApp."""
-    visita_codigo = serializers.CharField(source='visita.codigo_visita', read_only=True)
-    visitante_nombre = serializers.CharField(source='visita.visitante.nombre_completo', read_only=True)
-    visitante_telefono = serializers.CharField(source='visita.visitante.telefono_e164', read_only=True)
-    carnet_numero = serializers.CharField(source='carnet.numero', read_only=True)
-    sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
-    tiempo_restante_minutos = serializers.SerializerMethodField()
-    
-    class Meta:
-        model = AlertaWhatsApp
-        fields = [
-            'id', 'visita', 'visita_codigo', 'visitante_nombre', 'visitante_telefono',
-            'carnet', 'carnet_numero', 'telefono_destino', 'plantilla_nombre',
-            'payload_json', 'estado', 'intentos', 'max_intentos', 'meta_message_id',
-            'ultimo_error', 'programada_para', 'enviada_en', 'resuelta_en',
-            'sede', 'sede_codigo', 'tiempo_restante_minutos',
-            'creado_en', 'actualizado_en',
-        ]
-        read_only_fields = fields
-    
-    def get_tiempo_restante_minutos(self, obj):
-        if obj.programada_para and obj.estado in ['PROGRAMADA', 'ENVIADA', 'FALLIDA']:
-            delta = obj.programada_para - timezone.now()
-            return max(0, int(delta.total_seconds() // 60))
-        return 0
+from .serializers import AlertaWhatsAppSerializer
 
 

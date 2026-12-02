@@ -171,10 +171,13 @@ class NovedadesPermissionMixin:
     """
     permission_classes_by_action = {
         'create': [CanCreateNovedad],
+        'cerrar': [CanCloseTurno],
         'close_turno': [CanCloseTurno],
+        'pdf': [CanGeneratePDF],
         'generate_pdf': [CanGeneratePDF],
         'stats': [CanViewEstadisticas],
         'validate_qr': [IsPublicQRValidation],
+        'activo': [HasNovedadesRole],
         'list': [HasNovedadesRole],
         'retrieve': [HasNovedadesRole],
         'partial_update': [CanCreateNovedad],  # Fe de erratas

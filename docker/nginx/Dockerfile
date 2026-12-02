@@ -3,12 +3,12 @@
 # Hardened Alpine-based Nginx con seguridad reforzada
 # ==============================================================================
 
-FROM nginx:1.27-alpine as production
+FROM nginx:1.27-alpine
 
-# Instalar solo herramientas necesarias
+# Instalar solo herramientas necesarias (sin version pinning para compatibilidad)
 RUN apk add --no-cache \
-    curl=8.12.1-r0 \
-    openssl=3.3.2-r0 \
+    curl \
+    openssl \
     && rm -rf /var/cache/apk/* /tmp/*
 
 # Crear usuario no-root para nginx (nginx ya existe en la imagen base)

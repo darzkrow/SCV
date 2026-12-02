@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     TurnoGuardiaViewSet,
     EntradaNovedadViewSet,
+    CronogramaGuardiaViewSet,
     QRValidateView,
     ValidarQRPublicoView,
 )
@@ -11,6 +12,7 @@ from .views import (
 router = DefaultRouter()
 router.register(r'turnos', TurnoGuardiaViewSet, basename='novedades-turnos')
 router.register(r'entradas', EntradaNovedadViewSet, basename='novedades-entradas')
+router.register(r'cronograma', CronogramaGuardiaViewSet, basename='novedades-cronograma')
 
 urlpatterns = [
     # Endpoint público para validación QR (sin autenticación)

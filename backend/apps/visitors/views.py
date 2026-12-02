@@ -5,7 +5,7 @@ Implementa los endpoints core: pre-registro, check-in, check-out, foto.
 import json
 import logging
 import time
-from django.db import transaction
+from django.db import transaction, models
 from django.utils import timezone
 from django.http import StreamingHttpResponse
 from rest_framework.views import APIView
@@ -13,12 +13,14 @@ from rest_framework.viewsets import ViewSet
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from rest_framework.permissions import IsAuthenticated
+from apps.core.permissions import HasSedePermission, normalize_role
 
-from .models import Visitante, Visita
+from .models import Visitante, Visita, Empresa, normalizar_nombre_empresa
 from .serializers import (
     PreRegistroSerializer, PreRegistroResponseSerializer,
     CheckInSerializer, CheckOutSerializer,
-    VisitaSerializer, VisitaListSerializer
+    VisitaSerializer, VisitaListSerializer, EmpresaSerializer
 )
 from apps.badges.models import Carnet
 from apps.parking.models import Estacionamiento
@@ -26,7 +28,7 @@ from apps.audit.models import Incidente
 from apps.tenants.models import Departamento, Sede, ConfiguracionSede
 from apps.core.services import (
     sanitizar_y_cifrar_foto, descifrar_foto, verificar_integridad_foto,
-    redis_zadd, redis_zrem, redis_zrange, redis_zcard
+    redis_zadd, redis_zrem, redis_zrange, redis_zcard, get_redis_client
 )
 from apps.core.audit import AuditAction, AuditEntity, log_audit
 from apps.core.metrics import (
@@ -44,75 +46,6 @@ def get_client_ip(request):
     if x_forwarded_for:
         return x_forwarded_for.split(',')[0].strip()
     return request.META.get('REMOTE_ADDR')
-
-
-def programar_alerta_carnet(visita, carnet):
-    """
-    Programa una alerta en Redis ZSET para recordatorio de devolución de carnet.
-    Score = timestamp de expiración (now + tiempo_gracia).
-    """
-    try:
-        # Obtener tiempo de gracia de configuración de sede (default 30 min)
-        tiempo_gracia_minutos = 30
-        try:
-            config = ConfiguracionSede.objects.filter(
-                sede_id=visita.sede_id, clave='TIEMPO_GRACIA_CARNET_MINUTOS'
-            ).first()
-            if config and isinstance(config.valor, dict) and 'minutos' in config.valor:
-                tiempo_gracia_minutos = int(config.valor['minutos'])
-            elif config and isinstance(config.valor, (int, str)):
-                tiempo_gracia_minutos = int(config.valor)
-        except Exception:
-            pass
-        
-        expiracion = timezone.now() + timezone.timedelta(minutes=tiempo_gracia_minutos)
-        score = expiracion.timestamp()
-        
-        # Payload para la alerta
-        payload = json.dumps({
-            'visita_id': str(visita.id),
-            'carnet_id': str(carnet.id),
-            'carnet_numero': carnet.numero,
-            'visitante_nombre': visita.visitante.nombre_completo,
-            'visitante_telefono': visita.visitante.telefono_e164,
-            'sede_id': str(visita.sede_id),
-            'tipo': 'CARNET_NO_DEVUELTO',
-        })
-        
-        # ZADD con score = timestamp de expiración
-        key = f"alertas:carnets:{visita.sede_id}"
-        redis_zadd(key, {payload: score})
-        
-        # Métricas: actualizar alertas programadas
-        update_alertas_programadas(str(visita.sede_id), redis_zcard(key))
-        
-        logger.info(f"Alerta programada para visita {visita.codigo_visita}, carnet {carnet.numero}, expira en {tiempo_gracia_minutos} min")
-        
-    except Exception as e:
-        logger.error(f"Error programando alerta de carnet: {e}")
-
-
-def cancelar_alerta_carnet(visita):
-    """Cancela la alerta de carnet en Redis ZSET."""
-    try:
-        key = f"alertas:carnets:{visita.sede_id}"
-        # Buscar y remover la alerta asociada a esta visita
-        miembros = redis_zrange(key, 0, -1)
-        for miembro in miembros:
-            try:
-                data = json.loads(miembro)
-                if data.get('visita_id') == str(visita.id):
-                    redis_zrem(key, miembro)
-                    logger.info(f"Alerta cancelada para visita {visita.codigo_visita}")
-                    break
-            except Exception:
-                continue
-        
-        # Métricas: actualizar alertas programadas
-        update_alertas_programadas(str(visita.sede_id), redis_zcard(key))
-                
-    except Exception as e:
-        logger.error(f"Error cancelando alerta de carnet: {e}")
 
 
 def programar_alerta_carnet(visita, carnet):
@@ -206,6 +139,8 @@ class PreRegistroView(APIView):
     Genera codigo_visita único.
     """
     parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.crear']}
     
     def post(self, request, sede_id):
         # Validar sede
@@ -217,7 +152,7 @@ class PreRegistroView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         # Agregar contexto de sede al serializer
-        serializer = PreRegistroSerializer(data=request.data, context={'request': request})
+        serializer = PreRegistroSerializer(data=request.data, context={'request': request, 'sede_id': str(sede_id)})
         if not serializer.is_valid():
             return Response({
                 "error": {
@@ -265,13 +200,37 @@ class PreRegistroView(APIView):
                 
                 # Obtener departamento
                 departamento = Departamento.objects.get(id=data['departamento'])
-                
-                # Crear Visita
+
+                # Resolver empresa del catálogo normalizado si aplica
+                empresa_obj = None
+                empresa_nombre = (data.get('empresa_procedencia') or '').strip()
+                if data.get('motivo_categoria') == 'EMPRESA':
+                    if data.get('empresa'):
+                        empresa_obj = Empresa.objects.filter(
+                            id=data['empresa'], organizacion=sede.organizacion
+                        ).first()
+                        if empresa_obj:
+                            empresa_nombre = empresa_obj.nombre
+                    elif empresa_nombre:
+                        norm = normalizar_nombre_empresa(empresa_nombre)
+                        empresa_obj, _ = Empresa.objects.get_or_create(
+                            organizacion=sede.organizacion,
+                            nombre_normalizado=norm,
+                            defaults={'nombre': empresa_nombre},
+                        )
+                        empresa_nombre = empresa_obj.nombre
+
+                # Crear Visita (sin carnet ni puesto; se asignan en Recepción durante Check-in)
                 visita = Visita.objects.create(
                     sede=sede,
                     visitante=visitante,
                     departamento=departamento,
                     anfitrion_nombre=data['anfitrion_nombre'],
+                    motivo_categoria=data.get('motivo_categoria', 'PERSONAL'),
+                    empresa=empresa_obj,
+                    empresa_procedencia=empresa_nombre,
+                    familiar_de_empleado=data.get('familiar_de_empleado', ''),
+                    parentesco=data.get('parentesco', ''),
                     fecha_cita=data['fecha_cita'],
                     hora_cita_estimada=data.get('hora_cita_estimada'),
                     tipo_ingreso=data.get('tipo_ingreso', 'PEATONAL'),
@@ -322,6 +281,8 @@ class CheckInView(APIView):
     Programa alerta en Redis ZSET.
     """
     parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.checkin']}
     
     def post(self, request, sede_id, id):
         # Validar visita
@@ -344,7 +305,7 @@ class CheckInView(APIView):
         # Validar serializer con contexto
         serializer = CheckInSerializer(
             data=request.data,
-            context={'request': request, 'visita_id': str(visita.id)}
+            context={'request': request, 'sede_id': str(sede_id), 'visita_id': str(visita.id)}
         )
         if not serializer.is_valid():
             return Response({
@@ -364,28 +325,28 @@ class CheckInView(APIView):
         try:
             with transaction.atomic():
                 # Bloquear y obtener carnet con select_for_update(nowait=True)
+                carnet_obj = data.get('carnet')
+                carnet_pk = carnet_obj.id if carnet_obj else data['carnet_id']
                 carnet = Carnet.objects.select_for_update(nowait=True).get(
-                    id=data['carnet_id'], sede_id=sede_id, estado='DISPONIBLE', activo=True
+                    id=carnet_pk, sede_id=sede_id, estado='DISPONIBLE', activo=True
                 )
                 
-                # Procesar foto: sanitizar y cifrar
-                foto_file = request.FILES['foto']
-                storage_path, foto_hash = sanitizar_y_cifrar_foto(foto_file, str(visita.visitante.id))
-                
-                # Actualizar Visitante con datos de foto
+                # Procesar foto opcional: sanitizar y cifrar si se envió
                 visitante = visita.visitante
                 datos_anteriores_visitante = {
                     'foto_storage_path': visitante.foto_storage_path,
                     'foto_hash_sha256': visitante.foto_hash_sha256,
                     'foto_actualizada_en': visitante.foto_actualizada_en.isoformat() if visitante.foto_actualizada_en else None,
                 }
-                
-                visitante.foto_storage_path = storage_path
-                visitante.foto_hash_sha256 = foto_hash
-                visitante.foto_actualizada_en = timezone.now()
-                visitante.save(update_fields=[
-                    'foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'
-                ])
+                foto_file = request.FILES.get('foto')
+                if foto_file:
+                    storage_path, foto_hash = sanitizar_y_cifrar_foto(foto_file, str(visitante.id))
+                    visitante.foto_storage_path = storage_path
+                    visitante.foto_hash_sha256 = foto_hash
+                    visitante.foto_actualizada_en = timezone.now()
+                    visitante.save(update_fields=[
+                        'foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'
+                    ])
                 
                 # Actualizar Visita
                 datos_anteriores_visita = {
@@ -399,13 +360,15 @@ class CheckInView(APIView):
                 visita.hora_entrada = timezone.now()
                 visita.carnet = carnet
                 visita.hora_asignacion_carnet = timezone.now()
+                if data.get('tipo_ingreso'):
+                    visita.tipo_ingreso = data['tipo_ingreso']
                 if data.get('observaciones_recepcion'):
                     visita.observaciones_recepcion = data['observaciones_recepcion']
                 if data.get('observaciones_seguridad'):
                     visita.observaciones_seguridad = data['observaciones_seguridad']
                 visita.save(update_fields=[
                     'estado', 'hora_entrada', 'carnet', 'hora_asignacion_carnet',
-                    'observaciones_recepcion', 'observaciones_seguridad', 'actualizado_en'
+                    'tipo_ingreso', 'observaciones_recepcion', 'observaciones_seguridad', 'actualizado_en'
                 ])
                 
                 # Actualizar Carnet
@@ -415,7 +378,7 @@ class CheckInView(APIView):
                 # Estacionamiento si es vehicular
                 if visita.tipo_ingreso == 'VEHICULAR':
                     Estacionamiento.objects.create(
-                        sede=sede,
+                        sede=visita.sede,
                         visita=visita,
                         placa=data['placa'].upper(),
                         marca_modelo=data.get('marca_modelo', ''),
@@ -444,18 +407,19 @@ class CheckInView(APIView):
                     }
                 )
                 
-                log_audit(
-                    request,
-                    action=AuditAction.CHECK_IN,
-                    entidad=AuditEntity.VISITANTE,
-                    entidad_id=visitante.id,
-                    datos_anteriores=datos_anteriores_visitante,
-                    datos_nuevos={
-                        'foto_storage_path': storage_path,
-                        'foto_hash_sha256': foto_hash,
-                        'foto_actualizada_en': timezone.now().isoformat(),
-                    }
-                )
+                if foto_file:
+                    log_audit(
+                        request,
+                        action=AuditAction.CHECK_IN,
+                        entidad=AuditEntity.VISITANTE,
+                        entidad_id=visitante.id,
+                        datos_anteriores=datos_anteriores_visitante,
+                        datos_nuevos={
+                            'foto_storage_path': storage_path,
+                            'foto_hash_sha256': foto_hash,
+                            'foto_actualizada_en': timezone.now().isoformat(),
+                        }
+                    )
                 
                 # Métricas Prometheus
                 duration = time.perf_counter() - start_time
@@ -510,6 +474,8 @@ class CheckOutView(APIView):
     Libera Estacionamiento si existe.
     """
     parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.checkout']}
     
     def post(self, request, sede_id, id):
         # Validar visita
@@ -534,7 +500,7 @@ class CheckOutView(APIView):
                 "error": {"code": "NO_CARNET", "message": "La visita no tiene carnet asignado.", "details": []}
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        serializer = CheckOutSerializer(data=request.data, context={'request': request, 'visita_id': str(visita.id)})
+        serializer = CheckOutSerializer(data=request.data, context={'request': request, 'sede_id': str(sede_id), 'visita_id': str(visita.id)})
         if not serializer.is_valid():
             return Response({
                 "error": {
@@ -679,6 +645,8 @@ class FotoVisitanteView(APIView):
     Auditoría: VIEW_SENSITIVE en Visitante.
     """
     ROLES_PERMITIDOS = ['recepcion', 'seguridad', 'admin_sede', 'super_admin']
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.foto']}
     
     def get(self, request, sede_id, id):
         # Validar autenticación y RBAC
@@ -692,7 +660,7 @@ class FotoVisitanteView(APIView):
             pass  # Super admin tiene acceso a todo
         else:
             usuario_sede = request.user.sedes_asignadas.filter(sede_id=sede_id).first()
-            if not usuario_sede or usuario_sede.rol not in self.ROLES_PERMITIDOS:
+            if not usuario_sede or normalize_role(usuario_sede.rol) not in self.ROLES_PERMITIDOS:
                 return Response({
                     "error": {
                         "code": "FORBIDDEN",
@@ -768,19 +736,201 @@ def visita_visitante_en_sede(visitante, sede_id):
 # Vistas existentes reutilizadas/extendidas
 class VisitasActivasListView(APIView):
     """Retorna las visitas actualmente dentro de la sede activa."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
     def get(self, request, sede_id):
-        visitas = Visita.objects.filter(estado='EN_INSTALACIONES').select_related('visitante', 'departamento', 'carnet')
+        visitas = (
+            Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES')
+            .select_related('sede', 'visitante', 'departamento', 'carnet', 'estacionamiento')
+            .order_by('-hora_entrada', '-creado_en')
+        )
         serializer = VisitaListSerializer(visitas, many=True)
         return Response({"data": serializer.data})
 
 
+class VisitaListView(APIView):
+    """Lista paginada de todas las visitas de la sede con filtros."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
+    def get(self, request, sede_id):
+        qs = (
+            Visita.objects.filter(sede_id=sede_id)
+            .select_related('sede', 'visitante', 'departamento', 'carnet', 'estacionamiento')
+            .order_by('-creado_en')
+        )
+        
+        # Filtros
+        estado = request.query_params.get('estado')
+        if estado:
+            qs = qs.filter(estado=estado)
+        
+        tipo_ingreso = request.query_params.get('tipo_ingreso')
+        if tipo_ingreso:
+            qs = qs.filter(tipo_ingreso=tipo_ingreso)
+        
+        fecha_cita = request.query_params.get('fecha_cita')
+        if fecha_cita:
+            qs = qs.filter(fecha_cita=fecha_cita)
+        
+        # Paginación
+        page = int(request.query_params.get('page', 1))
+        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        start = (page - 1) * page_size
+        end = start + page_size
+        
+        total = qs.count()
+        visitas = qs[start:end]
+        
+        serializer = VisitaListSerializer(visitas, many=True)
+        
+        return Response({
+            "data": serializer.data,
+            "pagination": {
+                "page": page,
+                "page_size": page_size,
+                "total": total,
+                "total_pages": (total + page_size - 1) // page_size,
+            }
+        })
+
+
+class VisitanteListView(APIView):
+    """Lista paginada de visitantes (directorio global)."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
+    def get(self, request, sede_id):
+        # Filtrar visitantes que tienen visitas en esta sede
+        qs = Visitante.objects.filter(visitas__sede_id=sede_id).distinct().order_by('nombre_completo')
+        
+        # Filtros opcionales
+        q = request.query_params.get('q')
+        if q:
+            qs = qs.filter(
+                models.Q(nombre_completo__icontains=q) |
+                models.Q(dni__icontains=q)
+            )
+        
+        # Paginación
+        page = int(request.query_params.get('page', 1))
+        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        start = (page - 1) * page_size
+        end = start + page_size
+        
+        total = qs.count()
+        visitantes = list(qs[start:end])
+        visitante_ids = [v.id for v in visitantes]
+        
+        # Enriquecer con datos de visitas y última ubicación (sede + departamento)
+        from django.db.models import Count
+        visitantes_con_visitas = Visitante.objects.filter(id__in=visitante_ids).annotate(
+            visitas_totales=Count('visitas', filter=models.Q(visitas__sede_id=sede_id)),
+            ultima_visita_fecha=models.Max('visitas__creado_en', filter=models.Q(visitas__sede_id=sede_id))
+        )
+        visitantes_dict = {v.id: v for v in visitantes_con_visitas}
+
+        # Última visita por visitante en la sede (priorizando EN_INSTALACIONES y luego la más reciente)
+        ultimas_visitas = {}
+        visitas_recientes = (
+            Visita.objects.filter(visitante_id__in=visitante_ids, sede_id=sede_id)
+            .select_related('sede', 'departamento', 'carnet')
+            .order_by('-creado_en')
+        )
+        for vis in visitas_recientes:
+            existing = ultimas_visitas.get(vis.visitante_id)
+            if existing is None or (existing.estado != 'EN_INSTALACIONES' and vis.estado == 'EN_INSTALACIONES'):
+                ultimas_visitas[vis.visitante_id] = vis
+        
+        # Serializar
+        data = []
+        for v in visitantes:
+            v_enriched = visitantes_dict.get(v.id)
+            ultima_v = ultimas_visitas.get(v.id)
+            data.append({
+                'id': str(v.id),
+                'dni': v.dni,
+                'tipo_documento': v.tipo_documento,
+                'nombre_completo': v.nombre_completo,
+                'telefono_e164': v.telefono_e164,
+                'visitas_totales': v_enriched.visitas_totales if v_enriched else 0,
+                'ultima_visita': v_enriched.ultima_visita_fecha.isoformat() if v_enriched and v_enriched.ultima_visita_fecha else None,
+                'consentimiento': v.consentimiento_datos,
+                'consentimiento_datos': v.consentimiento_datos,
+                'bloqueado': False,
+                'ultima_sede_id': str(ultima_v.sede_id) if ultima_v and ultima_v.sede_id else None,
+                'ultima_sede_codigo': ultima_v.sede.codigo if ultima_v and ultima_v.sede else None,
+                'ultima_sede_nombre': ultima_v.sede.nombre if ultima_v and ultima_v.sede else None,
+                'ultimo_departamento_id': str(ultima_v.departamento_id) if ultima_v and ultima_v.departamento_id else None,
+                'ultimo_departamento_codigo': ultima_v.departamento.codigo if ultima_v and ultima_v.departamento else None,
+                'ultimo_departamento_nombre': ultima_v.departamento.nombre if ultima_v and ultima_v.departamento else None,
+                'ultimo_anfitrion': ultima_v.anfitrion_nombre if ultima_v else None,
+                'ultimo_estado': ultima_v.estado if ultima_v else None,
+                'ultimo_carnet': ultima_v.carnet.numero if ultima_v and ultima_v.carnet else None,
+            })
+        
+        return Response({
+            "data": data,
+            "pagination": {
+                "page": page,
+                "page_size": page_size,
+                "total": total,
+                "total_pages": (total + page_size - 1) // page_size,
+            }
+        })
+
+
+class VisitaVisitanteListView(APIView):
+    """Lista paginada de visitas de un visitante específico."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
+    def get(self, request, sede_id, visitante_id):
+        # Verificar que el visitante existe
+        try:
+            visitante = Visitante.objects.get(id=visitante_id)
+        except Visitante.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Visitante no encontrado.", "details": []}}, status=404)
+
+        qs = (
+            Visita.objects.filter(visitante=visitante, sede_id=sede_id)
+            .select_related('sede', 'departamento', 'carnet')
+            .order_by('-creado_en')
+        )
+        
+        # Paginación
+        page = int(request.query_params.get('page', 1))
+        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        start = (page - 1) * page_size
+        end = start + page_size
+        
+        total = qs.count()
+        visitas = qs[start:end]
+        
+        serializer = VisitaListSerializer(visitas, many=True)
+        
+        return Response({
+            "data": serializer.data,
+            "pagination": {
+                "page": page,
+                "page_size": page_size,
+                "total": total,
+                "total_pages": (total + page_size - 1) // page_size,
+            }
+        })
+
+
 class BuscarVisitaView(APIView):
     """Busca visita por DNI o código único de visita."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
     def get(self, request, sede_id):
         dni = request.query_params.get('dni')
         codigo = request.query_params.get('codigo')
 
-        qs = Visita.objects.select_related('visitante', 'departamento', 'carnet')
+        qs = Visita.objects.filter(sede_id=sede_id).select_related('sede', 'visitante', 'departamento', 'carnet')
         if codigo:
             visita = qs.filter(codigo_visita=codigo).first()
         elif dni:
@@ -793,3 +943,401 @@ class BuscarVisitaView(APIView):
 
         serializer = VisitaSerializer(visita)
         return Response({"data": serializer.data})
+
+
+class EmpresaListCreateView(APIView):
+    """
+    GET  /api/sedes/{sede_id}/empresas/?q=...  -> Lista/busca empresas de la organización
+    POST /api/sedes/{sede_id}/empresas/        -> Registra empresa validando duplicados normalizados
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'get': ['visitantes.ver'],
+        'post': ['visitantes.crear'],
+    }
+
+    def get(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+        except Sede.DoesNotExist:
+            return Response({"error": "Sede no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+        qs = Empresa.objects.filter(organizacion=sede.organizacion, activa=True).order_by('nombre')
+        q = (request.query_params.get('q') or '').strip()
+        if q:
+            q_norm = normalizar_nombre_empresa(q)
+            from django.db.models import Q
+            qs = qs.filter(Q(nombre_normalizado__icontains=q_norm) | Q(rif__icontains=q))
+        limit = min(int(request.query_params.get('limit', 50)), 200)
+        return Response({"data": EmpresaSerializer(qs[:limit], many=True).data})
+
+    def post(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+        except Sede.DoesNotExist:
+            return Response({"error": "Sede no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+        nombre = (request.data.get('nombre') or '').strip()
+        rif = (request.data.get('rif') or '').strip().upper()
+        if not nombre:
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "El nombre de la empresa es obligatorio."}}, status=status.HTTP_400_BAD_REQUEST)
+
+        norm = normalizar_nombre_empresa(nombre)
+        existente = Empresa.objects.filter(organizacion=sede.organizacion, nombre_normalizado=norm).first()
+        if existente:
+            return Response({
+                "error": {
+                    "code": "DUPLICATE_EMPRESA",
+                    "message": f"Ya existe una empresa similar registrada: '{existente.nombre}'. Selecciónela de la lista.",
+                },
+                "data": EmpresaSerializer(existente).data,
+            }, status=status.HTTP_409_CONFLICT)
+
+        empresa = Empresa.objects.create(organizacion=sede.organizacion, nombre=nombre, rif=rif)
+        return Response({"data": EmpresaSerializer(empresa).data}, status=status.HTTP_201_CREATED)
+
+
+def _serialize_vip(visitante, sede_id):
+    visita_activa = (
+        Visita.objects.filter(visitante=visitante, sede_id=sede_id, estado='EN_INSTALACIONES')
+        .select_related('departamento', 'carnet')
+        .first()
+    )
+    carnet_perm = visitante.carnet_permanente
+    return {
+        'id': str(visitante.id),
+        'tipo_documento': visitante.tipo_documento,
+        'dni': visitante.dni,
+        'nombre_completo': visitante.nombre_completo,
+        'telefono_e164': visitante.telefono_e164,
+        'cargo_institucional': visitante.cargo_institucional,
+        'carnet_permanente': str(carnet_perm.id) if carnet_perm else None,
+        'carnet_permanente_numero': carnet_perm.numero if carnet_perm else None,
+        'carnet_permanente_sede': str(carnet_perm.sede_id) if carnet_perm else None,
+        'en_instalaciones': visita_activa is not None,
+        'visita_activa_id': str(visita_activa.id) if visita_activa else None,
+        'visita_activa_codigo': visita_activa.codigo_visita if visita_activa else None,
+        'visita_activa_entrada': visita_activa.hora_entrada.isoformat() if visita_activa and visita_activa.hora_entrada else None,
+        'visita_activa_departamento': visita_activa.departamento.nombre if visita_activa and visita_activa.departamento else None,
+        'visita_activa_carnet': visita_activa.carnet.numero if visita_activa and visita_activa.carnet else None,
+    }
+
+
+def _resolve_carnet_for_vip(sede_id, carnet_id=None, carnet_numero=None):
+    if carnet_id:
+        return Carnet.objects.filter(id=carnet_id, sede_id=sede_id, activo=True).first()
+    if carnet_numero:
+        raw = str(carnet_numero).strip().upper()
+        c = Carnet.objects.filter(sede_id=sede_id, numero__iexact=raw, activo=True).first()
+        if c:
+            return c
+    return None
+
+
+class AutoridadVIPListCreateView(APIView):
+    """
+    GET  /api/sedes/{sede_id}/vip/ -> Lista autoridades VIP (Ministro, Presidente, etc.)
+    POST /api/sedes/{sede_id}/vip/ -> Registra o promueve una autoridad VIP con carnet permanente opcional
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'get': ['visitantes.ver'],
+        'post': ['visitantes.crear'],
+    }
+
+    def get(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+        except Sede.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada."}}, status=404)
+
+        vips = (
+            Visitante.objects.filter(organizacion=sede.organizacion, es_vip=True)
+            .select_related('carnet_permanente')
+            .order_by('cargo_institucional', 'nombre_completo')
+        )
+        return Response({"data": [_serialize_vip(v, sede_id) for v in vips]})
+
+    def post(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+        except Sede.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada."}}, status=404)
+
+        tipo_doc = (request.data.get('tipo_documento') or 'V').strip().upper()
+        raw_dni = (request.data.get('dni') or '').strip().upper()
+        if raw_dni and not raw_dni.startswith(f'{tipo_doc}-'):
+            dni = f'{tipo_doc}-{raw_dni.lstrip("VEJGP-")}'
+        else:
+            dni = raw_dni
+        nombre = ' '.join((request.data.get('nombre_completo') or '').split()).upper()
+        cargo = ' '.join((request.data.get('cargo_institucional') or '').split()).upper()
+        telefono = (request.data.get('telefono_e164') or '+584120000000').strip()
+        carnet_id = request.data.get('carnet_id')
+        carnet_numero = request.data.get('carnet_numero')
+
+        if not dni or not nombre or not cargo:
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Cédula/DNI, nombre completo y cargo institucional son obligatorios."}
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            with transaction.atomic():
+                carnet_obj = None
+                if carnet_id or carnet_numero:
+                    carnet_obj = _resolve_carnet_for_vip(sede_id, carnet_id=carnet_id, carnet_numero=carnet_numero)
+                    if not carnet_obj:
+                        return Response({
+                            "error": {"code": "NOT_FOUND", "message": "Carnet no encontrado en esta sede."}
+                        }, status=status.HTTP_404_NOT_FOUND)
+                    if carnet_obj.estado not in ('DISPONIBLE', 'VIP_PERMANENTE'):
+                        return Response({
+                            "error": {"code": "CARNET_NOT_AVAILABLE", "message": f"El carnet {carnet_obj.numero} está en estado {carnet_obj.estado}."}
+                        }, status=status.HTTP_409_CONFLICT)
+
+                visitante, created = Visitante.objects.get_or_create(
+                    organizacion=sede.organizacion,
+                    dni=dni,
+                    defaults={
+                        'tipo_documento': tipo_doc,
+                        'nombre_completo': nombre,
+                        'telefono_e164': telefono,
+                        'consentimiento_datos': True,
+                        'consentimiento_fecha': timezone.now(),
+                        'es_vip': True,
+                        'cargo_institucional': cargo,
+                        'carnet_permanente': carnet_obj,
+                    },
+                )
+                if not created:
+                    if visitante.carnet_permanente and carnet_obj and visitante.carnet_permanente_id != carnet_obj.id:
+                        old_c = visitante.carnet_permanente
+                        if old_c.estado == 'VIP_PERMANENTE':
+                            old_c.estado = 'DISPONIBLE'
+                            old_c.save(update_fields=['estado', 'actualizado_en'])
+                    visitante.tipo_documento = tipo_doc
+                    visitante.nombre_completo = nombre
+                    visitante.telefono_e164 = telefono
+                    visitante.es_vip = True
+                    visitante.cargo_institucional = cargo
+                    if carnet_obj is not None:
+                        visitante.carnet_permanente = carnet_obj
+                    visitante.save()
+
+                if carnet_obj and carnet_obj.estado != 'VIP_PERMANENTE':
+                    carnet_obj.estado = 'VIP_PERMANENTE'
+                    carnet_obj.save(update_fields=['estado', 'actualizado_en'])
+
+                return Response({"data": _serialize_vip(visitante, sede_id)}, status=status.HTTP_201_CREATED)
+        except Exception as e:
+            logger.exception(f"Error creando autoridad VIP: {e}")
+            return Response({
+                "error": {"code": "INTERNAL_ERROR", "message": str(e)}
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class AutoridadVIPDetailView(APIView):
+    """
+    PATCH  /api/sedes/{sede_id}/vip/{id}/ -> Actualiza datos o carnet permanente VIP
+    DELETE /api/sedes/{sede_id}/vip/{id}/ -> Desactiva condición VIP y libera carnet
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'patch': ['visitantes.crear'],
+        'delete': ['visitantes.crear'],
+    }
+
+    def patch(self, request, sede_id, id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+            visitante = Visitante.objects.get(id=id, organizacion=sede.organizacion)
+        except (Sede.DoesNotExist, Visitante.DoesNotExist):
+            return Response({"error": {"code": "NOT_FOUND", "message": "Autoridad VIP no encontrada."}}, status=404)
+
+        with transaction.atomic():
+            if 'nombre_completo' in request.data and request.data['nombre_completo']:
+                visitante.nombre_completo = ' '.join(str(request.data['nombre_completo']).split()).upper()
+            if 'cargo_institucional' in request.data and request.data['cargo_institucional']:
+                visitante.cargo_institucional = ' '.join(str(request.data['cargo_institucional']).split()).upper()
+            if 'telefono_e164' in request.data and request.data['telefono_e164']:
+                visitante.telefono_e164 = str(request.data['telefono_e164']).strip()
+
+            if 'carnet_id' in request.data or 'carnet_numero' in request.data:
+                carnet_id = request.data.get('carnet_id')
+                carnet_numero = request.data.get('carnet_numero')
+                if visitante.carnet_permanente and visitante.carnet_permanente.estado == 'VIP_PERMANENTE':
+                    visitante.carnet_permanente.estado = 'DISPONIBLE'
+                    visitante.carnet_permanente.save(update_fields=['estado', 'actualizado_en'])
+                if carnet_id or carnet_numero:
+                    carnet_obj = _resolve_carnet_for_vip(sede_id, carnet_id=carnet_id, carnet_numero=carnet_numero)
+                    if not carnet_obj:
+                        return Response({"error": {"code": "NOT_FOUND", "message": "Carnet no encontrado en esta sede."}}, status=404)
+                    if carnet_obj.estado not in ('DISPONIBLE', 'VIP_PERMANENTE'):
+                        return Response({"error": {"code": "CARNET_NOT_AVAILABLE", "message": f"Carnet {carnet_obj.numero} no disponible."}}, status=409)
+                    carnet_obj.estado = 'VIP_PERMANENTE'
+                    carnet_obj.save(update_fields=['estado', 'actualizado_en'])
+                    visitante.carnet_permanente = carnet_obj
+                else:
+                    visitante.carnet_permanente = None
+
+            visitante.es_vip = True
+            visitante.save()
+        return Response({"data": _serialize_vip(visitante, sede_id)})
+
+    def delete(self, request, sede_id, id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+            visitante = Visitante.objects.get(id=id, organizacion=sede.organizacion, es_vip=True)
+        except (Sede.DoesNotExist, Visitante.DoesNotExist):
+            return Response({"error": {"code": "NOT_FOUND", "message": "Autoridad VIP no encontrada."}}, status=404)
+
+        with transaction.atomic():
+            if visitante.carnet_permanente and visitante.carnet_permanente.estado == 'VIP_PERMANENTE':
+                visitante.carnet_permanente.estado = 'DISPONIBLE'
+                visitante.carnet_permanente.save(update_fields=['estado', 'actualizado_en'])
+            visitante.es_vip = False
+            visitante.carnet_permanente = None
+            visitante.save(update_fields=['es_vip', 'carnet_permanente', 'actualizado_en'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AutoridadVIPIngresoDirectoView(APIView):
+    """
+    POST /api/sedes/{sede_id}/vip/{id}/ingreso-directo/
+    Registra paso directo (EN_INSTALACIONES) en 1 clic usando el carnet permanente o un carnet indicado.
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.checkin']}
+
+    def post(self, request, sede_id, id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+            visitante = Visitante.objects.select_related('carnet_permanente').get(
+                id=id, organizacion=sede.organizacion, es_vip=True
+            )
+        except (Sede.DoesNotExist, Visitante.DoesNotExist):
+            return Response({"error": {"code": "NOT_FOUND", "message": "Autoridad VIP no encontrada."}}, status=404)
+
+        if Visita.objects.filter(visitante=visitante, sede_id=sede_id, estado='EN_INSTALACIONES').exists():
+            return Response({
+                "error": {"code": "ALREADY_INSIDE", "message": f"{visitante.nombre_completo} ya tiene un ingreso activo en esta sede."}
+            }, status=status.HTTP_409_CONFLICT)
+
+        carnet = None
+        if request.data.get('carnet_id') or request.data.get('carnet_numero'):
+            carnet = _resolve_carnet_for_vip(
+                sede_id,
+                carnet_id=request.data.get('carnet_id'),
+                carnet_numero=request.data.get('carnet_numero'),
+            )
+        elif visitante.carnet_permanente and str(visitante.carnet_permanente.sede_id) == str(sede_id):
+            carnet = visitante.carnet_permanente
+
+        if not carnet:
+            return Response({
+                "error": {"code": "CARNET_REQUIRED", "message": "Asigne un carnet permanente o indique un carnet para el pase directo."}
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        depto = None
+        if request.data.get('departamento_id'):
+            depto = Departamento.objects.filter(id=request.data['departamento_id'], sede_id=sede_id, activo=True).first()
+        if not depto:
+            depto = (
+                Departamento.objects.filter(sede_id=sede_id, activo=True, nombre__icontains='presiden').first()
+                or Departamento.objects.filter(sede_id=sede_id, activo=True, nombre__icontains='despacho').first()
+                or Departamento.objects.filter(sede_id=sede_id, activo=True).first()
+            )
+        if not depto:
+            return Response({
+                "error": {"code": "NO_DEPARTAMENTO", "message": "No hay departamentos activos en esta sede."}
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        now = timezone.now()
+        with transaction.atomic():
+            if carnet.estado == 'DISPONIBLE':
+                carnet.estado = 'ASIGNADO'
+                carnet.save(update_fields=['estado', 'actualizado_en'])
+
+            visita = Visita.objects.create(
+                sede=sede,
+                visitante=visitante,
+                departamento=depto,
+                anfitrion_nombre=request.data.get('anfitrion_nombre') or f"DESPACHO / {visitante.cargo_institucional}",
+                motivo_categoria='PERSONAL',
+                fecha_cita=now.date(),
+                hora_entrada=now,
+                estado='EN_INSTALACIONES',
+                tipo_ingreso=request.data.get('tipo_ingreso') or 'PEATONAL',
+                numero_acompanantes=int(request.data.get('numero_acompanantes') or 0),
+                carnet=carnet,
+                hora_asignacion_carnet=now,
+                observaciones_recepcion=f"ACCESO DIRECTO AUTORIDAD VIP ({visitante.cargo_institucional})",
+                creado_por=request.user,
+            )
+
+            log_audit(
+                request,
+                action=AuditAction.CHECK_IN,
+                entidad=AuditEntity.VISITA,
+                entidad_id=visita.id,
+                datos_nuevos={
+                    'codigo_visita': visita.codigo_visita,
+                    'vip': True,
+                    'cargo': visitante.cargo_institucional,
+                    'carnet': carnet.numero,
+                },
+            )
+
+        return Response({
+            "data": {
+                "vip": _serialize_vip(visitante, sede_id),
+                "visita": VisitaSerializer(visita).data,
+            }
+        }, status=status.HTTP_201_CREATED)
+
+
+class AutoridadVIPSalidaDirectaView(APIView):
+    """
+    POST /api/sedes/{sede_id}/vip/{id}/salida-directa/
+    Registra salida de autoridad VIP manteniendo su carnet permanente en VIP_PERMANENTE.
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.checkout']}
+
+    def post(self, request, sede_id, id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+            visitante = Visitante.objects.select_related('carnet_permanente').get(
+                id=id, organizacion=sede.organizacion, es_vip=True
+            )
+        except (Sede.DoesNotExist, Visitante.DoesNotExist):
+            return Response({"error": {"code": "NOT_FOUND", "message": "Autoridad VIP no encontrada."}}, status=404)
+
+        visita = (
+            Visita.objects.filter(visitante=visitante, sede_id=sede_id, estado='EN_INSTALACIONES')
+            .select_related('carnet')
+            .first()
+        )
+        if not visita:
+            return Response({"error": {"code": "NOT_FOUND", "message": "La autoridad no tiene ingreso activo en esta sede."}}, status=404)
+
+        now = timezone.now()
+        with transaction.atomic():
+            visita.estado = 'FINALIZADA'
+            visita.hora_salida = now
+            visita.hora_devolucion_carnet = now
+            visita.cerrado_por = request.user
+            visita.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'actualizado_en'])
+
+            if visita.carnet and visita.carnet.estado == 'ASIGNADO':
+                # Si NO es carnet permanente VIP, devolverlo a DISPONIBLE
+                if not (visitante.carnet_permanente_id and visitante.carnet_permanente_id == visita.carnet_id):
+                    visita.carnet.estado = 'DISPONIBLE'
+                    visita.carnet.save(update_fields=['estado', 'actualizado_en'])
+
+        return Response({"data": _serialize_vip(visitante, sede_id)}, status=status.HTTP_200_OK)

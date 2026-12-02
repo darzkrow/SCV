@@ -14,12 +14,12 @@ from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.decorators import action
 
-from .models import TurnoGuardia, EntradaNovedad, AdjuntoNovedad
+from .models import TurnoGuardia, EntradaNovedad, AdjuntoNovedad, CronogramaGuardia
 from .serializers import (
     TurnoGuardiaSerializer, TurnoGuardiaListSerializer, TurnoAbrirSerializer,
     TurnoCerrarSerializer, EntradaNovedadSerializer, EntradaNovedadListSerializer,
     EntradaNovedadCreateSerializer, AdjuntoNovedadSerializer, AdjuntoUploadSerializer,
-    TurnoCerrarSerializer, QRValidateSerializer, PDFGenerateSerializer, StatsSerializer,
+    QRValidateSerializer, PDFGenerateSerializer, StatsSerializer, CronogramaGuardiaSerializer,
 )
 from .filters import TurnoGuardiaFilter, EntradaNovedadFilter
 from .permissions import (
@@ -27,7 +27,7 @@ from .permissions import (
     CanViewEstadisticas, IsPublicQRValidation, NovedadesPermissionMixin
 )
 from .services import (
-    TurnoService, FeErratasService, HashService, PDFService, NotificationService
+    TurnoService, FeErratasService, HashService, PDFService, NotificationService, ConflictError
 )
 
 logger = logging.getLogger('scgv.novedades.views')
@@ -91,14 +91,22 @@ class TurnoGuardiaViewSet(NovedadesPermissionMixin, ViewSet):
     
     def create(self, request, sede_id=None):
         """Abre un nuevo turno de guardia."""
-        serializer = TurnoAbrirSerializer(data=request.data)
+        payload = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+        if not payload.get('guardia_id'):
+            payload.pop('guardia_id', None)
+        if not payload.get('turno'):
+            payload.pop('turno', None)
+        if not payload.get('fecha'):
+            payload.pop('fecha', None)
+
+        serializer = TurnoAbrirSerializer(data=payload)
         if not serializer.is_valid():
             return Response({
                 "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
             }, status=status.HTTP_400_BAD_REQUEST)
         
         data = serializer.validated_data
-        guardia_id = data['guardia_id']
+        guardia_id = str(data.get('guardia_id') or request.user.id)
         turno = data.get('turno')
         fecha = data.get('fecha')
         observaciones = data.get('observaciones', '')
@@ -145,16 +153,21 @@ class TurnoGuardiaViewSet(NovedadesPermissionMixin, ViewSet):
     @action(detail=True, methods=['post'], url_path='cerrar')
     def cerrar(self, request, sede_id=None, pk=None):
         """Cierra un turno (calcula seal_hash y firma)."""
-        serializer = TurnoCerrarSerializer(data=request.data)
+        payload = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+        if not payload.get('supervisor_id'):
+            payload.pop('supervisor_id', None)
+
+        serializer = TurnoCerrarSerializer(data=payload)
         if not serializer.is_valid():
             return Response({
                 "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
+            supervisor_id = str(serializer.validated_data.get('supervisor_id') or request.user.id)
             turno = TurnoService.cerrar_turno(
                 turno_id=pk,
-                supervisor_id=serializer.validated_data['supervisor_id'],
+                supervisor_id=supervisor_id,
                 observaciones=serializer.validated_data.get('observaciones', '')
             )
         except ValueError as e:
@@ -310,7 +323,10 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
     
     def create(self, request, sede_id=None):
         """Crea nueva entrada de novedad (inmutable tras confirmar)."""
-        serializer = EntradaNovedadCreateSerializer(data=request.data, context={'request': request})
+        serializer = EntradaNovedadCreateSerializer(
+            data=request.data,
+            context={'request': request, 'sede_id': str(sede_id) if sede_id else None},
+        )
         if not serializer.is_valid():
             return Response({
                 "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
@@ -334,12 +350,16 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         
         try:
             with transaction.atomic():
+                validated = dict(serializer.validated_data)
+                adjuntos_files = validated.pop('adjuntos', [])
+
                 # Crear entrada
                 entrada = EntradaNovedad.objects.create(
+                    sede_id=sede_id,
                     turno=turno,
                     numero_entrada=numero_entrada,
                     guardia=request.user,
-                    **serializer.validated_data
+                    **validated,
                 )
                 
                 # Calcular y guardar entry_hash
@@ -348,7 +368,6 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
                 entrada.save(update_fields=['entry_hash', 'is_locked'])
                 
                 # Procesar adjuntos
-                adjuntos_files = serializer.validated_data.get('adjuntos', [])
                 for f in adjuntos_files:
                     from apps.core.services.image_service import sanitizar_y_cifrar_foto
                     import hashlib
@@ -569,3 +588,113 @@ class ValidarQRPublicoView(APIView):
 # Importar módulos necesarios
 import hmac
 from django.db import models
+
+
+class CronogramaGuardiaViewSet(ViewSet):
+    """
+    ViewSet para Cronograma de Guardia por Sede.
+    Endpoints:
+    - GET    /api/sedes/{sede_id}/novedades/cronograma/
+    - POST   /api/sedes/{sede_id}/novedades/cronograma/
+    - PATCH  /api/sedes/{sede_id}/novedades/cronograma/{id}/
+    - DELETE /api/sedes/{sede_id}/novedades/cronograma/{id}/
+    - GET    /api/sedes/{sede_id}/novedades/cronograma/en-turno/
+    - GET    /api/sedes/{sede_id}/novedades/cronograma/guardias/
+    """
+    permission_classes = [HasNovedadesRole]
+
+    def list(self, request, sede_id=None):
+        qs = CronogramaGuardia.objects.filter(sede_id=sede_id, activo=True).select_related('guardia_usuario')
+        fecha = request.query_params.get('fecha')
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        turno = request.query_params.get('turno')
+        if fecha:
+            qs = qs.filter(fecha=fecha)
+        if fecha_inicio:
+            qs = qs.filter(fecha__gte=fecha_inicio)
+        if fecha_fin:
+            qs = qs.filter(fecha__lte=fecha_fin)
+        if turno:
+            qs = qs.filter(turno=turno)
+        serializer = CronogramaGuardiaSerializer(qs.order_by('fecha', 'turno', 'puesto'), many=True)
+        return Response({"data": serializer.data})
+
+    def create(self, request, sede_id=None):
+        serializer = CronogramaGuardiaSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        item = serializer.save(sede_id=sede_id, creado_por=request.user)
+        return Response({"data": CronogramaGuardiaSerializer(item).data}, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, sede_id=None, pk=None):
+        try:
+            item = CronogramaGuardia.objects.get(id=pk, sede_id=sede_id, activo=True)
+        except CronogramaGuardia.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Registro no encontrado."}}, status=404)
+        serializer = CronogramaGuardiaSerializer(item, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Datos inválidos.", "details": serializer.errors}
+            }, status=status.HTTP_400_BAD_REQUEST)
+        item = serializer.save()
+        return Response({"data": CronogramaGuardiaSerializer(item).data})
+
+    def destroy(self, request, sede_id=None, pk=None):
+        try:
+            item = CronogramaGuardia.objects.get(id=pk, sede_id=sede_id, activo=True)
+        except CronogramaGuardia.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Registro no encontrado."}}, status=404)
+        item.activo = False
+        item.save(update_fields=['activo', 'actualizado_en'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=['get'], url_path='en-turno')
+    def en_turno(self, request, sede_id=None):
+        """Retorna el turno actual por hora local de la sede y los guardias asignados hoy."""
+        from zoneinfo import ZoneInfo
+        from apps.tenants.models import Sede
+        sede = Sede.objects.filter(id=sede_id).first()
+        tz = ZoneInfo(sede.timezone if sede and sede.timezone else 'America/Caracas')
+        hoy = timezone.now().astimezone(tz).date()
+        turno_actual = TurnoService.get_turno_actual(str(sede_id))
+
+        asignados_ahora = CronogramaGuardia.objects.filter(
+            sede_id=sede_id, fecha=hoy, turno=turno_actual, activo=True
+        ).select_related('guardia_usuario')
+
+        programados_hoy = CronogramaGuardia.objects.filter(
+            sede_id=sede_id, fecha=hoy, activo=True
+        ).select_related('guardia_usuario').order_by('turno', 'puesto')
+
+        return Response({
+            "data": {
+                "fecha": hoy.isoformat(),
+                "turno_actual": turno_actual,
+                "turno_actual_display": dict(TurnoGuardia.TURNOS).get(turno_actual, turno_actual),
+                "en_turno_ahora": CronogramaGuardiaSerializer(asignados_ahora, many=True).data,
+                "programados_hoy": CronogramaGuardiaSerializer(programados_hoy, many=True).data,
+            }
+        })
+
+    @action(detail=False, methods=['get'], url_path='guardias')
+    def guardias(self, request, sede_id=None):
+        """Lista usuarios con rol seguridad o admin_sede asignados a la sede."""
+        from apps.tenants.models import UsuarioSede
+        us_qs = UsuarioSede.objects.filter(
+            sede_id=sede_id,
+            rol__in=['seguridad', 'admin_sede'],
+            usuario__is_active=True,
+        ).select_related('usuario').order_by('usuario__nombre_completo', 'usuario__username')
+        data = [
+            {
+                'id': str(us.usuario.id),
+                'username': us.usuario.username,
+                'nombre_completo': us.usuario.get_full_name(),
+                'rol': us.rol,
+            }
+            for us in us_qs
+        ]
+        return Response({"data": data})

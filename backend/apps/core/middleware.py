@@ -2,6 +2,7 @@
 Middleware for SCGV including Request ID tracking, Sede enforcement, and Security Headers.
 """
 import logging
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -79,93 +80,165 @@ class SedeEnforcementMiddleware:
     """
     Middleware de aislamiento multi-tenant y defensa en profundidad:
     1. Extrae la sede activa de la cabecera X-Sede-Id o de los parámetros de ruta.
-    2. Valida la autorización del usuario para operar en esa sede.
-    3. Fija la variable de contexto current_sede_var para el ORM de Django.
-    4. Ejecuta SET LOCAL app.current_sede_id = '<uuid>' en PostgreSQL para activar RLS.
+    2. Autentica JWT temprano si request.user aún es anónimo para validar acceso a sede.
+    3. Valida la autorización del usuario para operar en esa sede.
+    4. Fija la variable de contexto current_sede_var para el ORM de Django.
+    5. Ejecuta select set_config('app.current_sede_id', '<uuid>', true) en PostgreSQL para activar RLS.
     """
-    
+
+    EXEMPT_PATHS = (
+        '/api/auth/',
+        '/api/health/',
+        '/api/schema/',
+        '/api/docs/',
+        '/api/internal/',
+        '/api/branding/',
+        '/api/org/branding/',
+        '/api/usuarios/',
+        '/api/organizacion/',
+        '/admin/',
+        '/static/',
+        '/metrics/',  # Prometheus metrics endpoint
+    )
+
+    URL_SEDE_RE = re.compile(r'^/api/sedes/([0-9a-fA-F-]{36})/')
+
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def _is_exempt(self, path: str) -> bool:
+        return any(path.startswith(exempt) for exempt in self.EXEMPT_PATHS)
+
+    def _resolve_user(self, request):
+        if getattr(request, 'user', None) and request.user.is_authenticated:
+            return request.user
+        auth_header = request.headers.get('Authorization', '')
+        if auth_header.startswith('Bearer '):
+            try:
+                from rest_framework_simplejwt.authentication import JWTAuthentication
+                auth_result = JWTAuthentication().authenticate(request)
+                if auth_result is not None:
+                    user, _ = auth_result
+                    request.user = user
+                    return user
+            except Exception:
+                # Dejar que DRF retorne 401 limpiamente si el token es inválido/expirado
+                return None
+        return None
+
+    def _error_response(self, code: str, message: str, status_code: int) -> JsonResponse:
+        return JsonResponse({
+            "error": {
+                "code": code,
+                "message": message,
+                "details": []
+            }
+        }, status=status_code)
+
     def __call__(self, request):
         # Rutas exentas de selección de sede obligatoria
-        exempt_paths = (
-            '/api/auth/',
-            '/api/health/',
-            '/api/schema/',
-            '/api/docs/',
-            '/api/internal/',
-            '/admin/',
-            '/static/',
-            '/metrics/',  # Prometheus metrics endpoint
-        )
-        if any(request.path.startswith(path) for path in exempt_paths):
+        if self._is_exempt(request.path):
             return self.get_response(request)
 
-        sede_header = request.headers.get('X-Sede-Id')
-        
-        # Validar si el usuario está autenticado
-        if request.user.is_authenticated:
-            # Si el usuario es super_admin, se permite cualquier sede válida
-            if request.user.rol_global == 'super_admin' and sede_header:
-                self._activate_sede(request, sede_header)
-            elif sede_header:
+        sede_header_raw = request.headers.get('X-Sede-Id')
+        sede_header = sede_header_raw.strip() if isinstance(sede_header_raw, str) else sede_header_raw
+        url_match = self.URL_SEDE_RE.match(request.path)
+        url_sede_id = url_match.group(1) if url_match else None
+
+        user = self._resolve_user(request)
+
+        if user and user.is_authenticated:
+            sede_uuid = None
+            if sede_header:
                 try:
                     sede_uuid = uuid.UUID(sede_header)
-                    # Verificar si el usuario está asignado a la sede
-                    has_access = request.user.sedes_asignadas.filter(sede_id=sede_uuid).exists()
+                except (ValueError, TypeError):
+                    return self._error_response(
+                        "INVALID_SEDE_HEADER",
+                        "La cabecera X-Sede-Id no contiene un UUID válido.",
+                        400,
+                    )
+
+            if url_sede_id and sede_uuid and str(url_sede_id).lower() != str(sede_uuid).lower():
+                if user.rol_global != 'super_admin':
+                    return self._error_response(
+                        "FORBIDDEN_SEDE",
+                        "La sede de la URL no coincide con la cabecera X-Sede-Id.",
+                        403,
+                    )
+
+            if user.rol_global == 'super_admin':
+                target_sede = str(sede_uuid) if sede_uuid else url_sede_id
+                if target_sede:
+                    self._activate_sede(request, target_sede)
+            elif user.rol_global == 'auditor_global':
+                target_sede = str(sede_uuid) if sede_uuid else url_sede_id
+                if target_sede:
+                    from apps.tenants.models import Sede
+                    qs = Sede.objects.filter(id=target_sede, activa=True)
+                    if user.organizacion_id:
+                        qs = qs.filter(organizacion_id=user.organizacion_id)
+                    if not qs.exists():
+                        return self._error_response(
+                            "FORBIDDEN_SEDE",
+                            "No tiene permisos para operar en la sede solicitada.",
+                            403,
+                        )
+                    self._activate_sede(request, target_sede)
+            else:
+                if sede_uuid:
+                    has_access = user.sedes_asignadas.filter(sede_id=sede_uuid, sede__activa=True).exists()
                     if not has_access:
                         logger.warning(
-                            f"Acceso denegado: Usuario {request.user.username} intentó operar sede ajena {sede_header}",
+                            f"Acceso denegado: Usuario {user.username} intentó operar sede ajena {sede_header}",
                             extra={
                                 'request_id': getattr(request, 'request_id', '-'),
-                                'user_id': str(request.user.id),
+                                'user_id': str(user.id),
                                 'attempted_sede': sede_header,
                             }
                         )
-                        return JsonResponse({
-                            "error": {
-                                "code": "FORBIDDEN_SEDE",
-                                "message": "No tiene permisos para operar en la sede solicitada.",
-                                "details": []
-                            }
-                        }, status=403)
+                        return self._error_response(
+                            "FORBIDDEN_SEDE",
+                            "No tiene permisos para operar en la sede solicitada.",
+                            403,
+                        )
                     self._activate_sede(request, str(sede_uuid))
-                except (ValueError, TypeError):
-                    return JsonResponse({
-                        "error": {
-                            "code": "INVALID_SEDE_HEADER",
-                            "message": "La cabecera X-Sede-Id no contiene un UUID válido.",
-                            "details": []
-                        }
-                    }, status=400)
-            else:
-                # Si el usuario solo tiene una sede asignada, asignar por defecto
-                sedes_usuario = list(request.user.sedes_asignadas.values_list('sede_id', flat=True))
-                if len(sedes_usuario) == 1:
-                    self._activate_sede(request, str(sedes_usuario[0]))
                 else:
-                    return JsonResponse({
-                        "error": {
-                            "code": "SEDE_REQUIRED",
-                            "message": "Debe especificar la sede activa mediante la cabecera X-Sede-Id.",
-                            "details": []
-                        }
-                    }, status=400)
+                    sedes_usuario = list(
+                        user.sedes_asignadas.filter(sede__activa=True).values_list('sede_id', flat=True)
+                    )
+                    if len(sedes_usuario) == 1:
+                        only_sede = str(sedes_usuario[0])
+                        if url_sede_id and only_sede.lower() != str(url_sede_id).lower():
+                            return self._error_response(
+                                "FORBIDDEN_SEDE",
+                                "No tiene permisos para operar en la sede solicitada.",
+                                403,
+                            )
+                        self._activate_sede(request, only_sede)
+                    else:
+                        return self._error_response(
+                            "SEDE_REQUIRED",
+                            "Debe especificar la sede activa mediante la cabecera X-Sede-Id.",
+                            400,
+                        )
 
-        response = self.get_response(request)
-        # Limpiar variable de contexto al finalizar el ciclo de request
-        current_sede_var.set(None)
+        try:
+            response = self.get_response(request)
+        finally:
+            # Limpiar variable de contexto al finalizar el ciclo de request
+            current_sede_var.set(None)
         return response
 
     def _activate_sede(self, request, sede_id_str):
+        sede_id_str = str(sede_id_str)
         request.sede_id = sede_id_str
         current_sede_var.set(sede_id_str)
         
         # Inyección transaccional en PostgreSQL para activar Row-Level Security
         if connection.vendor == 'postgresql':
             with connection.cursor() as cursor:
-                cursor.execute("SET LOCAL app.current_sede_id = %s;", [sede_id_str])
+                cursor.execute("SELECT set_config('app.current_sede_id', %s, true);", [sede_id_str])
 
 
 class SecurityHeadersMiddleware:

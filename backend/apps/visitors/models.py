@@ -1,8 +1,43 @@
 import secrets
+import re
+import unicodedata
 from django.db import models
 from django.conf import settings
 from apps.core.models import UUIDModel, TimeStampedModel, SedeModelBase
 from apps.core.validators import venezuelan_dni_validator, e164_phone_validator
+
+
+def normalizar_nombre_empresa(nombre: str) -> str:
+    """Normaliza razón social para evitar duplicados por mayúsculas, tildes, puntos (C.A./CA) o puntuación."""
+    nfkd = unicodedata.normalize('NFKD', (nombre or '').strip())
+    sin_acentos = ''.join(c for c in nfkd if not unicodedata.combining(c))
+    sin_puntos = sin_acentos.replace('.', '')
+    return re.sub(r'[^a-zA-Z0-9]+', ' ', sin_puntos).strip().upper()
+
+
+class Empresa(TimeStampedModel):
+    """Catálogo normalizado de empresas procedentes a nivel de Organización."""
+    organizacion = models.ForeignKey('tenants.Organizacion', on_delete=models.RESTRICT, related_name='empresas')
+    nombre = models.CharField(max_length=150, verbose_name='Razón Social / Nombre')
+    nombre_normalizado = models.CharField(max_length=150, db_index=True, editable=False)
+    rif = models.CharField(max_length=25, blank=True, default='', verbose_name='RIF / NIT (Opcional)')
+    activa = models.BooleanField(default=True)
+
+    class Meta(TimeStampedModel.Meta):
+        db_table = 'empresa_procedencia'
+        verbose_name = 'Empresa'
+        verbose_name_plural = 'Empresas'
+        constraints = [
+            models.UniqueConstraint(fields=['organizacion', 'nombre_normalizado'], name='uq_empresa_org_nombre_norm')
+        ]
+
+    def save(self, *args, **kwargs):
+        self.nombre = ' '.join((self.nombre or '').split())
+        self.nombre_normalizado = normalizar_nombre_empresa(self.nombre)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.nombre} ({self.rif})" if self.rif else self.nombre
 
 def generar_codigo_visita():
     """Genera un código único alfanumérico no secuencial de 8 caracteres (Ej. VIS-8K2A9P)."""
@@ -41,6 +76,16 @@ class Visitante(TimeStampedModel):
     consentimiento_datos = models.BooleanField(default=False, verbose_name='Consentimiento para Notificaciones y Datos')
     consentimiento_fecha = models.DateTimeField(blank=True, null=True)
     consentimiento_ip = models.GenericIPAddressField(blank=True, null=True)
+    es_vip = models.BooleanField(default=False, db_index=True, verbose_name='Autoridad / VIP (Acceso Directo)')
+    cargo_institucional = models.CharField(max_length=120, blank=True, default='', verbose_name='Cargo Institucional')
+    carnet_permanente = models.ForeignKey(
+        'badges.Carnet',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='vip_asignado',
+        verbose_name='Carnet Permanente Asignado',
+    )
 
     class Meta:
         db_table = 'visitante'
@@ -76,10 +121,21 @@ class Visita(SedeModelBase):
         ('ACOMPAÑADO', 'Acompañado'),
     ]
 
+    MOTIVOS_VISITA = [
+        ('EMPRESA', 'Representando a una Empresa'),
+        ('PERSONAL', 'Motivos Personales'),
+        ('MEDICA', 'Visita Médica (Familiar de Empleado)'),
+    ]
+
     codigo_visita = models.CharField(max_length=16, default=generar_codigo_visita, unique=True, verbose_name='Código de Visita')
     visitante = models.ForeignKey(Visitante, on_delete=models.RESTRICT, related_name='visitas', verbose_name='Visitante')
     departamento = models.ForeignKey('tenants.Departamento', on_delete=models.RESTRICT, related_name='visitas_recibidas')
     anfitrion_nombre = models.CharField(max_length=120, verbose_name='Funcionario Anfitrión')
+    motivo_categoria = models.CharField(max_length=15, choices=MOTIVOS_VISITA, default='PERSONAL', verbose_name='Categoría de Motivo')
+    empresa = models.ForeignKey(Empresa, on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas', verbose_name='Empresa Registrada')
+    empresa_procedencia = models.CharField(max_length=150, blank=True, default='', verbose_name='Empresa que Representa')
+    familiar_de_empleado = models.CharField(max_length=150, blank=True, default='', verbose_name='Empleado Familiar (Visita Médica)')
+    parentesco = models.CharField(max_length=60, blank=True, default='', verbose_name='Parentesco')
     fecha_cita = models.DateField(verbose_name='Fecha de Cita')
     hora_cita_estimada = models.TimeField(blank=True, null=True, verbose_name='Hora Estimada')
     hora_entrada = models.DateTimeField(blank=True, null=True, verbose_name='Hora Real de Entrada')

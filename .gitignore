@@ -110,3 +110,51 @@ desktop.ini
 
 # --- DOCKER ---
 .docker/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# --- FRONTEND E2E TESTS ---
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/.cache/
+frontend/.playwright/.auth/
+
+# --- VITEST / UNIT TESTS ---
+frontend/coverage/
+frontend/.vitest/
+
+# --- TEMPORARY / SCRATCH FILES ---
+*.bak
+*.tmp
+*.temp
+*.orig
+*.rej
+fix_*.py
+test_*.py
+test_*.ps1
+login*.json
+
+# --- LOGS ---
+*.log
+logs/
+*.log.*
+
+# --- OS / EDITOR SPECIFIC ---
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

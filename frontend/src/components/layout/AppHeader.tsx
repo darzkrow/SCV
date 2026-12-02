@@ -182,7 +182,9 @@ export const AppHeader: React.FC = () => {
                 className="block text-[10px] font-medium uppercase tracking-wide"
                 style={{ color: 'var(--color-primary)', fontSize: '10px' }}
               >
-                {user?.rol_global}
+                {user?.rol_global === 'por_sede'
+                  ? sedeActiva?.rol || 'por_sede'
+                  : user?.rol_global}
               </span>
             </div>
           </div>

@@ -37,6 +37,8 @@ class RedisThrottleBase(BaseThrottle):
     key_prefix: str = 'throttle'
     
     def __init__(self):
+        super().__init__()
+        self.enabled = True
         self._parse_rate()
     
     def _parse_rate(self):

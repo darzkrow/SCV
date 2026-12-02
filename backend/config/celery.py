@@ -49,17 +49,17 @@ app.conf.beat_schedule = {
         'schedule': crontab(hour=5, minute=0),  # Diario a las 05:00
     },
     
-    # Refresh de vistas materializadas para reportes
-    'refresh-materialized-views': {
-        'task': 'apps.reportes.tasks.refresh_materialized_views',
-        'schedule': crontab(minute='*/5'),  # Cada 5 minutos
-    },
+    # Refresh de vistas materializadas para reportes (deshabilitado - app reportes no existe)
+    # 'refresh-materialized-views': {
+    #     'task': 'apps.reportes.tasks.refresh_materialized_views',
+    #     'schedule': crontab(minute='*/5'),  # Cada 5 minutos
+    # },
     
-    # Limpieza de reportes PDF expirados (TTL 1 hora)
-    'cleanup-expired-pdfs': {
-        'task': 'apps.reportes.tasks.cleanup_expired_pdfs',
-        'schedule': crontab(minute=0, hour='*'),  # Cada hora
-    },
+    # Limpieza de reportes PDF expirados (TTL 1 hora) - deshabilitado
+    # 'cleanup-expired-pdfs': {
+    #     'task': 'apps.reportes.tasks.cleanup_expired_pdfs',
+    #     'schedule': crontab(minute=0, hour='*'),  # Cada hora
+    # },
     
     # Rotación de claves HMAC para Libro de Novedades (cada 180 días)
     'rotate-hmac-keys': {

@@ -19,7 +19,7 @@ import {
 export { DEFAULT_BRANDING_CONFIG, DEFAULT_THEME_TOKENS, CACHE_TTL_MS } from '../types/branding';
 
 const CACHE_KEY = 'scgv_branding_cache';
-const API_ENDPOINT = '/api/org/branding/';
+const API_ENDPOINT = '/org/branding/';
 
 /**
  * Extract subdomain from current hostname for multi-tenant support
@@ -74,9 +74,14 @@ export function transformBrandingToTokens(branding: BrandingConfig): ThemeTokens
 /**
  * Adjust color brightness (positive = lighter, negative = darker)
  */
-function adjustColor(hex: string, percent: number): string {
+export function adjustColor(hex: string, percent: number): string {
   // Remove # if present
-  const color = hex.replace('#', '');
+  let color = hex.replace('#', '');
+  
+  // Handle 3-digit hex (e.g., #f00 -> #ff0000)
+  if (color.length === 3) {
+    color = color.split('').map(c => c + c).join('');
+  }
   
   // Parse RGB
   const num = parseInt(color, 16);
@@ -84,10 +89,22 @@ function adjustColor(hex: string, percent: number): string {
   const g = (num >> 8) & 255;
   const b = num & 255;
   
-  // Adjust brightness
+  // For very dark colors (including black), use additive adjustment instead of multiplicative
+  // This ensures black (#000000) becomes a dark gray when lightened
+  const isVeryDark = (r + g + b) < 50;
+  
   const adjust = (channel: number) => {
-    const newValue = Math.round(channel * (100 + percent) / 100);
-    return Math.max(0, Math.min(255, newValue));
+    if (isVeryDark && percent > 0) {
+      // For very dark colors, use additive adjustment based on percentage of 255
+      // This ensures black (#000000) becomes a dark gray when lightened
+      // e.g., 20% lighter = 20% of 255 = 51 = #333333
+      const newValue = Math.round(255 * percent / 100);
+      return Math.max(0, Math.min(255, newValue));
+    } else {
+      // Standard multiplicative adjustment
+      const newValue = Math.round(channel * (100 + percent) / 100);
+      return Math.max(0, Math.min(255, newValue));
+    }
   };
   
   const newR = adjust(r);
@@ -100,7 +117,7 @@ function adjustColor(hex: string, percent: number): string {
 /**
  * Extract font family name from Google Fonts URL or return default
  */
-function extractFontFamily(fontUrl: string): string {
+export function extractFontFamily(fontUrl: string): string {
   if (!fontUrl) return 'Inter, system-ui, -apple-system, sans-serif';
   
   // Try to extract from Google Fonts URL: family=Inter:wght@400;500;600;700
@@ -125,6 +142,12 @@ export function loadCachedBranding(): ThemeCacheEntry | null {
     
     const entry: ThemeCacheEntry = JSON.parse(cached);
     const now = Date.now();
+    
+    // Check if timestamp is missing or invalid
+    if (typeof entry.timestamp !== 'number' || isNaN(entry.timestamp)) {
+      localStorage.removeItem(CACHE_KEY);
+      return null;
+    }
     
     // Check if cache is expired (24h TTL)
     if (now - entry.timestamp > CACHE_TTL_MS) {

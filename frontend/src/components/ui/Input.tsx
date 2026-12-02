@@ -6,7 +6,10 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   helperText?: string;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  uppercase?: boolean;
 }
+
+const NON_UPPERCASE_TYPES = new Set(['password', 'email', 'url', 'date', 'time', 'datetime-local', 'number', 'hidden', 'file']);
 
 /**
  * Input Component - Uses CSS Variables for Theming
@@ -17,11 +20,30 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
   helperText,
   leftIcon,
   rightIcon,
+  uppercase,
+  type,
+  onChange,
   className = '',
   id,
   ...props
 }, ref) => {
   const inputId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
+  const shouldUppercase = uppercase !== undefined ? uppercase : !NON_UPPERCASE_TYPES.has(type || 'text');
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (shouldUppercase && typeof e.target.value === 'string') {
+      const start = e.target.selectionStart;
+      const end = e.target.selectionEnd;
+      const upper = e.target.value.toUpperCase();
+      if (upper !== e.target.value) {
+        e.target.value = upper;
+        if (start !== null && end !== null) {
+          try { e.target.setSelectionRange(start, end); } catch { /* ignore */ }
+        }
+      }
+    }
+    onChange?.(e);
+  };
 
   return (
     <div className="w-full space-y-1.5" style={{ gap: 'var(--space-1)' }}>
@@ -39,6 +61,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
         <input
           ref={ref}
           id={inputId}
+          type={type}
+          onChange={handleChange}
           className={`input ${leftIcon ? 'pl-10' : ''} ${rightIcon ? 'pr-10' : ''} ${error ? 'input-error' : ''} ${className}`}
           style={{
             padding: 'var(--space-2) var(--space-3)',

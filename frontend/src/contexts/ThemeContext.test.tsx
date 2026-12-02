@@ -1,22 +1,19 @@
-/**
- * Unit Tests for ThemeContext
- * Tests theme initialization, caching, API integration, and context provider
- */
-
 import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { ThemeProvider, useTheme, useThemeTokens, useBranding, useThemeLoading } from './ThemeContext';
-import { fetchBranding, initializeTheme, loadCachedBranding, saveBrandingCache, clearBrandingCache } from '../services/branding';
+import { fetchBranding, initializeTheme, loadCachedBranding, saveBrandingCache, clearBrandingCache, transformBrandingToTokens, applyThemeTokens } from '../services/branding';
 import type { BrandingConfig, ThemeTokens, ThemeCacheEntry } from '../types/branding';
+import { apiClient } from '../api/client';
+import { vi } from 'vitest';
 
 // Mock localStorage
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
   return {
-    getItem: jest.fn((key: string) => store[key] || null),
-    setItem: jest.fn((key: string, value: string) => { store[key] = value; }),
-    removeItem: jest.fn((key: string) => { delete store[key]; }),
-    clear: jest.fn(() => { store = {}; }),
+    getItem: vi.fn((key: string) => store[key] || null),
+    setItem: vi.fn((key: string, value: string) => { store[key] = value; }),
+    removeItem: vi.fn((key: string) => { delete store[key]; }),
+    clear: vi.fn(() => { store = {}; }),
     get store() { return store; },
     set store(value: Record<string, string>) { store = value; },
   };
@@ -26,20 +23,22 @@ Object.defineProperty(window, 'localStorage', { value: localStorageMock });
 
 // Mock document.documentElement.style.setProperty
 const originalSetProperty = document.documentElement.style.setProperty;
-document.documentElement.style.setProperty = jest.fn();
+document.documentElement.style.setProperty = vi.fn();
+
+// Mock document.head.appendChild for font loading
+const originalAppendChild = document.head.appendChild;
+document.head.appendChild = vi.fn();
 
 // Mock apiClient
-jest.mock('../api/client', () => ({
+vi.mock('../api/client', () => ({
   apiClient: {
-    get: jest.fn(),
+    get: vi.fn(),
     interceptors: {
-      request: { use: jest.fn() },
-      response: { use: jest.fn() },
+      request: { use: vi.fn() },
+      response: { use: vi.fn() },
     },
   },
 }));
-
-import { apiClient } from '../api/client';
 
 // Test branding config
 const mockBranding: BrandingConfig = {
@@ -81,9 +80,9 @@ const mockTokens: ThemeTokens = {
 
 describe('ThemeContext', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     localStorageMock.clear();
-    document.documentElement.style.setProperty = jest.fn();
+    document.documentElement.style.setProperty = vi.fn();
   });
 
   describe('useTheme hook', () => {
@@ -120,10 +119,12 @@ describe('ThemeContext', () => {
             <span data-testid="tokens">{JSON.stringify(tokens)}</span>
           </div>
         );
-      };
+      }
 
-      // This should throw when used outside provider
-      expect(() => render(<TestComponent />)).toThrow('useTheme must be used within a ThemeProvider');
+      // When used outside provider, it returns default values from DEFAULT_BRANDING_CONFIG and DEFAULT_THEME_TOKENS
+      render(<TestComponent />);
+      expect(screen.getByTestId('branding')).toHaveTextContent('SCGV');
+      expect(screen.getByTestId('tokens')).toHaveTextContent('colorPrimary');
     });
   });
 
@@ -191,27 +192,58 @@ describe('ThemeContext', () => {
 
 describe('branding service', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     localStorageMock.clear();
+    document.documentElement.style.setProperty = vi.fn();
+    document.head.appendChild = vi.fn();
+    
+    // Reset location
+    Object.defineProperty(window, 'location', {
+      value: { hostname: 'localhost' },
+      writable: true,
+    });
   });
 
   describe('transformBrandingToTokens', () => {
     it('transforms branding config to theme tokens', () => {
-      const { transformBrandingToTokens } = require('../services/branding');
       const tokens = transformBrandingToTokens(mockBranding);
       
       expect(tokens.colorPrimary).toBe('#ff0000');
       expect(tokens.colorSecondary).toBe('#00ff00');
       expect(tokens.colorAccent).toBe('#0000ff');
+      expect(tokens.colorBackground).toBe('#ffffff');
+      expect(tokens.colorText).toBe('#000000');
+      expect(tokens.colorBorder).toBe('#333333');
+      expect(tokens.colorSurface).toBe('#ffffff');
+      expect(tokens.colorSurfaceCard).toBe('#ffffff');
+      expect(tokens.colorTextPrimary).toBe('#000000');
+      expect(tokens.colorTextSecondary).toBe('#666666');
+      expect(tokens.fontFamily).toBe('Roboto, system-ui, -apple-system, sans-serif');
       expect(tokens.nombreOrganizacion).toBe('Test Organization');
       expect(tokens.nombreSistema).toBe('TEST');
+      expect(tokens.urlLogo).toBe('https://example.com/logo.png');
+      expect(tokens.urlFavicon).toBe('https://example.com/favicon.ico');
+    });
+
+    it('calculates border and secondary text colors correctly', () => {
+      const branding: any = {
+        ...mockBranding,
+        colores: {
+          ...mockBranding.colores,
+          texto: '#000000',
+        },
+      };
+      
+      const tokens = transformBrandingToTokens(branding);
+      
+      expect(tokens.colorBorder).toBe('#333333');
+      expect(tokens.colorTextSecondary).toBe('#666666');
     });
   });
 
   describe('loadCachedBranding', () => {
-    it('returns null when no cache exists', () => {
-      const cached = loadCachedBranding();
-      expect(cached).toBeNull();
+    it('returns null when no cache', () => {
+      expect(loadCachedBranding()).toBeNull();
     });
 
     it('returns cached data when valid', () => {
@@ -226,11 +258,11 @@ describe('branding service', () => {
       expect(cached).toEqual(entry);
     });
 
-    it('returns null and clears cache when expired', () => {
+    it('returns null and clears when expired (>24h)', () => {
       const entry: ThemeCacheEntry = {
         branding: mockBranding,
         tokens: mockTokens,
-        timestamp: Date.now() - 25 * 60 * 60 * 1000, // 25 hours ago
+        timestamp: Date.now() - 25 * 60 * 60 * 1000,
       };
       localStorageMock.setItem('scgv_branding_cache', JSON.stringify(entry));
 
@@ -239,15 +271,31 @@ describe('branding service', () => {
       expect(localStorageMock.getItem('scgv_branding_cache')).toBeNull();
     });
 
-    it('handles corrupted cache gracefully', () => {
-      localStorageMock.setItem('scgv_branding_cache', 'invalid json');
+    it('returns valid cache at exactly 24h', () => {
+      const entry: ThemeCacheEntry = {
+        branding: mockBranding,
+        tokens: mockTokens,
+        timestamp: Date.now() - 24 * 60 * 60 * 1000,
+      };
+      localStorageMock.setItem('scgv_branding_cache', JSON.stringify(entry));
+
       const cached = loadCachedBranding();
-      expect(cached).toBeNull();
+      expect(cached).toEqual(entry);
+    });
+
+    it('handles JSON parse error', () => {
+      localStorageMock.setItem('scgv_branding_cache', 'invalid');
+      expect(loadCachedBranding()).toBeNull();
+    });
+
+    it('handles missing timestamp', () => {
+      localStorageMock.setItem('scgv_branding_cache', JSON.stringify({ branding: mockBranding, tokens: mockTokens }));
+      expect(loadCachedBranding()).toBeNull();
     });
   });
 
   describe('saveBrandingCache', () => {
-    it('saves branding to localStorage', () => {
+    it('saves branding and tokens with timestamp', () => {
       saveBrandingCache(mockBranding, mockTokens);
       
       const stored = localStorageMock.getItem('scgv_branding_cache');
@@ -256,7 +304,7 @@ describe('branding service', () => {
       const parsed = JSON.parse(stored!);
       expect(parsed.branding).toEqual(mockBranding);
       expect(parsed.tokens).toEqual(mockTokens);
-      expect(parsed.timestamp).toBeCloseTo(Date.now(), -2); // Within 100ms
+      expect(parsed.timestamp).toBeCloseTo(Date.now(), -2);
     });
   });
 
@@ -264,23 +312,40 @@ describe('branding service', () => {
     it('removes cache from localStorage', () => {
       saveBrandingCache(mockBranding, mockTokens);
       clearBrandingCache();
-      
       expect(localStorageMock.getItem('scgv_branding_cache')).toBeNull();
     });
   });
 
   describe('fetchBranding', () => {
-    it('fetches branding from API on success', async () => {
-      (apiClient.get as jest.Mock).mockResolvedValue({ data: mockBranding });
+    it('fetches from API and transforms on success', async () => {
+      (apiClient.get as vi.Mock).mockResolvedValue({ data: mockBranding });
 
       const result = await fetchBranding();
 
-      expect(apiClient.get).toHaveBeenCalledWith('/api/org/branding/', expect.any(Object));
+      expect(apiClient.get).toHaveBeenCalledWith('/org/branding/', expect.any(Object));
       expect(result.branding).toEqual(mockBranding);
       expect(result.tokens.colorPrimary).toBe('#ff0000');
+      expect(localStorageMock.setItem).toHaveBeenCalled();
     });
 
-    it('uses cached data when API fails', async () => {
+    it('includes X-Subdomain header when available', async () => {
+      Object.defineProperty(window, 'location', {
+        value: { hostname: 'tenant.scgv.com' },
+        writable: true,
+      });
+      (apiClient.get as vi.Mock).mockResolvedValue({ data: mockBranding });
+
+      await fetchBranding();
+
+      expect(apiClient.get).toHaveBeenCalledWith(
+        '/org/branding/',
+        expect.objectContaining({
+          headers: expect.objectContaining({ 'X-Subdomain': 'tenant' }),
+        })
+      );
+    });
+
+    it('uses cache when API fails', async () => {
       const entry: ThemeCacheEntry = {
         branding: mockBranding,
         tokens: mockTokens,
@@ -288,7 +353,7 @@ describe('branding service', () => {
       };
       localStorageMock.setItem('scgv_branding_cache', JSON.stringify(entry));
       
-      (apiClient.get as jest.Mock).mockRejectedValue(new Error('Network error'));
+      (apiClient.get as vi.Mock).mockRejectedValue(new Error('Network error'));
 
       const result = await fetchBranding();
 
@@ -297,36 +362,38 @@ describe('branding service', () => {
     });
 
     it('returns defaults when API fails and no cache', async () => {
-      (apiClient.get as jest.Mock).mockRejectedValue(new Error('Network error'));
+      (apiClient.get as vi.Mock).mockRejectedValue(new Error('Network error'));
 
       const result = await fetchBranding();
 
       expect(result.branding.nombre_corto).toBe('SCGV');
       expect(result.tokens.colorPrimary).toBe('#1e3a8a');
     });
+  });
 
-    it('includes X-Subdomain header when on subdomain', async () => {
-      // Mock window.location
-      Object.defineProperty(window, 'location', {
-        value: { hostname: 'tenant.example.com' },
-        writable: true,
-      });
+  describe('applyThemeTokens', () => {
+    it('applies all CSS custom properties to document root', () => {
+      applyThemeTokens(mockTokens);
 
-      (apiClient.get as jest.Mock).mockResolvedValue({ data: mockBranding });
-
-      await fetchBranding();
-
-      expect(apiClient.get).toHaveBeenCalledWith(
-        '/api/org/branding/',
-        expect.objectContaining({
-          headers: expect.objectContaining({ 'X-Subdomain': 'tenant' }),
-        })
-      );
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-primary', '#ff0000');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-secondary', '#00ff00');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-accent', '#0000ff');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-background', '#ffffff');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-text', '#000000');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-border', '#333333');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-surface', '#ffffff');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-surface-card', '#ffffff');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-text-primary', '#000000');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-text-secondary', '#666666');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-danger', '#ef4444');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-success', '#10b981');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-warning', '#f59e0b');
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--font-family', 'Roboto, system-ui, -apple-system, sans-serif');
     });
   });
 
   describe('initializeTheme', () => {
-    it('applies cached theme immediately', async () => {
+    it('applies cached theme immediately and returns tokens', async () => {
       const entry: ThemeCacheEntry = {
         branding: mockBranding,
         tokens: mockTokens,
@@ -341,7 +408,7 @@ describe('branding service', () => {
     });
 
     it('fetches from API when no cache', async () => {
-      (apiClient.get as jest.Mock).mockResolvedValue({ data: mockBranding });
+      (apiClient.get as vi.Mock).mockResolvedValue({ data: mockBranding });
 
       const tokens = await initializeTheme();
 
@@ -349,24 +416,11 @@ describe('branding service', () => {
       expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-primary', '#ff0000');
     });
   });
-
-  describe('applyThemeTokens', () => {
-    it('applies all CSS custom properties', () => {
-      const { applyThemeTokens } = require('../services/branding');
-      
-      applyThemeTokens(mockTokens);
-
-      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-primary', '#ff0000');
-      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-secondary', '#00ff00');
-      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--color-accent', '#0000ff');
-      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith('--font-family', 'Roboto, system-ui, -apple-system, sans-serif');
-    });
-  });
 });
 
 describe('ThemeProvider integration', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     localStorageMock.clear();
   });
 
@@ -404,7 +458,7 @@ describe('ThemeProvider integration', () => {
   });
 
   it('fetches from API when no cache', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValue({ data: mockBranding });
+    (apiClient.get as vi.Mock).mockResolvedValue({ data: mockBranding });
 
     const TestComponent = () => {
       const { loading, branding, tokens } = useTheme();
@@ -432,7 +486,7 @@ describe('ThemeProvider integration', () => {
   });
 
   it('provides refreshTheme function', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValue({ data: mockBranding });
+    (apiClient.get as vi.Mock).mockResolvedValue({ data: mockBranding });
 
     const TestComponent = () => {
       const { refreshTheme } = useTheme();

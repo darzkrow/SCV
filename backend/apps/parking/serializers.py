@@ -77,6 +77,15 @@ class EstacionamientoCreateSerializer(serializers.ModelSerializer):
             if not carnet or carnet.estado != 'DISPONIBLE':
                 raise serializers.ValidationError({'carnet_id': 'No hay carnet disponible para esta visita.'})
         
+        # Validar puesto en la sede/sucursal
+        from .services import validar_plaza_en_sede
+        try:
+            zona_oficial = validar_plaza_en_sede(sede_id, attrs.get('plaza_numero', ''), exclude_visita_id=visita.id)
+            if zona_oficial:
+                attrs['zona'] = zona_oficial
+        except ValueError as exc:
+            raise serializers.ValidationError({'plaza_numero': str(exc)})
+
         attrs['visita'] = visita
         attrs['carnet'] = carnet
         return attrs

@@ -5,12 +5,26 @@ from .views import (
     CheckOutView,
     FotoVisitanteView,
     VisitasActivasListView,
+    VisitaListView,
+    VisitaVisitanteListView,
+    VisitanteListView,
     BuscarVisitaView,
+    EmpresaListCreateView,
+    AutoridadVIPListCreateView,
+    AutoridadVIPDetailView,
+    AutoridadVIPIngresoDirectoView,
+    AutoridadVIPSalidaDirectaView,
 )
 
 urlpatterns = [
+    # Catálogo normalizado de empresas procedentes
+    path('empresas/', EmpresaListCreateView.as_view(), name='visitas-empresas'),
+
     # Pre-registro de visitas
     path('visitas/pre-registro/', PreRegistroView.as_view(), name='visitas-pre-registro'),
+    
+    # Lista paginada de visitas
+    path('visitas/', VisitaListView.as_view(), name='visitas-list'),
     
     # Check-in / Check-out
     path('visitas/<uuid:id>/check-in/', CheckInView.as_view(), name='visitas-check-in'),
@@ -19,7 +33,19 @@ urlpatterns = [
     # Foto de visitante (RBAC + descifrado)
     path('visitantes/<uuid:id>/foto/', FotoVisitanteView.as_view(), name='visitante-foto'),
     
+    # Directorio de visitantes (lista paginada)
+    path('visitantes/', VisitanteListView.as_view(), name='visitante-list'),
+    
+    # Historial de visitas de un visitante
+    path('visitantes/<uuid:visitante_id>/visitas/', VisitaVisitanteListView.as_view(), name='visitante-visitas'),
+    
     # Vistas existentes
     path('visitas/activas/', VisitasActivasListView.as_view(), name='visitas-activas'),
     path('visitas/buscar/', BuscarVisitaView.as_view(), name='visitas-buscar'),
+
+    # Acceso Directo Autoridades / VIP (Ministro, Presidente, etc.)
+    path('vip/', AutoridadVIPListCreateView.as_view(), name='vip-list-create'),
+    path('vip/<uuid:id>/', AutoridadVIPDetailView.as_view(), name='vip-detail'),
+    path('vip/<uuid:id>/ingreso-directo/', AutoridadVIPIngresoDirectoView.as_view(), name='vip-ingreso-directo'),
+    path('vip/<uuid:id>/salida-directa/', AutoridadVIPSalidaDirectaView.as_view(), name='vip-salida-directa'),
 ]

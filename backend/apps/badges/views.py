@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ViewSet
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
 
 from .models import Carnet
 from .serializers import CarnetSerializer, CarnetLoteSerializer
@@ -15,6 +16,7 @@ from apps.visitors.models import Visita
 from apps.core.services import get_redis_client
 from apps.core.audit import log_audit, AuditAction, AuditEntity
 from apps.core.metrics import update_carnets_disponibles
+from apps.core.permissions import HasSedePermission
 
 logger = logging.getLogger('scgv.badges')
 perf_logger = logging.getLogger('scgv.performance')
@@ -41,6 +43,13 @@ class CarnetViewSet(ViewSet):
     - DELETE /api/sedes/{sede_id}/carnets/{id}/      -> destroy (solo si DISPONIBLE)
     - GET    /api/sedes/{sede_id}/carnets/disponibles/ -> disponibles (existente)
     """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'list': ['carnets.ver'],
+        'create': ['carnets.crear'],
+        'partial_update': ['carnets.editar'],
+        'destroy': ['carnets.eliminar'],
+    }
     
     def list(self, request, sede_id=None):
         """Lista carnets con filtros opcionales: estado, activo."""
@@ -149,8 +158,8 @@ class CarnetViewSet(ViewSet):
         
         try:
             with transaction.atomic():
-                # Verificar que no haya colisiones con números existentes
-                numeros_nuevos = [f"{prefijo}{inicio + i}" for i in range(cantidad)]
+                # Verificar que no haya colisiones con números existentes (formato 001..999)
+                numeros_nuevos = [f"{prefijo}{inicio + i:03d}" for i in range(cantidad)]
                 existentes = set(
                     Carnet.objects.filter(sede_id=sede_id, numero__in=numeros_nuevos)
                     .values_list('numero', flat=True)
@@ -341,6 +350,8 @@ class CarnetViewSet(ViewSet):
 
 class CarnetsDisponiblesView(APIView):
     """GET /api/sedes/{sede_id}/carnets/disponibles/ - Carnets disponibles para asignación."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['carnets.ver']}
     
     def get(self, request, sede_id):
         carnets = Carnet.objects.filter(sede_id=sede_id, estado='DISPONIBLE', activo=True).order_by('numero')

@@ -36,7 +36,7 @@ export function useNetworkStatus(pollInterval: number = 30000): UseNetworkStatus
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000);
       const response = await fetch('/api/health/', {
-        method: 'HEAD',
+        method: 'GET',
         cache: 'no-cache',
         signal: controller.signal,
       });
@@ -49,13 +49,14 @@ export function useNetworkStatus(pollInterval: number = 30000): UseNetworkStatus
 
   const updateOnlineStatus = useCallback(async () => {
     const isOnline = await checkConnectivity();
+    const nextStatus: NetworkStatus = isOnline ? 'online' : 'offline';
     setState((prev) => {
-      if (prev.isOnline !== isOnline) {
+      if (prev.isOnline !== isOnline || prev.status !== nextStatus) {
         return {
           ...prev,
           isOnline,
-          status: isOnline ? 'online' : 'offline',
-          lastError: isOnline ? null : 'Sin conexión a internet',
+          status: nextStatus,
+          lastError: isOnline ? null : 'Sin conexión con el servidor',
         };
       }
       return prev;
@@ -124,6 +125,8 @@ export function useNetworkStatus(pollInterval: number = 30000): UseNetworkStatus
     updatePendingCount();
 
     return () => {
+      isMounted = false;
+      clearInterval(intervalId);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnlineSync);

@@ -55,7 +55,16 @@ const DEMO_CREDENTIALS = [
     icon: '📊',
     color: 'var(--color-accent)',
     description: 'Revisa auditoría y novedades (Planta Central)',
-    roles: ['auditor']
+    roles: ['auditor_local']
+  },
+  { 
+    role: 'Auditor Global', 
+    username: 'auditor_global', 
+    password: 'AuditorGlobal123!', 
+    icon: '🌐',
+    color: 'var(--color-accent)',
+    description: 'Auditoría de solo lectura en todas las sedes',
+    roles: ['auditor_global']
   },
   { 
     role: 'Anfitrión', 
@@ -98,7 +107,6 @@ export const LoginPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showDemoPanel, setShowDemoPanel] = useState(true);
-  const [demoMode, setDemoMode] = useState<'login' | 'demo-data'>('login');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,39 +157,6 @@ export const LoginPage: React.FC = () => {
     setUsername(cred.username);
     setPassword(cred.password);
     setError(null);
-  };
-
-  const handleLoadDemoData = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await apiClient.post('/demo/load-test-data/');
-      setError(null);
-      // Mostrar éxito
-      alert(`Datos de prueba cargados:\n- ${response.data.visitas} visitas\n- ${response.data.novedades} novedades\n- ${response.data.carnets} carnets\n- ${response.data.puestos} puestos estacionamiento`);
-    } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { detail?: string } } };
-      const msg = axiosErr.response?.data?.detail || 'Error cargando datos de prueba';
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleClearDemoData = async () => {
-    if (!confirm('¿Eliminar TODOS los datos de prueba? Esta acción no se puede deshacer.')) return;
-    setIsLoading(true);
-    try {
-      await apiClient.delete('/demo/clear-test-data/');
-      setError(null);
-      alert('Datos de prueba eliminados correctamente');
-    } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { detail?: string } } };
-      const msg = axiosErr.response?.data?.detail || 'Error eliminando datos de prueba';
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   const systemName = branding?.nombre_corto || tokens?.nombreSistema || 'SCGV';
@@ -271,6 +246,7 @@ export const LoginPage: React.FC = () => {
                 onChange={(e) => setUsername(e.target.value)}
                 leftIcon={<User className="w-4 h-4" />}
                 autoComplete="username"
+                uppercase={false}
                 required
               />
             </div>
@@ -284,6 +260,7 @@ export const LoginPage: React.FC = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 leftIcon={<Lock className="w-4 h-4" />}
                 autoComplete="current-password"
+                uppercase={false}
                 required
               />
               <button
@@ -312,85 +289,35 @@ export const LoginPage: React.FC = () => {
               style={{ borderColor: 'var(--color-border)' }}
             >
               <div className="pt-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="flex items-center justify-between mb-3">
-                  <p className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-                    Modo: {demoMode === 'login' ? '🔐 Acceso Rápido' : '🧪 Datos de Prueba'}
+                <div>
+                  <p className="text-xs font-semibold mb-2" style={{ color: 'var(--color-text-secondary)' }}>
+                    🔐 Acceso Rápido — Click en un rol para autocompletar credenciales:
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setDemoMode(demoMode === 'login' ? 'demo-data' : 'login')}
-                    className="text-xs px-2 py-1 rounded transition-colors"
-                    style={{
-                      backgroundColor: 'var(--color-surface)',
-                      borderColor: 'var(--color-border)',
-                      borderWidth: '1px',
-                      borderStyle: 'solid',
-                      color: 'var(--color-text-secondary)',
-                    }}
-                  >
-                    {demoMode === 'login' ? '🧪 Datos Demo' : '🔐 Login'}
-                  </button>
+                  <div className="grid grid-cols-2 gap-2 mb-3">
+                    {DEMO_CREDENTIALS.map((cred) => (
+                      <button
+                        key={cred.username}
+                        type="button"
+                        onClick={() => handleDemoLogin(cred)}
+                        className="px-2.5 py-2 text-left rounded-lg transition-all border hover:opacity-90 active:scale-95"
+                        style={{
+                          backgroundColor: 'var(--color-background)',
+                          borderColor: 'var(--color-border)',
+                        }}
+                      >
+                        <span className="font-bold block text-xs" style={{ color: cred.color }}>
+                          {cred.icon} {cred.role}
+                        </span>
+                        <span className="text-[11px] font-mono block truncate" style={{ color: 'var(--color-text-tertiary)' }}>
+                          {cred.username}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-center" style={{ color: 'var(--color-text-tertiary)' }}>
+                    Contraseñas: <strong>SuperAdmin123!</strong> (superadmin), <strong>Admin123!</strong> (admin_cen), <strong>Recepcion123!</strong> (recepcion_cen/norte), <strong>Seguridad123!</strong> (seguridad_cen/norte), <strong>Auditor123!</strong> (auditor_cen), <strong>AuditorGlobal123!</strong> (auditor_global), <strong>Anfitrion123!</strong> (anfitrion_cen)
+                  </p>
                 </div>
-
-                {demoMode === 'login' ? (
-                  <div>
-                    <p className="text-xs font-semibold mb-2" style={{ color: 'var(--color-text-secondary)' }}>
-                      Click en un rol para autocompletar credenciales:
-                    </p>
-                    <div className="grid grid-cols-2 gap-2 mb-3">
-                      {DEMO_CREDENTIALS.map((cred) => (
-                        <button
-                          key={cred.username}
-                          type="button"
-                          onClick={() => handleDemoLogin(cred)}
-                          className="px-2.5 py-2 text-left rounded-lg transition-all border hover:opacity-90 active:scale-95"
-                          style={{
-                            backgroundColor: 'var(--color-background)',
-                            borderColor: 'var(--color-border)',
-                          }}
-                        >
-                          <span className="font-bold block text-xs" style={{ color: cred.color }}>
-                            {cred.icon} {cred.role}
-                          </span>
-                          <span className="text-[11px] font-mono block truncate" style={{ color: 'var(--color-text-tertiary)' }}>
-                            {cred.username}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-center" style={{ color: 'var(--color-text-tertiary)' }}>
-                      Contraseñas: <strong>SuperAdmin123!</strong> (superadmin), <strong>Admin123!</strong> (admin_cen), <strong>Recepcion123!</strong> (recepcion_cen/norte), <strong>Seguridad123!</strong> (seguridad_cen/norte), <strong>Auditor123!</strong> (auditor_cen), <strong>Anfitrion123!</strong> (anfitrion_cen)
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <p className="text-xs font-semibold mb-3" style={{ color: 'var(--color-text-secondary)' }}>
-                      Genera datos de prueba para probar todas las funcionalidades del sistema.
-                    </p>
-                    <div className="space-y-2 mb-3">
-                      <Button
-                        variant="primary"
-                        className="w-full"
-                        onClick={handleLoadDemoData}
-                        isLoading={isLoading}
-                        leftIcon={<ShieldCheck className="w-4 h-4" />}
-                      >
-                        📥 Cargar Datos de Prueba Completos
-                      </Button>
-                      <Button
-                        variant="danger"
-                        className="w-full"
-                        onClick={handleClearDemoData}
-                        isLoading={isLoading}
-                      >
-                        🗑️ Eliminar Todos los Datos de Prueba
-                      </Button>
-                    </div>
-                    <p className="text-[10px] text-center" style={{ color: 'var(--color-text-tertiary)' }}>
-                      Incluye: visitas, novedades, carnets, puestos, alertas, incidentes, departamentos
-                    </p>
-                  </div>
-                )}
 
                 <button
                   type="button"

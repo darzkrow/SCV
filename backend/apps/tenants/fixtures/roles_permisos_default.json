@@ -1,0 +1,185 @@
+[
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000001",
+    "fields": {
+      "organizacion": null,
+      "rol": "super_admin",
+      "nombre_display": "Super Administrador Global",
+      "descripcion": "Acceso total multi-sede, configuración de organización, roles y auditoría.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver", "visitantes.preregistrar", "visitantes.crear", "visitantes.checkin", "visitantes.checkout", "visitantes.foto",
+        "carnets.ver", "carnets.crear", "carnets.editar", "carnets.eliminar",
+        "parking.ver", "parking.ocupar", "parking.liberar",
+        "novedades.ver", "novedades.crear", "novedades.cerrar", "novedades.pdf",
+        "alertas.ver", "alertas.resolver",
+        "notificaciones.ver", "notificaciones.enviar",
+        "auditoria.ver", "auditoria.exportar", "auditoria.integridad",
+        "incidentes.ver", "incidentes.crear", "incidentes.editar",
+        "admin.usuarios.ver", "admin.usuarios.crear", "admin.usuarios.editar", "admin.usuarios.eliminar",
+        "admin.roles.ver", "admin.roles.asignar", "admin.roles.editar", "admin.roles.eliminar",
+        "admin.config.ver", "admin.config.crear", "admin.config.editar", "admin.config.eliminar",
+        "admin.departamentos.ver", "admin.departamentos.crear", "admin.departamentos.editar", "admin.departamentos.eliminar",
+        "admin.organizacion.ver", "admin.organizacion.editar",
+        "admin.sedes.ver", "admin.sedes.crear", "admin.sedes.editar", "admin.sedes.eliminar",
+        "dashboard.ver", "reportes.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000002",
+    "fields": {
+      "organizacion": null,
+      "rol": "auditor_global",
+      "nombre_display": "Auditor Global",
+      "descripcion": "Consulta global multi-sede en modo solo lectura sobre visitas, auditoría y reportes.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver",
+        "novedades.ver",
+        "alertas.ver",
+        "auditoria.ver", "auditoria.exportar", "auditoria.integridad", "incidentes.ver",
+        "dashboard.ver", "reportes.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000003",
+    "fields": {
+      "organizacion": null,
+      "rol": "por_sede",
+      "nombre_display": "Operador por Sede",
+      "descripcion": "Rol global base; los permisos efectivos se heredan de la sede asignada.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": []
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000004",
+    "fields": {
+      "organizacion": null,
+      "rol": "admin_sede",
+      "nombre_display": "Administrador de Sede",
+      "descripcion": "Gestión operativa y administrativa completa dentro de sus sedes asignadas.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver", "visitantes.preregistrar", "visitantes.crear", "visitantes.checkin", "visitantes.checkout", "visitantes.foto",
+        "carnets.ver", "carnets.crear", "carnets.editar",
+        "parking.ver", "parking.ocupar", "parking.liberar",
+        "novedades.ver", "novedades.crear", "novedades.cerrar", "novedades.pdf",
+        "alertas.ver", "alertas.resolver",
+        "notificaciones.ver", "notificaciones.enviar",
+        "auditoria.ver", "auditoria.exportar", "incidentes.ver", "incidentes.crear", "incidentes.editar",
+        "admin.usuarios.ver", "admin.usuarios.crear", "admin.usuarios.editar",
+        "admin.roles.ver", "admin.roles.asignar", "admin.roles.editar",
+        "admin.config.ver", "admin.config.crear", "admin.config.editar",
+        "admin.departamentos.ver", "admin.departamentos.crear", "admin.departamentos.editar",
+        "dashboard.ver", "reportes.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000005",
+    "fields": {
+      "organizacion": null,
+      "rol": "recepcion",
+      "nombre_display": "Recepción / Mostrador",
+      "descripcion": "Registro de entradas, salidas, asignación de carnets, estacionamiento y pre-registros.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver", "visitantes.preregistrar", "visitantes.crear", "visitantes.checkin", "visitantes.checkout", "visitantes.foto",
+        "carnets.ver",
+        "parking.ver", "parking.ocupar",
+        "alertas.ver",
+        "notificaciones.ver", "notificaciones.enviar",
+        "dashboard.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000006",
+    "fields": {
+      "organizacion": null,
+      "rol": "recepcion_lectura",
+      "nombre_display": "Recepción (Solo Lectura)",
+      "descripcion": "Consulta de visitantes, citas, carnets y estacionamiento sin permisos de creación o cierre.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver",
+        "carnets.ver",
+        "parking.ver",
+        "alertas.ver",
+        "dashboard.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000007",
+    "fields": {
+      "organizacion": null,
+      "rol": "seguridad",
+      "nombre_display": "Seguridad y Vigilancia",
+      "descripcion": "Control vehicular, libro de novedades, atención de alertas e incidentes.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver", "visitantes.foto",
+        "carnets.ver",
+        "parking.ver", "parking.ocupar", "parking.liberar",
+        "novedades.ver", "novedades.crear", "novedades.cerrar",
+        "alertas.ver", "alertas.resolver",
+        "notificaciones.ver",
+        "incidentes.ver", "incidentes.crear",
+        "dashboard.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000008",
+    "fields": {
+      "organizacion": null,
+      "rol": "auditor_local",
+      "nombre_display": "Auditor Local",
+      "descripcion": "Consulta de auditoría, incidentes, reportes y novedades en la sede asignada.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver",
+        "novedades.ver",
+        "alertas.ver",
+        "auditoria.ver", "auditoria.exportar", "incidentes.ver",
+        "dashboard.ver", "reportes.ver"
+      ]
+    }
+  },
+  {
+    "model": "tenants.rolpermiso",
+    "pk": "f0000000-0000-4000-8000-000000000009",
+    "fields": {
+      "organizacion": null,
+      "rol": "anfitrion",
+      "nombre_display": "Anfitrión / Gerencia de Departamento",
+      "descripcion": "Pre-registro de citas de su departamento y consulta de sus visitantes.",
+      "es_sistema": true,
+      "actualizado_en": "2026-01-01T00:00:00Z",
+      "permisos": [
+        "visitantes.ver", "visitantes.preregistrar",
+        "dashboard.ver"
+      ]
+    }
+  }
+]

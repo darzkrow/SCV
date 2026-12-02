@@ -184,3 +184,46 @@ class AdjuntoNovedad(TimeStampedModel):
     
     def __str__(self):
         return f"Adjunto para entrada {self.entrada.numero_entrada} ({self.mime_type})"
+
+
+class CronogramaGuardia(SedeModelBase):
+    """
+    Cronograma / Rol de Guardia por sede, fecha y turno.
+    Permite asignar tanto usuarios del sistema como vigilantes externos
+    con su número de teléfono para saber quién está de guardia en cada momento.
+    """
+    fecha = models.DateField(verbose_name='Fecha de Guardia')
+    turno = models.CharField(max_length=20, choices=TurnoGuardia.TURNOS, verbose_name='Turno')
+    guardia_usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cronogramas_asignados',
+        verbose_name='Usuario del Sistema (Opcional)',
+    )
+    guardia_nombre = models.CharField(max_length=150, verbose_name='Nombre del Guardia / Vigilante')
+    guardia_dni = models.CharField(max_length=25, blank=True, default='', verbose_name='Cédula / DNI')
+    guardia_telefono = models.CharField(max_length=25, verbose_name='Teléfono del Guardia')
+    puesto = models.CharField(max_length=100, blank=True, default='Garita Principal', verbose_name='Puesto / Garita')
+    observaciones = models.TextField(blank=True, default='', verbose_name='Observaciones')
+    activo = models.BooleanField(default=True)
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cronogramas_creados',
+    )
+
+    class Meta(SedeModelBase.Meta):
+        db_table = 'cronograma_guardia'
+        verbose_name = 'Cronograma de Guardia'
+        verbose_name_plural = 'Cronogramas de Guardia'
+        indexes = [
+            models.Index(fields=['sede', 'fecha', 'turno']),
+        ]
+        ordering = ['fecha', 'turno', 'puesto']
+
+    def __str__(self):
+        return f"{self.fecha} [{self.get_turno_display()}] - {self.guardia_nombre} ({self.guardia_telefono})"

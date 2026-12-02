@@ -1,0 +1,27 @@
+{
+  "name": "scv",
+  "version": "1.0.0",
+  "description": "**Organización Piloto:** Hidroven   **Versión:** 2.0 (Consolidado)   **Marco Normativo:** Constitución VE (Art. 60) · Ley Especial contra Delitos Informáticos · ISO/IEC 27001 (A.7.2) · ISO/IEC 27701 · ISO 31000 · ISO 22301 · ISO/IEC 25010",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/darzkrow/SCV.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/darzkrow/SCV/issues"
+  },
+  "homepage": "https://github.com/darzkrow/SCV#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11"
+  }
+}

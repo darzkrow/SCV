@@ -1,13 +1,67 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuthStore } from '../../stores/authStore';
+import { usePermissions } from '../../hooks/usePermissions';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Users, CreditCard, Car, ShieldAlert, ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { getVisitasActivas } from '../../api/visitors';
+import { getCarnetsDisponibles } from '../../api/badges';
+import { getPuestosActivos } from '../../api/parking';
+import { getAlertasActivas } from '../../api/alerts';
 
 export const DashboardPage: React.FC = () => {
   const { user, sedeActiva } = useAuthStore();
+  const { tienePermiso, rolActivo } = usePermissions();
+  const sedeId = sedeActiva?.id || '';
+  const canVerVisitas = tienePermiso('visitantes.ver');
+  const canVerCarnets = tienePermiso('carnets.ver');
+  const canVerParking = tienePermiso('parking.ver');
+  const canVerAlertas = tienePermiso('alertas.ver');
+  const canCheckIn = tienePermiso(['visitantes.crear', 'visitantes.checkin']);
+  const canVerNovedades = tienePermiso('novedades.ver');
+
+  const [stats, setStats] = useState({
+    visitasActivas: '--',
+    carnetsDisponibles: '--',
+    vehiculosSitio: '--',
+    alertasActivas: '0',
+  });
+
+  useEffect(() => {
+    if (!sedeId) return;
+    let cancelled = false;
+    Promise.allSettled([
+      canVerVisitas ? getVisitasActivas(sedeId) : Promise.resolve(null),
+      canVerCarnets ? getCarnetsDisponibles(sedeId) : Promise.resolve(null),
+      canVerParking ? getPuestosActivos(sedeId) : Promise.resolve(null),
+      canVerAlertas ? getAlertasActivas(sedeId) : Promise.resolve(null),
+    ]).then(([visitasRes, carnetsRes, parkingRes, alertasRes]) => {
+      if (cancelled) return;
+      setStats({
+        visitasActivas:
+          canVerVisitas && visitasRes.status === 'fulfilled' && visitasRes.value !== null
+            ? String(Array.isArray(visitasRes.value) ? visitasRes.value.length : (visitasRes.value as any)?.data?.length ?? 0)
+            : '--',
+        carnetsDisponibles:
+          canVerCarnets && carnetsRes.status === 'fulfilled' && carnetsRes.value !== null
+            ? String(Array.isArray(carnetsRes.value) ? carnetsRes.value.length : 0)
+            : '--',
+        vehiculosSitio:
+          canVerParking && parkingRes.status === 'fulfilled' && parkingRes.value !== null
+            ? String(Array.isArray(parkingRes.value) ? parkingRes.value.length : 0)
+            : '--',
+        alertasActivas:
+          canVerAlertas && alertasRes.status === 'fulfilled' && alertasRes.value !== null
+            ? String(alertasRes.value?.total ?? alertasRes.value?.data?.length ?? 0)
+            : '0',
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sedeId, canVerVisitas, canVerCarnets, canVerParking, canVerAlertas]);
 
   return (
     <div className="space-y-6">
@@ -34,7 +88,7 @@ export const DashboardPage: React.FC = () => {
             >
               Bienvenido, {user?.nombre_completo || user?.username}
             </h2>
-            <Badge variant="info">{user?.rol_global}</Badge>
+            <Badge variant="info">{rolActivo || user?.rol_global}</Badge>
           </div>
           <p
             className="text-sm"
@@ -53,13 +107,15 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex gap-2">
-          <Link to="/recepcion">
-            <Button variant="primary" leftIcon={<ArrowUpRight className="w-4 h-4" />}>
-              Nuevo Check-in
-            </Button>
-          </Link>
-        </div>
+        {canCheckIn && (
+          <div className="flex gap-2">
+            <Link to="/recepcion">
+              <Button variant="primary" leftIcon={<ArrowUpRight className="w-4 h-4" />}>
+                Nuevo Check-in
+              </Button>
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Tarjetas de Métricas Rápidas */}
@@ -97,7 +153,7 @@ export const DashboardPage: React.FC = () => {
                 fontWeight: 'var(--font-weight-bold)',
               }}
             >
-              --
+              {stats.visitasActivas}
             </span>
           </div>
         </Card>
@@ -125,7 +181,7 @@ export const DashboardPage: React.FC = () => {
                 letterSpacing: '0.05em',
               }}
             >
-              Carnets Asignados
+              Carnets Disponibles
             </span>
             <span
               className="text-2xl font-bold"
@@ -135,7 +191,7 @@ export const DashboardPage: React.FC = () => {
                 fontWeight: 'var(--font-weight-bold)',
               }}
             >
-              --
+              {stats.carnetsDisponibles}
             </span>
           </div>
         </Card>
@@ -173,7 +229,7 @@ export const DashboardPage: React.FC = () => {
                 fontWeight: 'var(--font-weight-bold)',
               }}
             >
-              --
+              {stats.vehiculosSitio}
             </span>
           </div>
         </Card>
@@ -211,7 +267,7 @@ export const DashboardPage: React.FC = () => {
                 fontWeight: 'var(--font-weight-bold)',
               }}
             >
-              0
+              {stats.alertasActivas}
             </span>
           </div>
         </Card>
@@ -224,101 +280,141 @@ export const DashboardPage: React.FC = () => {
         style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
       >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-          <Link
-            to="/recepcion"
-            className="p-4 rounded-xl border transition-all group"
-            style={{
-              padding: 'var(--space-4)',
-              borderRadius: 'var(--radius-xl)',
-              borderColor: 'var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-            }}
-          >
-            <h4
-              className="font-bold flex items-center justify-between"
+          {canCheckIn && (
+            <Link
+              to="/recepcion"
+              className="p-4 rounded-xl border transition-all group"
               style={{
-                color: 'var(--color-text-primary)',
-                fontWeight: 'var(--font-weight-bold)',
+                padding: 'var(--space-4)',
+                borderRadius: 'var(--radius-xl)',
+                borderColor: 'var(--color-border)',
+                backgroundColor: 'var(--color-surface)',
               }}
             >
-              Recepción y Visitantes
-              <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
-            </h4>
-            <p
-              className="text-xs mt-1"
-              style={{
-                color: 'var(--color-text-secondary)',
-                fontSize: 'var(--font-size-xs)',
-                marginTop: 'var(--space-1)',
-              }}
-            >
-              Registro de citas, validación de DNI, captura fotográfica y asignación de credenciales.
-            </p>
-          </Link>
+              <h4
+                className="font-bold flex items-center justify-between"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  fontWeight: 'var(--font-weight-bold)',
+                }}
+              >
+                Recepción y Visitantes
+                <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+              </h4>
+              <p
+                className="text-xs mt-1"
+                style={{
+                  color: 'var(--color-text-secondary)',
+                  fontSize: 'var(--font-size-xs)',
+                  marginTop: 'var(--space-1)',
+                }}
+              >
+                Registro de citas, validación de DNI, captura fotográfica y asignación de credenciales.
+              </p>
+            </Link>
+          )}
 
-          <Link
-            to="/carnets"
-            className="p-4 rounded-xl border transition-all group"
-            style={{
-              padding: 'var(--space-4)',
-              borderRadius: 'var(--radius-xl)',
-              borderColor: 'var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-            }}
-          >
-            <h4
-              className="font-bold flex items-center justify-between"
+          {canVerCarnets && (
+            <Link
+              to="/carnets"
+              className="p-4 rounded-xl border transition-all group"
               style={{
-                color: 'var(--color-text-primary)',
-                fontWeight: 'var(--font-weight-bold)',
+                padding: 'var(--space-4)',
+                borderRadius: 'var(--radius-xl)',
+                borderColor: 'var(--color-border)',
+                backgroundColor: 'var(--color-surface)',
               }}
             >
-              Gestión de Carnets
-              <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
-            </h4>
-            <p
-              className="text-xs mt-1"
-              style={{
-                color: 'var(--color-text-secondary)',
-                fontSize: 'var(--font-size-xs)',
-                marginTop: 'var(--space-1)',
-              }}
-            >
-              Inventario de credenciales por sede, control de disponibilidad y reporte de pérdidas.
-            </p>
-          </Link>
+              <h4
+                className="font-bold flex items-center justify-between"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  fontWeight: 'var(--font-weight-bold)',
+                }}
+              >
+                Gestión de Carnets
+                <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+              </h4>
+              <p
+                className="text-xs mt-1"
+                style={{
+                  color: 'var(--color-text-secondary)',
+                  fontSize: 'var(--font-size-xs)',
+                  marginTop: 'var(--space-1)',
+                }}
+              >
+                Inventario de credenciales por sede, control de disponibilidad y reporte de pérdidas.
+              </p>
+            </Link>
+          )}
 
-          <Link
-            to="/novedades"
-            className="p-4 rounded-xl border transition-all group"
-            style={{
-              padding: 'var(--space-4)',
-              borderRadius: 'var(--radius-xl)',
-              borderColor: 'var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-            }}
-          >
-            <h4
-              className="font-bold flex items-center justify-between"
+          {canVerNovedades && (
+            <Link
+              to="/novedades"
+              className="p-4 rounded-xl border transition-all group"
               style={{
-                color: 'var(--color-text-primary)',
-                fontWeight: 'var(--font-weight-bold)',
+                padding: 'var(--space-4)',
+                borderRadius: 'var(--radius-xl)',
+                borderColor: 'var(--color-border)',
+                backgroundColor: 'var(--color-surface)',
               }}
             >
-              Libro de Novedades
-              <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
-            </h4>
-            <p
-              className="text-xs mt-1"
+              <h4
+                className="font-bold flex items-center justify-between"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  fontWeight: 'var(--font-weight-bold)',
+                }}
+              >
+                Libro de Novedades
+                <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+              </h4>
+              <p
+                className="text-xs mt-1"
+                style={{
+                  color: 'var(--color-text-secondary)',
+                  fontSize: 'var(--font-size-xs)',
+                  marginTop: 'var(--space-1)',
+                }}
+              >
+                Bitácora digital inmutable de vigilancia, reporte de incidentes y sellado de turnos.
+              </p>
+            </Link>
+          )}
+
+          {canVerVisitas && (
+            <Link
+              to="/visitantes"
+              className="p-4 rounded-xl border transition-all group"
               style={{
-                color: 'var(--color-text-secondary)',
-                fontSize: 'var(--font-size-xs)',
-                marginTop: 'var(--space-1)',
+                padding: 'var(--space-4)',
+                borderRadius: 'var(--radius-xl)',
+                borderColor: 'var(--color-border)',
+                backgroundColor: 'var(--color-surface)',
               }}
             >
-              Bitácora digital inmutable de vigilancia, reporte de incidentes y sellado de turnos.
-            </p>
-          </Link>
+              <h4
+                className="font-bold flex items-center justify-between"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  fontWeight: 'var(--font-weight-bold)',
+                }}
+              >
+                Directorio de Visitantes
+                <ArrowUpRight className="w-4 h-4 transition-colors" style={{ color: 'var(--color-text-tertiary)' }} />
+              </h4>
+              <p
+                className="text-xs mt-1"
+                style={{
+                  color: 'var(--color-text-secondary)',
+                  fontSize: 'var(--font-size-xs)',
+                  marginTop: 'var(--space-1)',
+                }}
+              >
+                Consulta de destino (sede y departamento) e historial de visitas registradas.
+              </p>
+            </Link>
+          )}
         </div>
       </Card>
     </div>

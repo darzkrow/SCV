@@ -21,11 +21,12 @@ class Auditoria(UUIDModel):
     request_id = models.UUIDField(null=True, blank=True, db_index=True, verbose_name='Request ID')
     metadata = models.JSONField(null=True, blank=True, verbose_name='Metadatos Adicionales')
     integrity_hash = models.CharField(max_length=64, blank=True, verbose_name='Hash de Integridad')
-
+    
     class Meta:
         db_table = 'auditoria'
         verbose_name = 'Registro de Auditoría'
         verbose_name_plural = 'Registros de Auditoría'
+        app_label = 'audit'
         indexes = [
             models.Index(fields=['sede', 'timestamp']),
             models.Index(fields=['accion']),

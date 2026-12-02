@@ -94,3 +94,33 @@ class Estacionamiento(SedeModelBase):
 
     def __str__(self):
         return f"{self.placa} ({self.zona}-{self.plaza_numero})"
+
+
+
+class CroquisEstacionamiento(models.Model):
+    """
+    Plano vectorial (JSON puro) del estacionamiento de UNA sede o sucursal.
+    Relación 1:1 obligatoria con Sede: no puede existir un croquis sin sede.
+    Al guardarse, sus puestos se sincronizan con ZonaEstacionamiento / PuestoEstacionamiento
+    de esa misma sede para garantizar el control geográfico del área.
+    """
+    sede = models.OneToOneField(
+        'tenants.Sede',
+        on_delete=models.CASCADE,
+        related_name='croquis_estacionamiento',
+        verbose_name='Sede / Sucursal',
+    )
+    documento = models.JSONField(default=dict, verbose_name='Documento JSON del croquis')
+    version = models.PositiveIntegerField(default=1)
+    actualizado_en = models.DateTimeField(auto_now=True)
+    actualizado_por = models.ForeignKey(
+        'tenants.Usuario', on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+
+    class Meta:
+        db_table = 'croquis_estacionamiento'
+        verbose_name = 'Croquis de Estacionamiento'
+        verbose_name_plural = 'Croquis de Estacionamiento'
+
+    def __str__(self):
+        return f"Croquis {self.sede.codigo} v{self.version}"

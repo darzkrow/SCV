@@ -1,0 +1,626 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useAuthStore } from '../../stores/authStore';
+import { Button, Card, Badge, Input, Select } from '../../design-system';
+import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { preRegistrarVisita, listVisitas, listEmpresas, createEmpresa, type EmpresaItem } from '../../api/visitors';
+import { listDepartamentos } from '../../api/config';
+import type { Departamento, Visita } from '../../types';
+
+export const PreRegistroPortalPage: React.FC = () => {
+  const { user, sedeActiva } = useAuthStore();
+  const sedeId = sedeActiva?.id || '';
+  const userDeptoId = user?.rol_global !== 'super_admin' ? user?.departamento_id || user?.departamento || '' : '';
+
+  const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
+  const [empresas, setEmpresas] = useState<EmpresaItem[]>([]);
+  const [empresaSearch, setEmpresaSearch] = useState('');
+  const [showNewEmpresa, setShowNewEmpresa] = useState(false);
+  const [newEmpresaForm, setNewEmpresaForm] = useState({ nombre: '', rif: '' });
+  const [citas, setCitas] = useState<Visita[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [createdCode, setCreatedCode] = useState<string | null>(null);
+  const [acompanantes, setAcompanantes] = useState<
+    Array<{ tipo_documento: 'V' | 'E' | 'J' | 'G' | 'P'; dni: string; nombre_completo: string; telefono_e164: string }>
+  >([]);
+
+  const [form, setForm] = useState({
+    tipo_documento: 'V',
+    dni: '',
+    nombre_completo: '',
+    telefono_e164: '+58',
+    departamento: '',
+    anfitrion_nombre: user?.nombre_completo || user?.username || '',
+    motivo_categoria: 'EMPRESA' as 'EMPRESA' | 'PERSONAL' | 'MEDICA',
+    empresa: '',
+    empresa_procedencia: '',
+    familiar_de_empleado: '',
+    parentesco: '',
+    fecha_cita: new Date().toISOString().slice(0, 10),
+    hora_cita_estimada: '09:00',
+    tipo_ingreso: 'PEATONAL' as 'PEATONAL' | 'VEHICULAR' | 'ACOMPAÑADO',
+    numero_acompanantes: 0,
+    observaciones_recepcion: '',
+    consentimiento_datos: true,
+  });
+
+  const loadData = useCallback(async () => {
+    if (!sedeId) return;
+    setLoading(true);
+    try {
+      const [deptosRes, visitasRes, empresasRes] = await Promise.allSettled([
+        listDepartamentos(sedeId, { page_size: 100 }),
+        listVisitas(sedeId, { page_size: 100 }),
+        listEmpresas(sedeId),
+      ]);
+      if (empresasRes.status === 'fulfilled') {
+        setEmpresas(Array.isArray(empresasRes.value) ? empresasRes.value : []);
+      }
+      if (deptosRes.status === 'fulfilled') {
+        const rawDeptos = deptosRes.value;
+        const deptList = (Array.isArray(rawDeptos) ? rawDeptos : (rawDeptos as any)?.data || []).filter((d: Departamento) => d.activo !== false);
+        setDepartamentos(deptList);
+        if (userDeptoId) {
+          setForm((f) => ({ ...f, departamento: userDeptoId }));
+        } else if (deptList.length > 0 && !form.departamento) {
+          setForm((f) => ({ ...f, departamento: deptList[0].id }));
+        }
+      }
+      if (visitasRes.status === 'fulfilled') {
+        const rawVisitas = visitasRes.value;
+        const visitasList = (Array.isArray(rawVisitas) ? rawVisitas : (rawVisitas as any)?.data || []).filter((v: Visita) => v.estado === 'PRE_REGISTRADO');
+        setCitas(visitasList);
+      }
+    } catch (err) {
+      console.error('Error cargando portal de pre-registro:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [sedeId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (form.motivo_categoria === 'EMPRESA' && sedeId && empresas.length === 0) {
+      listEmpresas(sedeId).then((list) => {
+        if (Array.isArray(list)) setEmpresas(list);
+      }).catch(() => {});
+    }
+  }, [form.motivo_categoria, sedeId, empresas.length]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sedeId) return;
+    setErrorMsg(null);
+    setCreatedCode(null);
+    setSubmitting(true);
+    try {
+      const validAcomp = acompanantes.filter((a) => a.dni.trim() && a.nombre_completo.trim());
+      const dniClean = form.dni.trim().toUpperCase();
+      const formattedDni = dniClean.includes('-') ? dniClean : `${form.tipo_documento}-${dniClean}`;
+      const res: any = await preRegistrarVisita(sedeId, {
+        ...form,
+        dni: formattedDni,
+        numero_acompanantes: validAcomp.length,
+      } as any);
+      const codes: string[] = [res?.data?.codigo_visita || res?.codigo_visita || 'OK'];
+
+      // Registrar cada acompañante de forma individual (misma empresa/destino, sin compartir vehículo)
+      for (const ac of validAcomp) {
+        const acDniClean = ac.dni.trim().toUpperCase();
+        const acFormattedDni = acDniClean.includes('-') ? acDniClean : `${ac.tipo_documento}-${acDniClean}`;
+        const obsBase = form.observaciones_recepcion ? `${form.observaciones_recepcion} · ` : '';
+        const acRes: any = await preRegistrarVisita(sedeId, {
+          ...form,
+          tipo_documento: ac.tipo_documento,
+          dni: acFormattedDni,
+          nombre_completo: ac.nombre_completo.trim(),
+          telefono_e164: ac.telefono_e164.trim() || '+584120000000',
+          tipo_ingreso: 'PEATONAL',
+          numero_acompanantes: 0,
+          observaciones_recepcion: `${obsBase}[Acompañante de ${form.nombre_completo.trim().toUpperCase()}]`,
+        } as any);
+        codes.push(acRes?.data?.codigo_visita || acRes?.codigo_visita || 'OK');
+      }
+
+      setCreatedCode(codes.join(', '));
+      setForm((f) => ({
+        ...f,
+        dni: '',
+        nombre_completo: '',
+        telefono_e164: '+58',
+        empresa_procedencia: '',
+        familiar_de_empleado: '',
+        parentesco: '',
+        observaciones_recepcion: '',
+      }));
+      setAcompanantes([]);
+      await loadData();
+    } catch (err: any) {
+      const details = err?.response?.data?.error?.details;
+      const detailText = Array.isArray(details)
+        ? details.map((d: any) => `${d.field}: ${Array.isArray(d.issue) ? d.issue.join(', ') : d.issue}`).join(' | ')
+        : '';
+      setErrorMsg(
+        detailText || err?.response?.data?.error?.message || 'Error al registrar la cita previa.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Cabecera */}
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl border shadow-sm"
+        style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}
+      >
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+              <CalendarPlus className="w-6 h-6" style={{ color: 'var(--color-primary)' }} /> Portal de Pre-Registro de Visitas
+            </h2>
+            <Badge variant="info">{sedeActiva ? `${sedeActiva.codigo} - ${sedeActiva.nombre}` : 'Sin sede'}</Badge>
+          </div>
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            Autorización anticipada de visitantes por parte de Gerencias y Responsables para agilizar el ingreso en Recepción.
+          </p>
+        </div>
+        <Button variant="secondary" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={loadData}>
+          Actualizar
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Formulario de Pre-registro */}
+        <Card className="lg:col-span-5 p-6 space-y-4">
+          <h3 className="text-base font-bold text-slate-900 border-b border-slate-100 pb-2">
+            Nueva Autorización de Visita
+          </h3>
+
+          {createdCode && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 flex-shrink-0" />
+              <span>
+                ¡Pre-registro creado! Código de visita: <strong className="font-mono text-sm">{createdCode}</strong>
+              </span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <Select
+                label="Tipo Doc."
+                value={form.tipo_documento}
+                onChange={(val) => setForm((f) => ({ ...f, tipo_documento: val }))}
+                options={[
+                  { value: 'V', label: 'V - Cédula' },
+                  { value: 'E', label: 'E - Extranjero' },
+                  { value: 'J', label: 'J - Jurídico' },
+                  { value: 'G', label: 'G - Gubernamental' },
+                  { value: 'P', label: 'P - Pasaporte' },
+                ]}
+              />
+              <div className="col-span-2">
+                <Input
+                  label="Cédula / DNI"
+                  placeholder="Ej. 18452981 o V-18452981"
+                  value={form.dni}
+                  onChange={(e) => setForm((f) => ({ ...f, dni: e.target.value }))}
+                  required
+                />
+              </div>
+            </div>
+
+            <Input
+              label="Nombre Completo del Visitante"
+              placeholder="Ej. María Fernanda Pérez"
+              value={form.nombre_completo}
+              onChange={(e) => setForm((f) => ({ ...f, nombre_completo: e.target.value }))}
+              required
+            />
+
+            <Input
+              label="Teléfono Móvil (E.164)"
+              placeholder="+584121234567"
+              value={form.telefono_e164}
+              onChange={(e) => setForm((f) => ({ ...f, telefono_e164: e.target.value }))}
+              required
+            />
+
+            <div>
+              <Select
+                label="Gerencia / Departamento Destino"
+                value={userDeptoId || form.departamento}
+                onChange={(val) => {
+                  if (!userDeptoId) setForm((f) => ({ ...f, departamento: val }));
+                }}
+                disabled={!!userDeptoId}
+                options={
+                  departamentos.length > 0
+                    ? (userDeptoId
+                        ? departamentos.filter((d) => d.id === userDeptoId)
+                        : departamentos
+                      ).map((d) => ({ value: d.id, label: `${d.codigo} - ${d.nombre}` }))
+                    : [{ value: '', label: 'Sin departamentos activos' }]
+                }
+                required
+              />
+              {userDeptoId && (
+                <p className="mt-1 text-[11px] text-blue-700 font-medium">
+                  Restringido por su perfil de usuario ({user?.departamento_codigo || 'Depto. asignado'}).
+                </p>
+              )}
+            </div>
+
+            <Input
+              label="Responsable / Anfitrión"
+              value={form.anfitrion_nombre}
+              onChange={(e) => setForm((f) => ({ ...f, anfitrion_nombre: e.target.value }))}
+              required
+            />
+
+            <Select
+              label="Motivo / Tipo de Visita"
+              value={form.motivo_categoria}
+              onChange={(val) => setForm((f) => ({ ...f, motivo_categoria: val as any }))}
+              options={[
+                { value: 'EMPRESA', label: 'Representando a una Empresa' },
+                { value: 'PERSONAL', label: 'Motivos Personales' },
+                { value: 'MEDICA', label: 'Visita Médica (Familiar de Empleado)' },
+              ]}
+            />
+
+            {form.motivo_categoria === 'EMPRESA' && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">Empresa que Representa *</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewEmpresa((s) => !s)}
+                    className="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> {showNewEmpresa ? 'Cancelar' : 'Registrar nueva empresa'}
+                  </button>
+                </div>
+
+                {!showNewEmpresa ? (
+                  <>
+                    <Input
+                      placeholder="Filtrar empresas registradas (nombre o RIF)..."
+                      value={empresaSearch}
+                      onChange={async (e) => {
+                        const q = e.target.value;
+                        setEmpresaSearch(q);
+                        if (sedeId) {
+                          const list = await listEmpresas(sedeId, q);
+                          setEmpresas(list);
+                        }
+                      }}
+                    />
+                    <Select
+                      label="Seleccionar Empresa"
+                      value={form.empresa}
+                      onChange={(val) => {
+                        const emp = empresas.find((x) => x.id === val);
+                        setForm((f) => ({
+                          ...f,
+                          empresa: val,
+                          empresa_procedencia: emp ? emp.nombre : '',
+                        }));
+                      }}
+                      options={
+                        empresas.length > 0
+                          ? [
+                              { value: '', label: '-- Seleccione una empresa --' },
+                              ...empresas.map((em) => ({
+                                value: em.id,
+                                label: em.rif ? `${em.nombre} (${em.rif})` : em.nombre,
+                              })),
+                            ]
+                          : [{ value: '', label: 'No hay empresas coincidentes — registre una nueva' }]
+                      }
+                    />
+                  </>
+                ) : (
+                  <div className="space-y-2 bg-white p-2.5 rounded-lg border border-slate-200">
+                    <Input
+                      label="Razón Social / Nombre"
+                      placeholder="Ej. Corporación Hidrológica C.A."
+                      value={newEmpresaForm.nombre}
+                      onChange={(e) => setNewEmpresaForm((n) => ({ ...n, nombre: e.target.value }))}
+                    />
+                    <Input
+                      label="RIF / NIT (Opcional, para diferenciar)"
+                      placeholder="Ej. J-12345678-9"
+                      value={newEmpresaForm.rif}
+                      onChange={(e) => setNewEmpresaForm((n) => ({ ...n, rif: e.target.value.toUpperCase() }))}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      onClick={async () => {
+                        if (!sedeId || !newEmpresaForm.nombre.trim()) return;
+                        setErrorMsg(null);
+                        try {
+                          const created = await createEmpresa(sedeId, newEmpresaForm);
+                          setEmpresas((prev) => [created, ...prev]);
+                          setForm((f) => ({ ...f, empresa: created.id, empresa_procedencia: created.nombre }));
+                          setNewEmpresaForm({ nombre: '', rif: '' });
+                          setShowNewEmpresa(false);
+                        } catch (err: any) {
+                          const dup = err?.response?.data?.data;
+                          if (err?.response?.status === 409 && dup) {
+                            setForm((f) => ({ ...f, empresa: dup.id, empresa_procedencia: dup.nombre }));
+                            setShowNewEmpresa(false);
+                            setErrorMsg(err?.response?.data?.error?.message || 'Empresa ya registrada; seleccionada automáticamente.');
+                          } else {
+                            setErrorMsg(err?.response?.data?.error?.message || 'Error registrando la empresa.');
+                          }
+                        }
+                      }}
+                    >
+                      Guardar y Seleccionar Empresa
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {form.motivo_categoria === 'MEDICA' && (
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  label="Familiar del Empleado"
+                  placeholder="Nombre del trabajador"
+                  value={form.familiar_de_empleado}
+                  onChange={(e) => setForm((f) => ({ ...f, familiar_de_empleado: e.target.value }))}
+                  required
+                />
+                <Input
+                  label="Parentesco"
+                  placeholder="Ej. Cónyuge, Hijo/a"
+                  value={form.parentesco}
+                  onChange={(e) => setForm((f) => ({ ...f, parentesco: e.target.value }))}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                label="Fecha de Cita"
+                type="date"
+                value={form.fecha_cita}
+                onChange={(e) => setForm((f) => ({ ...f, fecha_cita: e.target.value }))}
+                required
+              />
+              <Input
+                label="Hora Estimada"
+                type="time"
+                value={form.hora_cita_estimada}
+                onChange={(e) => setForm((f) => ({ ...f, hora_cita_estimada: e.target.value }))}
+              />
+            </div>
+
+            <Select
+              label="Tipo de Ingreso (Titular)"
+              value={form.tipo_ingreso}
+              onChange={(val) => setForm((f) => ({ ...f, tipo_ingreso: val as any }))}
+              options={[
+                { value: 'PEATONAL', label: 'Peatonal' },
+                { value: 'VEHICULAR', label: 'Vehicular' },
+                { value: 'ACOMPAÑADO', label: 'Acompañado' },
+              ]}
+            />
+
+            {/* Lista de acompañantes: registro individual, misma empresa/destino, sin compartir vehículo */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-semibold text-slate-700 block">
+                    Acompañantes ({acompanantes.length})
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Registro individual en una sola lista (misma empresa/destino, carnet individual, sin compartir vehículo).
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() =>
+                    setAcompanantes((prev) => [
+                      ...prev,
+                      { tipo_documento: 'V', dni: '', nombre_completo: '', telefono_e164: '+58' },
+                    ])
+                  }
+                >
+                  Agregar
+                </Button>
+              </div>
+
+              {acompanantes.map((ac, idx) => (
+                <div key={idx} className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-600">
+                      Acompañante #{idx + 1} (Peatonal · Carnet individual)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAcompanantes((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-red-500 hover:text-red-700 p-1"
+                      title="Quitar acompañante"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Select
+                      label="Tipo"
+                      value={ac.tipo_documento}
+                      onChange={(val) =>
+                        setAcompanantes((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, tipo_documento: val as any } : item))
+                        )
+                      }
+                      options={[
+                        { value: 'V', label: 'V' },
+                        { value: 'E', label: 'E' },
+                        { value: 'P', label: 'P' },
+                      ]}
+                    />
+                    <div className="col-span-2">
+                      <Input
+                        label="Cédula"
+                        placeholder="Ej. 20111222"
+                        value={ac.dni}
+                        onChange={(e) =>
+                          setAcompanantes((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, dni: e.target.value } : item))
+                          )
+                        }
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Nombre Completo"
+                      placeholder="Nombre y Apellido"
+                      value={ac.nombre_completo}
+                      onChange={(e) =>
+                        setAcompanantes((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, nombre_completo: e.target.value } : item))
+                        )
+                      }
+                      required
+                    />
+                    <Input
+                      label="Teléfono"
+                      placeholder="+584121234567"
+                      value={ac.telefono_e164}
+                      onChange={(e) =>
+                        setAcompanantes((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, telefono_e164: e.target.value } : item))
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <Input
+              label="Motivo / Observaciones"
+              placeholder="Ej. Reunión de coordinación técnica"
+              value={form.observaciones_recepcion}
+              onChange={(e) => setForm((f) => ({ ...f, observaciones_recepcion: e.target.value }))}
+            />
+
+            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={form.consentimiento_datos}
+                onChange={(e) => setForm((f) => ({ ...f, consentimiento_datos: e.target.checked }))}
+                required
+              />
+              <span>Confirmo autorización de tratamiento de datos (CRBV Art. 60)</span>
+            </label>
+
+            <Button type="submit" variant="primary" className="w-full" isLoading={submitting}>
+              Autorizar y Pre-Registrar Visita
+            </Button>
+          </form>
+        </Card>
+
+        {/* Listado de Visitas Pre-Registradas */}
+        <Card className="lg:col-span-7 overflow-hidden p-0 border-slate-200">
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">
+              Citas Pre-Registradas Pendientes ({citas.length})
+            </h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500 uppercase">
+                <tr>
+                  <th className="py-3 px-4">Código</th>
+                  <th className="py-3 px-4">Visitante</th>
+                  <th className="py-3 px-4">Destino / Anfitrión</th>
+                  <th className="py-3 px-4">Cita</th>
+                  <th className="py-3 px-4">Ingreso</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-xs text-slate-400">Cargando citas...</td>
+                  </tr>
+                ) : citas.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-xs text-slate-400">
+                      No hay visitas pre-registradas pendientes en esta sede.
+                    </td>
+                  </tr>
+                ) : (
+                  citas.map((v) => (
+                    <tr key={v.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono text-xs font-bold text-blue-600">{v.codigo_visita}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-xs text-slate-900">
+                          {(v as any).visitante_nombre || v.visitante?.nombre_completo || '—'}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {(v as any).visitante_dni || v.visitante?.dni || ''}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        <div className="font-medium flex items-center gap-1">
+                          <Building2 className="w-3 h-3 text-slate-400" /> {v.departamento_nombre || (v.departamento && typeof v.departamento === 'object' ? (v.departamento as { nombre?: string }).nombre : '') || '—'}
+                        </div>
+                        <div className="text-slate-500 flex items-center gap-1">
+                          <User className="w-3 h-3 text-slate-400" /> {v.anfitrion_nombre}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs font-mono">
+                        <Clock className="w-3 h-3 inline mr-1 text-slate-400" />
+                        {v.fecha_cita} {v.hora_cita_estimada || ''}
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge variant={v.tipo_ingreso === 'VEHICULAR' ? 'warning' : 'info'} size="sm">
+                          {v.tipo_ingreso}
+                        </Badge>
+                        <div className="text-[10px] text-slate-500 mt-1">
+                          {(v as any).motivo_categoria === 'EMPRESA'
+                            ? `Empresa: ${(v as any).empresa_procedencia || '—'}`
+                            : (v as any).motivo_categoria === 'MEDICA'
+                            ? `Médica (Fam: ${(v as any).familiar_de_empleado || '—'})`
+                            : 'Personal'}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+export default PreRegistroPortalPage;

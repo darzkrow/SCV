@@ -9,7 +9,8 @@ from django.conf import settings
 from apps.novedades.models import TurnoGuardia, EntradaNovedad
 from apps.novedades.services.hash_service import HashService
 from apps.tenants.models import Sede
-
+from apps.novedades.models import TurnoGuardia
+from django.db.models import Max
 logger = logging.getLogger('scgv.novedades.turno')
 
 
@@ -35,10 +36,13 @@ class TurnoService:
         except Sede.DoesNotExist:
             return 'manana'  # default
         
-        # Usar timezone de la sede
-        import pytz
-        tz = pytz.timezone(sede.timezone)
-        ahora = timezone.now().astimezone(tz)
+        # Usar timezone de la sede (zoneinfo estándar de Python 3.9+)
+        from zoneinfo import ZoneInfo
+        try:
+            tz = ZoneInfo(sede.timezone or 'America/Caracas')
+            ahora = timezone.now().astimezone(tz)
+        except Exception:
+            ahora = timezone.localtime()
         hora = ahora.hour
         
         if 6 <= hora < 14:
@@ -54,7 +58,7 @@ class TurnoService:
         Genera número de folio único: CODIGOSEDE-AAAA-NNNNNN
         Ej: CEN-2026-000847
         """
-        from django.db.models import Max
+        
         
         # Contar turnos existentes en la sede para este año
         año = fecha.year
@@ -88,8 +92,7 @@ class TurnoService:
             ConflictError: Si ya existe turno activo para la sede
             ValueError: Si datos inválidos
         """
-        from apps.tenants.models import Sede
-        from apps.novedades.models import TurnoGuardia
+    
         
         if fecha is None:
             fecha = timezone.now().date()

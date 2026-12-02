@@ -10,7 +10,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'robots.txt', 'apple-touch-icon.png'],
+      includeAssets: ['icons/icon-192x192.png', 'icons/icon-512x512.png', 'icons/icon-192x192.svg', 'icons/icon-512x512.svg'],
       manifest: {
         name: 'Sistema de Control y Gestión de Visitantes',
         short_name: 'SCGV',
@@ -40,7 +40,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        navigateFallbackAllowlist: [/^(?!\/__).*/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/admin\//],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
           {
@@ -52,14 +52,7 @@ export default defineConfig({
                 maxEntries: 200,
                 maxAgeSeconds: 60 * 60 * 24, // 24 hours
               },
-              networkTimeoutSeconds: 10,
-              plugins: [
-                {
-                  cacheKeyWillBeUsed: async ({ request }) => {
-                    return `${request.url}?t=${Date.now()}`;
-                  },
-                },
-              ],
+              networkTimeoutSeconds: 5,
             },
           },
           {

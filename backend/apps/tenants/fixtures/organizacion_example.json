@@ -1,0 +1,428 @@
+[
+  {
+    "model": "tenants.organizacion",
+    "pk": "e0000000-0000-4000-8000-000000000001",
+    "fields": {
+      "nombre": "Corporación Ejemplo SCGV C.A.",
+      "rif": "J-40998877-0",
+      "activa": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "tenants.organizacionconfig",
+    "pk": "e0000000-0000-4000-8000-000000000002",
+    "fields": {
+      "organizacion": "e0000000-0000-4000-8000-000000000001",
+      "nombre_corto": "SCGV Ejemplo",
+      "nombre_completo": "Corporación Ejemplo SCGV C.A.",
+      "logo_url": "https://ejemplo.scgv.local/assets/logo.svg",
+      "favicon_url": "https://ejemplo.scgv.local/assets/favicon.png",
+      "color_primario": "#1E3A8A",
+      "color_secundario": "#3B82F6",
+      "color_acento": "#10B981",
+      "color_fondo": "#F8FAFC",
+      "color_texto": "#1E293B",
+      "fuente_url": "",
+      "dominio_personalizado": "visitantes.ejemplo.scgv.local",
+      "subdominio_default": "ejemplo.scgv.gob.ve",
+      "pais_codigo_iso": "VE",
+      "zona_horaria_default": "America/Caracas",
+      "formato_hora_12h": true,
+      "idiomas_soportados": ["es-VE", "en-US"],
+      "idioma_default": "es-VE",
+      "tipos_documento_validos": {
+        "V": "Venezolano",
+        "E": "Extranjero",
+        "J": "Jurídico",
+        "G": "Gubernamental",
+        "P": "Pasaporte"
+      },
+      "regex_documento_por_tipo": {
+        "V": "^V-\\d{6,9}$",
+        "E": "^E-\\d{6,9}$",
+        "J": "^J-\\d{8,10}-\\d$",
+        "G": "^G-\\d{8,10}-\\d$",
+        "P": "^P-[A-Z0-9]{6,12}$"
+      },
+      "prefijos_telefono_permitidos": ["+58", "+1", "+57", "+34"],
+      "retencion_fotos_dias": 365,
+      "retencion_visitas_dias": 2555,
+      "retencion_auditoria_dias": 2555,
+      "retencion_novedades_dias": 1095,
+      "anonimizar_despues_retencion": true,
+      "max_visitas_dia_por_sede": 1000,
+      "max_carnets_por_sede": 500,
+      "tiempo_gracia_alerta_minutos": 60,
+      "max_intentos_whatsapp": 3,
+      "webhook_urls": {
+        "visita_creada": "",
+        "checkin": "",
+        "checkout": ""
+      },
+      "api_keys_externas": {},
+      "actualizado_en": "2026-01-01T08:00:00Z",
+      "actualizado_por": null
+    }
+  },
+  {
+    "model": "tenants.sede",
+    "pk": "e1000000-0000-4000-8000-000000000001",
+    "fields": {
+      "organizacion": "e0000000-0000-4000-8000-000000000001",
+      "codigo": "EX-CEN",
+      "nombre": "Sede Principal Caracas",
+      "tipo_sede": "PRINCIPAL",
+      "sede_principal": null,
+      "prefijo_carnet": "EX",
+      "direccion": "Av. Francisco de Miranda, Torre Corporativa, Piso 1",
+      "ciudad": "Caracas",
+      "estado": "Distrito Capital",
+      "timezone": "America/Caracas",
+      "activa": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "tenants.sede",
+    "pk": "e1000000-0000-4000-8000-000000000002",
+    "fields": {
+      "organizacion": "e0000000-0000-4000-8000-000000000001",
+      "codigo": "EX-VAL",
+      "nombre": "Sucursal Valencia",
+      "tipo_sede": "SUCURSAL",
+      "sede_principal": "e1000000-0000-4000-8000-000000000001",
+      "prefijo_carnet": "EXV",
+      "direccion": "Zona Industrial Norte, Parcela 14",
+      "ciudad": "Valencia",
+      "estado": "Carabobo",
+      "timezone": "America/Caracas",
+      "activa": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "e2000000-0000-4000-8000-000000000001",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "codigo": "GG",
+      "nombre": "Gerencia General",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "e2000000-0000-4000-8000-000000000002",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "codigo": "TI",
+      "nombre": "Tecnología e Infraestructura",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "e2000000-0000-4000-8000-000000000003",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "codigo": "SEG",
+      "nombre": "Seguridad Física",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "e2000000-0000-4000-8000-000000000004",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "codigo": "RRHH",
+      "nombre": "Talento Humano y Servicio Médico",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.departamento",
+    "pk": "e2000000-0000-4000-8000-000000000005",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "codigo": "OPE",
+      "nombre": "Operaciones Regionales",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.areasede",
+    "pk": "e3000000-0000-4000-8000-000000000001",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "nombre": "Garita Principal",
+      "codigo": "GAR-01",
+      "descripcion": "Control de acceso vehicular y peatonal principal",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.areasede",
+    "pk": "e3000000-0000-4000-8000-000000000002",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "nombre": "Recepción Torre A",
+      "codigo": "REC-A",
+      "descripcion": "Mostrador de atención y asignación de carnets",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.areasede",
+    "pk": "e3000000-0000-4000-8000-000000000003",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "nombre": "Garita Valencia",
+      "codigo": "GAR-VAL",
+      "descripcion": "Punto único de recepción y control vehicular Valencia",
+      "activo": true
+    }
+  },
+  {
+    "model": "tenants.configuracionsede",
+    "pk": "e4000000-0000-4000-8000-000000000001",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "clave": "tiempo_max_permanencia_min",
+      "valor": 120,
+      "descripcion": "Tiempo máximo de permanencia antes de alerta (minutos)",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "tenants.configuracionsede",
+    "pk": "e4000000-0000-4000-8000-000000000002",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "clave": "whatsapp_alertas_activas",
+      "valor": true,
+      "descripcion": "Habilita alertas automáticas por WhatsApp al vencer estadía",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "tenants.configuracionsede",
+    "pk": "e4000000-0000-4000-8000-000000000003",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "clave": "horario_atencion",
+      "valor": {
+        "inicio": "07:00",
+        "fin": "18:00",
+        "dias": ["LUN", "MAR", "MIE", "JUE", "VIE"]
+      },
+      "descripcion": "Horario operativo estándar de recepción",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "tenants.configuracionsede",
+    "pk": "e4000000-0000-4000-8000-000000000004",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "clave": "tiempo_max_permanencia_min",
+      "valor": 90,
+      "descripcion": "Tiempo máximo de permanencia sucursal Valencia",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "badges.carnet",
+    "pk": "e5000000-0000-4000-8000-000000000001",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "numero": "EX-001",
+      "estado": "DISPONIBLE",
+      "activo": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "badges.carnet",
+    "pk": "e5000000-0000-4000-8000-000000000002",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "numero": "EX-002",
+      "estado": "DISPONIBLE",
+      "activo": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "badges.carnet",
+    "pk": "e5000000-0000-4000-8000-000000000003",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "numero": "EX-003",
+      "estado": "DISPONIBLE",
+      "activo": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "badges.carnet",
+    "pk": "e5000000-0000-4000-8000-000000000004",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "numero": "EXV-001",
+      "estado": "DISPONIBLE",
+      "activo": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "badges.carnet",
+    "pk": "e5000000-0000-4000-8000-000000000005",
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "numero": "EXV-002",
+      "estado": "DISPONIBLE",
+      "activo": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "parking.zonaestacionamiento",
+    "pk": 9001,
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "nombre": "ZONA A",
+      "descripcion": "Estacionamiento principal visitantes y VIP Caracas"
+    }
+  },
+  {
+    "model": "parking.zonaestacionamiento",
+    "pk": 9002,
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "nombre": "ZONA V",
+      "descripcion": "Estacionamiento sucursal Valencia"
+    }
+  },
+  {
+    "model": "parking.puestoestacionamiento",
+    "pk": 9101,
+    "fields": {
+      "zona": 9001,
+      "numero": "A-01",
+      "nivel": "PB",
+      "estado_actual": "DISPONIBLE"
+    }
+  },
+  {
+    "model": "parking.puestoestacionamiento",
+    "pk": 9102,
+    "fields": {
+      "zona": 9001,
+      "numero": "A-02",
+      "nivel": "PB",
+      "estado_actual": "DISPONIBLE"
+    }
+  },
+  {
+    "model": "parking.puestoestacionamiento",
+    "pk": 9103,
+    "fields": {
+      "zona": 9001,
+      "numero": "VIP-01",
+      "nivel": "PB",
+      "estado_actual": "DISPONIBLE"
+    }
+  },
+  {
+    "model": "parking.puestoestacionamiento",
+    "pk": 9104,
+    "fields": {
+      "zona": 9002,
+      "numero": "V-01",
+      "nivel": "PB",
+      "estado_actual": "DISPONIBLE"
+    }
+  },
+  {
+    "model": "parking.croquisestacionamiento",
+    "pk": 9201,
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "actualizado_en": "2026-01-01T08:00:00Z",
+      "actualizado_por": null,
+      "documento": {
+        "version": "1.0",
+        "sedeId": "e1000000-0000-4000-8000-000000000001",
+        "nombre": "Croquis Sede Principal Caracas",
+        "canvas": { "width": 1200, "height": 800, "gridSize": 20, "snapToGrid": true },
+        "backgroundLayer": { "imageUrl": null, "opacity": 0.6, "locked": false, "visible": false },
+        "puestos": [
+          { "id": "ex-a01", "code": "A-01", "category": "regular", "x": 200, "y": 150, "width": 64, "height": 116, "angle": 0, "zona": "ZONA A" },
+          { "id": "ex-a02", "code": "A-02", "category": "regular", "x": 280, "y": 150, "width": 64, "height": 116, "angle": 0, "zona": "ZONA A" },
+          { "id": "ex-vip01", "code": "VIP-01", "category": "vip", "x": 380, "y": 150, "width": 64, "height": 116, "angle": 0, "zona": "ZONA A" }
+        ],
+        "vialidad": [],
+        "updatedAt": "2026-01-01T08:00:00Z"
+      }
+    }
+  },
+  {
+    "model": "parking.croquisestacionamiento",
+    "pk": 9202,
+    "fields": {
+      "sede": "e1000000-0000-4000-8000-000000000002",
+      "version": 1,
+      "actualizado_en": "2026-01-01T08:00:00Z",
+      "actualizado_por": null,
+      "documento": {
+        "version": "1.0",
+        "sedeId": "e1000000-0000-4000-8000-000000000002",
+        "nombre": "Croquis Sucursal Valencia",
+        "canvas": { "width": 1200, "height": 800, "gridSize": 20, "snapToGrid": true },
+        "backgroundLayer": { "imageUrl": null, "opacity": 0.6, "locked": false, "visible": false },
+        "puestos": [
+          { "id": "ex-v01", "code": "V-01", "category": "regular", "x": 220, "y": 180, "width": 64, "height": 116, "angle": 0, "zona": "ZONA V" }
+        ],
+        "vialidad": [],
+        "updatedAt": "2026-01-01T08:00:00Z"
+      }
+    }
+  },
+  {
+    "model": "visitors.empresa",
+    "pk": "e6000000-0000-4000-8000-000000000001",
+    "fields": {
+      "organizacion": "e0000000-0000-4000-8000-000000000001",
+      "nombre": "SERVICIOS INTEGRALES ANDINOS C.A.",
+      "nombre_normalizado": "SERVICIOS INTEGRALES ANDINOS",
+      "rif": "J-30112233-4",
+      "activa": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  },
+  {
+    "model": "visitors.empresa",
+    "pk": "e6000000-0000-4000-8000-000000000002",
+    "fields": {
+      "organizacion": "e0000000-0000-4000-8000-000000000001",
+      "nombre": "CONSULTORA TECNOLÓGICA DELTA S.A.",
+      "nombre_normalizado": "CONSULTORA TECNOLOGICA DELTA",
+      "rif": "J-31445566-8",
+      "activa": true,
+      "creado_en": "2026-01-01T08:00:00Z",
+      "actualizado_en": "2026-01-01T08:00:00Z"
+    }
+  }
+]

@@ -12,6 +12,7 @@ class Carnet(SedeModelBase):
         ('EXTRAVIADO', 'Reportado como Extraviado'),
         ('DAÑADO', 'Dañado / Inutilizable'),
         ('RETENIDO', 'Retenido por Personal de Seguridad'),
+        ('VIP_PERMANENTE', 'Asignado Permanente (VIP / Autoridad)'),
     ]
 
     numero = models.CharField(max_length=20, verbose_name='Número / Correlativo')

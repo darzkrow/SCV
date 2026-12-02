@@ -1,0 +1,81 @@
+# ==============================================================================
+# SCGV - Docker Compose Override for Local Development
+# Uso: docker compose -f docker-compose.full.yml -f docker-compose.override.yml up
+# ==============================================================================
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"  # Expuesto para pgAdmin / DBeaver local
+
+  redis:
+    entrypoint: ["redis-server"]
+    command: ["--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "\"\"", "--appendonly", "no"]
+    ports:
+      - "6379:6379"  # Expuesto para redis-cli local
+
+  backend:
+    build:
+      target: development
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    volumes:
+      - ./backend:/app
+      - fotos_cifradas:/app/media/fotos
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DEBUG: "True"
+      DJANGO_SECRET_KEY: "insecure-dev-key-change-in-production-!!"
+      ALLOWED_HOSTS: "localhost,127.0.0.1,0.0.0.0,backend"
+
+  celery_worker:
+    build:
+      target: development
+    command: celery -A config.celery worker --loglevel=info -c 4
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    environment:
+      DEBUG: "True"
+
+  celery_beat:
+    build:
+      target: development
+    command: celery -A config.celery beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    environment:
+      DEBUG: "True"
+
+  frontend:
+    build:
+      target: development
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    volumes:
+      - ./frontend:/app
+      # Named volume: keeps container node_modules isolated from the host.
+      # It is seeded from the image on first creation. After changing
+      # package.json/package-lock.json, reset it with:
+      #   docker compose rm -sf frontend
+      #   docker volume rm scv_frontend_node_modules
+      #   docker compose up -d frontend
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: "http://localhost:8000/api"
+      VITE_API_PROXY_TARGET: "http://backend:8000"
+    depends_on:
+      - backend
+
+  # Disable nginx in development (use Vite dev server directly)
+  nginx:
+    profiles: ["production"]
+
+volumes:
+  frontend_node_modules:

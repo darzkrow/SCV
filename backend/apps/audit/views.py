@@ -4,6 +4,8 @@ Implementa API de consulta, filtrado, exportación CSV y gestión de incidentes.
 """
 import csv
 import logging
+from datetime import datetime
+from django.db import transaction
 from django.db.models import Q
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -13,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import JSONParser
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 
 from .models import Auditoria, Incidente
 from .serializers import (
@@ -22,8 +25,22 @@ from .serializers import (
 from apps.visitors.models import Visita
 from apps.core.audit import log_audit, AuditAction, AuditEntity, verify_audit_integrity
 from apps.core.metrics import update_alertas_programadas
+from apps.core.permissions import HasSedePermission
 
 logger = logging.getLogger('scgv.audit')
+
+
+def serialize_for_audit(obj):
+    """
+    Convierte objetos datetime a strings ISO para serialización JSON en auditoría.
+    """
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    elif isinstance(obj, dict):
+        return {k: serialize_for_audit(v) for k, v in obj.items()}
+    elif isinstance(obj, (list, tuple)):
+        return [serialize_for_audit(v) for v in obj]
+    return obj
 
 
 class AuditoriaViewSet(ViewSet):
@@ -36,6 +53,13 @@ class AuditoriaViewSet(ViewSet):
     - GET    /api/sedes/{sede_id}/auditoria/export/    -> export CSV
     - GET    /api/sedes/{sede_id}/auditoria/integridad/ -> verificar integridad
     """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'list': ['auditoria.ver'],
+        'retrieve': ['auditoria.ver'],
+        'export': ['auditoria.exportar'],
+        'integridad': ['auditoria.integridad'],
+    }
     
     def get_queryset(self, request, sede_id):
         """Base queryset con filtros de sede."""
@@ -212,18 +236,6 @@ class AuditoriaViewSet(ViewSet):
                 escaped = ['"' + str(v).replace('"', '""') + '"' for v in row]
                 yield ','.join(escaped) + '\n'
         
-        # Auditar la exportación
-        log_audit(
-            request,
-            action=AuditAction.AUDIT_EXPORT,
-            entidad=AuditEntity.AUDITORIA,
-            entidad_id='export',
-            datos_nuevos={
-                'filtros': params,
-                'registros_exportados': queryset.count(),
-            }
-        )
-        
         response = StreamingHttpResponse(
             generate_csv(),
             content_type='text/csv; charset=utf-8'
@@ -234,7 +246,11 @@ class AuditoriaViewSet(ViewSet):
     
     @action(detail=False, methods=['get'], url_path='integridad')
     def integridad(self, request, sede_id=None):
-        """Verifica la integridad de la cadena de hashes de auditoría."""
+        """Verifica la integridad de la cadena de hashes de auditoría.
+        
+        Nota: No se registra esta verificación en la bitácora de auditoría para evitar
+        dependencias circulares (la verificación no puede auditarse a sí misma).
+        """
         # Solo super_admin y auditor pueden verificar integridad
         if request.user.rol_global not in ['super_admin', 'auditor_global']:
             if hasattr(request.user, 'sedes_asignadas'):
@@ -250,15 +266,6 @@ class AuditoriaViewSet(ViewSet):
         
         result = verify_audit_integrity(sede_id=target_sede, limit=limit)
         
-        # Auditar la verificación
-        log_audit(
-            request,
-            action=AuditAction.AUDIT_INTEGRITY_CHECK if result['valid'] else AuditAction.AUDIT_INTEGRITY_FAILED,
-            entidad=AuditEntity.AUDITORIA,
-            entidad_id='verify',
-            datos_nuevos=result
-        )
-        
         return Response({"data": result})
 
 
@@ -272,6 +279,13 @@ class IncidenteViewSet(ViewSet):
     - GET    /api/sedes/{sede_id}/incidentes/{id}/     -> retrieve
     - PATCH  /api/sedes/{sede_id}/incidentes/{id}/     -> partial_update (admin_sede)
     """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {
+        'list': ['incidentes.ver'],
+        'retrieve': ['incidentes.ver'],
+        'create': ['incidentes.crear'],
+        'partial_update': ['incidentes.editar'],
+    }
     
     def get_queryset(self, request, sede_id):
         if request.user.rol_global == 'super_admin':
@@ -339,6 +353,10 @@ class IncidenteViewSet(ViewSet):
                     "error": {"code": "FORBIDDEN", "message": "Rol no autorizado para crear incidentes.", "details": []}
                 }, status=status.HTTP_403_FORBIDDEN)
         
+        # Ensure request.sede_id is set (middleware should do this, but fallback to URL param)
+        if not hasattr(request, 'sede_id') or not request.sede_id:
+            request.sede_id = sede_id
+        
         serializer = IncidenteCreateSerializer(data=request.data, context={'request': request, 'sede_id': sede_id})
         if not serializer.is_valid():
             return Response({
@@ -394,10 +412,19 @@ class IncidenteViewSet(ViewSet):
     def partial_update(self, request, sede_id=None, pk=None):
         """Actualiza un incidente (solo admin_sede, super_admin)."""
         # Verificar permisos
-        if request.user.rol_global not in ['admin_sede', 'super_admin']:
-            return Response({
-                "error": {"code": "FORBIDDEN", "message": "Solo admin_sede o super_admin pueden actualizar incidentes.", "details": []}
-            }, status=status.HTTP_403_FORBIDDEN)
+        allowed_roles = ['admin_sede', 'super_admin']
+        user_role = request.user.rol_global
+        if user_role not in allowed_roles:
+            if hasattr(request.user, 'sedes_asignadas'):
+                usuario_sede = request.user.sedes_asignadas.filter(sede_id=sede_id).first()
+                if not usuario_sede or usuario_sede.rol not in allowed_roles:
+                    return Response({
+                        "error": {"code": "FORBIDDEN", "message": "Solo admin_sede o super_admin pueden actualizar incidentes.", "details": []}
+                    }, status=status.HTTP_403_FORBIDDEN)
+            else:
+                return Response({
+                    "error": {"code": "FORBIDDEN", "message": "Solo admin_sede o super_admin pueden actualizar incidentes.", "details": []}
+                }, status=status.HTTP_403_FORBIDDEN)
         
         try:
             incidente = self.get_queryset(request, sede_id).get(id=pk)

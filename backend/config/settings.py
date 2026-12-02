@@ -11,7 +11,8 @@ import dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Cargar variables de entorno desde .env si existe
+# Cargar variables de entorno desde .env si existe (raíz del proyecto o backend/)
+dotenv.load_dotenv(BASE_DIR.parent / '.env')
 dotenv.load_dotenv(BASE_DIR / '.env')
 
 # SEGURIDAD CRÍTICA

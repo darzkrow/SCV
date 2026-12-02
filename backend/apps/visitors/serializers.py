@@ -1,9 +1,17 @@
+import re
 from rest_framework import serializers
-from .models import Visitante, Visita
+from .models import Visitante, Visita, Empresa
 from apps.badges.models import Carnet
 from apps.parking.models import Estacionamiento
 from apps.tenants.models import Departamento
 from apps.core.validators import venezuelan_dni_validator, e164_phone_validator
+
+
+class EmpresaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Empresa
+        fields = ['id', 'nombre', 'rif', 'activa', 'creado_en']
+        read_only_fields = ['id', 'creado_en']
 
 
 class VisitanteSerializer(serializers.ModelSerializer):
@@ -17,21 +25,27 @@ class VisitanteSerializer(serializers.ModelSerializer):
 
 class VisitaSerializer(serializers.ModelSerializer):
     visitante = VisitanteSerializer(read_only=True)
+    sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
+    sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
+    departamento_codigo = serializers.CharField(source='departamento.codigo', read_only=True)
     departamento_nombre = serializers.CharField(source='departamento.nombre', read_only=True)
     carnet_numero = serializers.CharField(source='carnet.numero', read_only=True)
 
     class Meta:
         model = Visita
         fields = [
-            'id', 'codigo_visita', 'visitante', 'departamento', 'departamento_nombre',
-            'anfitrion_nombre', 'fecha_cita', 'hora_cita_estimada', 'hora_entrada',
+            'id', 'codigo_visita', 'visitante',
+            'sede', 'sede_codigo', 'sede_nombre',
+            'departamento', 'departamento_codigo', 'departamento_nombre',
+            'anfitrion_nombre', 'motivo_categoria', 'empresa_procedencia',
+            'familiar_de_empleado', 'parentesco', 'fecha_cita', 'hora_cita_estimada', 'hora_entrada',
             'hora_salida', 'estado', 'tipo_ingreso', 'numero_acompanantes',
             'carnet', 'carnet_numero', 'observaciones_recepcion', 'creado_en'
         ]
 
 
 class PreRegistroSerializer(serializers.Serializer):
-    """Serializer para pre-registro de visitante."""
+    """Serializer para pre-registro de visitante (sin carnet ni puesto)."""
     tipo_documento = serializers.ChoiceField(choices=Visitante.TIPOS_DOC, default='V')
     dni = serializers.CharField(max_length=25, validators=[venezuelan_dni_validator])
     nombre_completo = serializers.CharField(max_length=150)
@@ -39,6 +53,11 @@ class PreRegistroSerializer(serializers.Serializer):
     consentimiento_datos = serializers.BooleanField()
     departamento = serializers.UUIDField()
     anfitrion_nombre = serializers.CharField(max_length=120)
+    motivo_categoria = serializers.ChoiceField(choices=Visita.MOTIVOS_VISITA, default='PERSONAL')
+    empresa = serializers.UUIDField(required=False, allow_null=True)
+    empresa_procedencia = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    familiar_de_empleado = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    parentesco = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
     fecha_cita = serializers.DateField()
     hora_cita_estimada = serializers.TimeField(required=False, allow_null=True)
     tipo_ingreso = serializers.ChoiceField(choices=Visita.TIPOS_INGRESO, default='PEATONAL')
@@ -51,21 +70,27 @@ class PreRegistroSerializer(serializers.Serializer):
         return value
 
     def validate_departamento(self, value):
-        """Valida que el departamento pertenezca a la sede del request."""
+        """Valida que el departamento pertenezca a la sede y al perfil del usuario si tiene uno asignado."""
         request = self.context.get('request')
-        if request and hasattr(request, 'sede_id'):
-            if not Departamento.objects.filter(id=value, sede_id=request.sede_id, activo=True).exists():
+        sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
+        if sede_id:
+            if not Departamento.objects.filter(id=value, sede_id=sede_id, activo=True).exists():
                 raise serializers.ValidationError("El departamento no existe o no pertenece a esta sede.")
+        user = getattr(request, 'user', None)
+        if user and getattr(user, 'is_authenticated', False):
+            if getattr(user, 'rol_global', None) != 'super_admin' and getattr(user, 'departamento_id', None):
+                if str(value) != str(user.departamento_id):
+                    raise serializers.ValidationError(
+                        "Su perfil de usuario solo está autorizado para pre-registrar visitas de su departamento asignado."
+                    )
         return value
 
     def validate(self, attrs):
         """Validación a nivel de objeto: unicidad DNI por org + fecha + sede (RN-01)."""
         request = self.context.get('request')
-        if request and hasattr(request, 'sede_id'):
-            from django.utils import timezone
+        sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
+        if sede_id:
             from apps.tenants.models import Sede
-            
-            sede_id = request.sede_id
             dni = attrs['dni']
             fecha_cita = attrs['fecha_cita']
             
@@ -88,6 +113,21 @@ class PreRegistroSerializer(serializers.Serializer):
                     })
             except Sede.DoesNotExist:
                 pass
+
+        # Saneamiento en mayúsculas y colapso de espacios para campos nominales
+        for field in ('nombre_completo', 'anfitrion_nombre', 'empresa_procedencia', 'familiar_de_empleado', 'parentesco'):
+            if attrs.get(field):
+                attrs[field] = ' '.join(str(attrs[field]).split()).upper()
+
+        motivo = attrs.get('motivo_categoria', 'PERSONAL')
+        if motivo == 'EMPRESA' and not attrs.get('empresa') and not (attrs.get('empresa_procedencia') or '').strip():
+            raise serializers.ValidationError({
+                'empresa_procedencia': "Debe seleccionar o registrar a qué empresa representa el visitante."
+            })
+        if motivo == 'MEDICA' and not (attrs.get('familiar_de_empleado') or '').strip():
+            raise serializers.ValidationError({
+                'familiar_de_empleado': "Debe indicar el nombre del empleado del cual es familiar."
+            })
         return attrs
 
 
@@ -99,8 +139,12 @@ class PreRegistroResponseSerializer(serializers.Serializer):
 
 class CheckInSerializer(serializers.Serializer):
     """Serializer para check-in (multipart/form-data)."""
-    carnet_id = serializers.UUIDField()
-    foto = serializers.ImageField(required=True)
+    carnet_id = serializers.UUIDField(required=False)
+    carnet_numero = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    foto = serializers.ImageField(required=False, allow_null=True)
+    tipo_ingreso = serializers.ChoiceField(
+        choices=['PEATONAL', 'VEHICULAR', 'ACOMPAÑADO'], required=False
+    )
     observaciones_recepcion = serializers.CharField(required=False, allow_blank=True, max_length=500)
     observaciones_seguridad = serializers.CharField(required=False, allow_blank=True, max_length=500)
     
@@ -112,42 +156,94 @@ class CheckInSerializer(serializers.Serializer):
     nivel = serializers.CharField(max_length=20, required=False, allow_blank=True)
     plaza_numero = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
-    def validate_carnet_id(self, value):
-        """Valida que el carnet exista, pertenezca a la sede y esté DISPONIBLE.
-        Nota: El bloqueo select_for_update(nowait=True) se hace en la vista dentro de la transacción.
-        """
-        request = self.context.get('request')
-        if request and hasattr(request, 'sede_id'):
+    def _resolve_carnet(self, sede_id, carnet_id=None, carnet_numero=None):
+        """Resuelve un carnet disponible por UUID o por número/sufijo numérico (ej. '88' -> 'CEN-088')."""
+        if carnet_id:
             try:
-                carnet = Carnet.objects.get(
-                    id=value, sede_id=request.sede_id, estado='DISPONIBLE', activo=True
+                return Carnet.objects.get(
+                    id=carnet_id, sede_id=sede_id, estado='DISPONIBLE', activo=True
                 )
             except Carnet.DoesNotExist:
-                raise serializers.ValidationError("Carnet no encontrado, no pertenece a esta sede, no está disponible o no está activo.")
-        return value
+                raise serializers.ValidationError({
+                    'carnet_id': "Carnet no encontrado, no pertenece a esta sede, no está disponible o no está activo."
+                })
+
+        raw = (carnet_numero or '').strip().upper()
+        if not raw:
+            raise serializers.ValidationError({
+                'carnet_numero': "Debe indicar el carnet a asignar (número o ID)."
+            })
+
+        exact = Carnet.objects.filter(
+            sede_id=sede_id, numero__iexact=raw, estado='DISPONIBLE', activo=True
+        ).first()
+        if exact:
+            return exact
+
+        if raw.isdigit():
+            target_num = int(raw)
+            disponibles = Carnet.objects.filter(
+                sede_id=sede_id, estado='DISPONIBLE', activo=True
+            ).order_by('numero')
+            matches = []
+            for c in disponibles:
+                m = re.search(r'(\d+)$', c.numero or '')
+                if m and int(m.group(1)) == target_num:
+                    matches.append(c)
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                raise serializers.ValidationError({
+                    'carnet_numero': f"Múltiples carnets coinciden con '{raw}': {', '.join(c.numero for c in matches[:5])}. Especifique el código completo."
+                })
+
+        raise serializers.ValidationError({
+            'carnet_numero': f"Carnet '{raw}' no encontrado o no está disponible en esta sede."
+        })
 
     def validate(self, attrs):
-        """Validaciones cruzadas para estacionamiento vehicular."""
+        """Validaciones cruzadas para carnet, estacionamiento vehicular y saneamiento."""
+        for key in ('placa', 'marca_modelo', 'color', 'zona', 'nivel', 'plaza_numero', 'carnet_numero'):
+            if attrs.get(key):
+                attrs[key] = ' '.join(str(attrs[key]).split()).upper()
+
         request = self.context.get('request')
+        sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
         visita_id = self.context.get('visita_id')
+
+        if sede_id:
+            attrs['carnet'] = self._resolve_carnet(
+                sede_id,
+                carnet_id=attrs.get('carnet_id'),
+                carnet_numero=attrs.get('carnet_numero'),
+            )
         
-        if visita_id:
+        if visita_id and sede_id:
             try:
-                visita = Visita.objects.get(id=visita_id, sede_id=request.sede_id)
+                visita = Visita.objects.get(id=visita_id, sede_id=sede_id)
             except Visita.DoesNotExist:
                 raise serializers.ValidationError("Visita no encontrada en esta sede.")
             
             if visita.estado != 'PRE_REGISTRADO':
                 raise serializers.ValidationError(f"Solo visitas en estado PRE_REGISTRADO pueden hacer check-in. Estado actual: {visita.get_estado_display()}")
             
-            # Validar campos de estacionamiento si tipo_ingreso es VEHICULAR
-            if visita.tipo_ingreso == 'VEHICULAR':
+            effective_tipo = attrs.get('tipo_ingreso') or visita.tipo_ingreso
+            if effective_tipo == 'VEHICULAR':
+                if not attrs.get('zona') and attrs.get('plaza_numero'):
+                    attrs['zona'] = 'GENERAL'
                 required_fields = ['placa', 'zona', 'plaza_numero']
                 missing = [f for f in required_fields if not attrs.get(f)]
                 if missing:
                     raise serializers.ValidationError({
                         field: "Este campo es obligatorio para ingreso vehicular." for field in missing
                     })
+                from apps.parking.services import validar_plaza_en_sede
+                try:
+                    zona_oficial = validar_plaza_en_sede(sede_id, attrs['plaza_numero'], exclude_visita_id=visita.id)
+                    if zona_oficial:
+                        attrs['zona'] = zona_oficial
+                except ValueError as exc:
+                    raise serializers.ValidationError({'plaza_numero': str(exc)})
         
         return attrs
 
@@ -168,11 +264,12 @@ class CheckOutSerializer(serializers.Serializer):
     def validate(self, attrs):
         """Validaciones cruzadas."""
         request = self.context.get('request')
+        sede_id = self.context.get('sede_id') or getattr(request, 'sede_id', None)
         visita_id = self.context.get('visita_id')
         
-        if visita_id:
+        if visita_id and sede_id:
             try:
-                visita = Visita.objects.select_related('carnet').get(id=visita_id, sede_id=request.sede_id)
+                visita = Visita.objects.select_related('carnet').get(id=visita_id, sede_id=sede_id)
             except Visita.DoesNotExist:
                 raise serializers.ValidationError("Visita no encontrada en esta sede.")
             
@@ -219,17 +316,33 @@ class VisitaListSerializer(serializers.ModelSerializer):
     visitante_nombre = serializers.CharField(source='visitante.nombre_completo', read_only=True)
     visitante_dni = serializers.CharField(source='visitante.dni', read_only=True)
     visitante_tipo_documento = serializers.CharField(source='visitante.tipo_documento', read_only=True)
+    sede_codigo = serializers.CharField(source='sede.codigo', read_only=True)
+    sede_nombre = serializers.CharField(source='sede.nombre', read_only=True)
+    departamento_codigo = serializers.CharField(source='departamento.codigo', read_only=True)
     departamento_nombre = serializers.CharField(source='departamento.nombre', read_only=True)
     carnet_numero = serializers.CharField(source='carnet.numero', read_only=True)
+    puesto_codigo = serializers.SerializerMethodField()
+    placa = serializers.SerializerMethodField()
 
     class Meta:
         model = Visita
         fields = [
             'id', 'codigo_visita', 'visitante_nombre', 'visitante_dni', 'visitante_tipo_documento',
-            'departamento', 'departamento_nombre', 'anfitrion_nombre', 'fecha_cita', 'hora_cita_estimada',
+            'sede', 'sede_codigo', 'sede_nombre',
+            'departamento', 'departamento_codigo', 'departamento_nombre', 'anfitrion_nombre',
+            'motivo_categoria', 'empresa_procedencia', 'familiar_de_empleado', 'parentesco',
+            'fecha_cita', 'hora_cita_estimada',
             'hora_entrada', 'hora_salida', 'estado', 'tipo_ingreso', 'numero_acompanantes',
-            'carnet_numero', 'observaciones_recepcion', 'creado_en'
+            'carnet_numero', 'puesto_codigo', 'placa', 'observaciones_recepcion', 'creado_en'
         ]
+
+    def get_puesto_codigo(self, obj):
+        est = getattr(obj, 'estacionamiento', None)
+        return est.plaza_numero if est else None
+
+    def get_placa(self, obj):
+        est = getattr(obj, 'estacionamiento', None)
+        return est.placa if est else None
 
 
 class EstacionamientoSerializer(serializers.ModelSerializer):

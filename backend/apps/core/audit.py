@@ -84,8 +84,27 @@ class AuditAction:
     # Configuración
     SEDE_CREATE = 'SEDE_CREATE'
     SEDE_UPDATE = 'SEDE_UPDATE'
+    CONFIG_CREATE = 'CONFIG_CREATE'
+    CONFIG_UPDATE = 'CONFIG_UPDATE'
+    CONFIG_DELETE = 'CONFIG_DELETE'
     CONFIG_CHANGE = 'CONFIG_CHANGE'
     BRANDING_UPDATE = 'BRANDING_UPDATE'
+    
+    # Usuario/Roles
+    ROLE_ASSIGN = 'ROLE_ASSIGN'
+    ROLE_UPDATE = 'ROLE_UPDATE'
+    ROLE_REMOVE = 'ROLE_REMOVE'
+    USER_CREATE = 'USER_CREATE'
+    USER_UPDATE = 'USER_UPDATE'
+    USER_DELETE = 'USER_DELETE'
+    USER_ROLE_CHANGE = 'USER_ROLE_CHANGE'
+    USER_SEDE_ASSIGN = 'USER_SEDE_ASSIGN'
+    USER_SEDE_REMOVE = 'USER_SEDE_REMOVE'
+    
+    # Departamento
+    DEPARTAMENTO_CREATE = 'DEPARTAMENTO_CREATE'
+    DEPARTAMENTO_UPDATE = 'DEPARTAMENTO_UPDATE'
+    DEPARTAMENTO_DELETE = 'DEPARTAMENTO_DELETE'
     
     # Auditoría/Sistema
     AUDIT_EXPORT = 'AUDIT_EXPORT'
@@ -112,6 +131,7 @@ class AuditEntity:
     VISITA = 'Visita'
     CARNET = 'Carnet'
     SEDE = 'Sede'
+    DEPARTAMENTO = 'Departamento'
     ORGANIZACION = 'Organizacion'
     FOTO = 'Foto'
     ALERTA = 'Alerta'
@@ -333,9 +353,13 @@ def log_audit(
     # Request ID
     request_id = getattr(request, 'request_id', None)
     
-    # Crear registro de auditoría en transacción atómica
+    # Calcular hash de integridad ANTES de crear (para incluirlo en el create)
+    previous_hash = _get_last_integrity_hash(sede_id)
+    
+    # Crear registro de auditoría en transacción atómica con hash precalculado
     with transaction.atomic():
-        audit_record = Auditoria.objects.create(
+        # Calcular hash provisional para incluir en el create
+        temp_audit = Auditoria(
             sede_id=sede_id,
             usuario=user,
             username=username,
@@ -351,14 +375,27 @@ def log_audit(
             request_id=request_id,
             metadata=metadata or {},
         )
+        # Calcular hash real
+        integrity_hash = _compute_integrity_hash(temp_audit, _get_last_integrity_hash(sede_id))
         
-        # Calcular y guardar hash de integridad
-        previous_hash = _get_last_integrity_hash(sede_id)
-        integrity_hash = _compute_integrity_hash(audit_record, previous_hash)
-        
-        # Actualizar con hash (usar update para evitar signals recursivos)
-        Auditoria.objects.filter(pk=audit_record.pk).update(integrity_hash=integrity_hash)
-        audit_record.integrity_hash = integrity_hash
+        # Crear registro con hash ya calculado
+        audit_record = Auditoria.objects.create(
+            sede_id=sede_id,
+            usuario=user,
+            username=username,
+            rol=rol,
+            accion=action,
+            entidad=entidad,
+            entidad_id=str(entidad_id),
+            ip_origen=get_client_ip(request),
+            user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            datos_anteriores=datos_anteriores,
+            datos_nuevos=datos_nuevos,
+            correlation_id=correlation_id,
+            request_id=request_id,
+            metadata=metadata or {},
+            integrity_hash=integrity_hash,
+        )
     
     # Log estructurado para SIEM/log aggregation
     audit_logger.info(

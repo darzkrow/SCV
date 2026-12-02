@@ -77,6 +77,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      PYTHONPATH: /app
     volumes:
       - fotos_cifradas:/app/media/fotos
       - static_volume:/app/staticfiles
@@ -103,12 +104,13 @@ services:
       dockerfile: docker/backend/Dockerfile
       target: production
     container_name: scgv_celery_worker
-    command: celery -A config.celery worker --loglevel=info -c 4
+    command: ["sh", "-c", "cd /app && exec python -m celery -A config.celery worker --loglevel=info -c 4"]
     env_file:
       - .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      PYTHONPATH: /app
     depends_on:
       postgres:
         condition: service_healthy
@@ -124,7 +126,7 @@ services:
       - /tmp:uid=10001,gid=10001,mode=1777
     security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD-SHELL", "celery -A config.celery inspect ping -d celery@scgv_celery_worker || exit 1"]
+      test: ["CMD-SHELL", "celery -A config.celery inspect ping || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -139,12 +141,13 @@ services:
       dockerfile: docker/backend/Dockerfile
       target: production
     container_name: scgv_celery_beat
-    command: celery -A config.celery beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    command: ["sh", "-c", "cd /app && exec python -m celery -A config.celery beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler"]
     env_file:
       - .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      PYTHONPATH: /app
     depends_on:
       postgres:
         condition: service_healthy
@@ -160,7 +163,7 @@ services:
       - /tmp:uid=10001,gid=10001,mode=1777
     security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD-SHELL", "celery -A config.celery inspect ping -d celery@scgv_celery_beat || exit 1"]
+      test: ["CMD-SHELL", "celery -A config.celery inspect ping || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -208,32 +211,30 @@ services:
   # -----------------------------------------------------------------
   # 8. Nginx reverse proxy
   # -----------------------------------------------------------------
-  # nginx:
-  #   build:
-  #     context: .
-  #     dockerfile: docker/nginx/Dockerfile
-  #   container_name: scgv_nginx_proxy
-  #   restart: unless-stopped
-  #   ports:
-  #     - "${HTTP_PORT:-80}:80"
-  #     - "${HTTPS_PORT:-443}:443"
-  #   volumes:
-  #     - static_volume:/var/www/static:ro
-  #   depends_on: [frontend, backend]
-  #   healthcheck:
-  #     test: ["CMD-SHELL","curl -f -k https://localhost/healthz || exit 1"]
-  #     interval: 15s
-  #     timeout: 5s
-  #     retries: 3
-  #   networks: [scgv_internal]
-  #   cap_drop: [ALL]
-  #   cap_add: [NET_BIND_SERVICE]
-  #   read_only: true
-  #   tmpfs:
-  #     - /var/cache/nginx:uid=101,gid=101,mode=750
-  #     - /var/run:uid=101,gid=101,mode=750
-  #     - /tmp:uid=101,gid=101,mode=1777
-  #   security_opt: [no-new-privileges:true]
+  nginx:
+    image: scgv-nginx:latest
+    container_name: scgv_nginx_proxy
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - static_volume:/var/www/static:ro
+    depends_on: [frontend, backend]
+    healthcheck:
+      test: ["CMD-SHELL","curl -f -k https://localhost/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks: [scgv_internal]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:uid=101,gid=101,mode=750
+      - /var/run:uid=101,gid=101,mode=750
+      - /tmp:uid=101,gid=101,mode=1777
+    security_opt: [no-new-privileges:true]
 
 volumes:
   pg_data:
@@ -249,3 +250,29 @@ networks:
   scgv_internal:
     name: scgv_network
     driver: bridge
+
+  # -----------------------------------------------------------------
+  # 9. SMS service (optional)
+  # -----------------------------------------------------------------
+  # sms_service:
+  #   build:
+  #     context: .
+  #     dockerfile: docker/sms/Dockerfile
+  #     target: production
+  #   container_name: scgv_sms_service
+  #   restart: unless-stopped
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #   env_file:
+  #     - .env
+  #   environment:
+  #     - SMS_ENABLED=${SMS_ENABLED:-false}
+  #     - SMS_API_KEY=${SMS_API_KEY}
+  #     - SMS_SENDER_NUMBER=${SMS_SENDER_NUMBER}
+  #   networks: [scgv_internal]
+  #   cap_drop: [ALL]
+  #   read_only: true
+  #   tmpfs:
+  #     - /tmp:uid=10002,gid=10002,mode=1777
+  #   security_opt: [no-new-privileges:true]

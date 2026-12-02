@@ -1,19 +1,19 @@
 import { create } from 'zustand';
-import { Usuario, Sede, SedeAsignada } from '../types';
+import { Usuario, SedeAsignada } from '../types';
 
 interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   user: Usuario | null;
   sedes: SedeAsignada[];
-  sedeActiva: Sede | null;
+  sedeActiva: SedeAsignada | null;
   isAuthenticated: boolean;
   isLoading: boolean;
 
   // Acciones
   setAuth: (access: string, refresh: string, user: Usuario, sedes: SedeAsignada[]) => void;
   setAccessToken: (access: string) => void;
-  setSedeActiva: (sede: Sede) => void;
+  setSedeActiva: (sede: SedeAsignada) => void;
   logout: () => void;
   setLoading: (loading: boolean) => void;
 }
@@ -28,16 +28,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isLoading: false,
 
   setAuth: (access, refresh, user, sedes) => {
+    const rawUserSedes = (user as any)?.sedes_asignadas || (user as any)?.sedes || [];
+    const normalizedSedes: SedeAsignada[] = sedes && sedes.length > 0 ? sedes : rawUserSedes;
+    const userWithSedes: Usuario = {
+      ...user,
+      sedes_asignadas:
+        user.sedes_asignadas && user.sedes_asignadas.length > 0
+          ? user.sedes_asignadas
+          : (normalizedSedes as any),
+    };
+
     // Si la sede activa previa sigue siendo válida, mantenerla; de lo contrario, usar la primera
     const prevSede = get().sedeActiva;
     // API returns sedes with id, codigo, nombre, rol directly (not nested in sede object)
-    const defaultSede = sedes.find(s => s.id === prevSede?.id) || sedes[0] || null;
+    const defaultSede = normalizedSedes.find(s => s.id === prevSede?.id) || normalizedSedes[0] || null;
 
     set({
       accessToken: access,
       refreshToken: refresh,
-      user,
-      sedes,
+      user: userWithSedes,
+      sedes: normalizedSedes,
       sedeActiva: defaultSede,
       isAuthenticated: true,
       isLoading: false,
@@ -48,7 +58,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ accessToken: access });
   },
 
-  setSedeActiva: (sede: Sede) => {
+  setSedeActiva: (sede: SedeAsignada) => {
     set({ sedeActiva: sede });
   },
 

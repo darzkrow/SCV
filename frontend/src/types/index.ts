@@ -1,6 +1,8 @@
 // Tipos globales del Frontend SCGV
 
-export type RolGlobal = 'super_admin' | 'admin_sede' | 'recepcion' | 'seguridad' | 'auditor' | 'anfitrion';
+export type RolGlobal = 'super_admin' | 'auditor_global' | 'por_sede';
+
+export type RolSede = 'admin_sede' | 'recepcion' | 'seguridad' | 'auditor_local' | 'anfitrion';
 
 export interface Usuario {
   id: string;
@@ -8,13 +10,28 @@ export interface Usuario {
   email: string;
   nombre_completo?: string;
   rol_global: RolGlobal;
+  departamento?: string | null;
+  departamento_id?: string | null;
+  departamento_codigo?: string | null;
+  departamento_nombre?: string | null;
   is_active: boolean;
+  is_staff?: boolean;
+  creado_en?: string;
+  organizacion?: string;
+  sedes_asignadas?: UsuarioSede[];
+  sedes_count?: number;
 }
 
 export interface Sede {
   id: string;
   codigo: string;
   nombre: string;
+  tipo_sede?: 'PRINCIPAL' | 'SUCURSAL';
+  sede_principal?: string | null;
+  sede_principal_codigo?: string | null;
+  sede_principal_nombre?: string | null;
+  prefijo_carnet?: string;
+  sucursales_count?: number;
   direccion?: string;
   ciudad?: string;
   estado?: string;
@@ -22,11 +39,19 @@ export interface Sede {
   activa: boolean;
 }
 
+/**
+ * Sede asignada a un usuario - matches API response from CustomTokenObtainPairSerializer
+ * API returns: { id, codigo, nombre, rol } directly (not nested)
+ */
 export interface SedeAsignada {
   id: string;
-  sede: Sede;
-  rol: RolGlobal;
-  es_sede_principal: boolean;
+  codigo: string;
+  nombre: string;
+  tipo_sede?: 'PRINCIPAL' | 'SUCURSAL';
+  sede_principal_id?: string | null;
+  prefijo_carnet?: string;
+  rol: RolSede;
+  es_sede_principal?: boolean;
 }
 
 export interface AuthTokens {
@@ -38,7 +63,7 @@ export interface LoginResponse {
   access: string;
   refresh: string;
   user: Usuario;
-  sedes: Sede[];
+  sedes: SedeAsignada[];
 }
 
 export interface TokenRefreshResponse {
@@ -58,6 +83,19 @@ export interface Visitante {
   telefono_e164: string;
   foto_actualizada_en?: string;
   consentimiento_datos: boolean;
+  visitas_totales?: number;
+  ultima_visita?: string | null;
+  consentimiento?: boolean;
+  bloqueado?: boolean;
+  ultima_sede_id?: string | null;
+  ultima_sede_codigo?: string | null;
+  ultima_sede_nombre?: string | null;
+  ultimo_departamento_id?: string | null;
+  ultimo_departamento_nombre?: string | null;
+  ultimo_departamento_codigo?: string | null;
+  ultimo_anfitrion?: string | null;
+  ultimo_estado?: EstadoVisita | null;
+  ultimo_carnet?: string | null;
 }
 
 export type EstadoVisita = 
@@ -72,14 +110,25 @@ export type TipoIngreso = 'PEATONAL' | 'VEHICULAR' | 'ACOMPAÑADO';
 export interface Visita {
   id: string;
   codigo_visita: string;
-  visitante: Visitante;
+  visitante?: Visitante;
+  visitante_nombre?: string;
+  visitante_dni?: string;
+  visitante_tipo_documento?: string;
   sede: string;
-  departamento: {
+  sede_codigo?: string;
+  sede_nombre?: string;
+  departamento: string | {
     id: string;
     nombre: string;
-    codigo: string;
+    codigo?: string;
   };
+  departamento_nombre?: string;
+  departamento_codigo?: string;
   anfitrion_nombre: string;
+  motivo_categoria?: string;
+  empresa_procedencia?: string;
+  familiar_de_empleado?: string;
+  parentesco?: string;
   fecha_cita: string;
   hora_cita_estimada?: string;
   hora_entrada?: string;
@@ -99,6 +148,7 @@ export interface Visita {
 export type EstadoCarnet = 
   | 'DISPONIBLE' 
   | 'ASIGNADO' 
+  | 'VIP_PERMANENTE'
   | 'EXTRAVIADO' 
   | 'DAÑADO' 
   | 'RETENIDO';
@@ -160,6 +210,22 @@ export interface EntradaNovedad {
   entry_hash: string;
 }
 
+export interface TurnoGuardia {
+  id: string;
+  numero_folio: string;
+  turno: string;
+  turno_display: string;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin: string | null;
+  guardia_relevo_nombre: string;
+  supervisor_cierre_nombre: string | null;
+  is_closed: boolean;
+  seal_hash: string | null;
+  total_entradas: number;
+  created_at: string;
+}
+
 // ==========================================
 // Branding y Temas (from branding.ts)
 // ==========================================
@@ -188,4 +254,122 @@ export interface PaginatedResponse<T> {
   next: string | null;
   previous: string | null;
   results: T[];
+}
+
+// Formato de paginación personalizado usado por el backend SCGV
+export interface PaginatedResponseCustom<T> {
+  data: T[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total: number;
+    total_pages: number;
+  };
+}
+
+// ==============================================================================
+// MÓDULO USUARIOS Y ROLES
+// ==============================================================================
+
+export interface UsuarioSede {
+  id: string;
+  usuario: string;
+  usuario_username: string;
+  usuario_nombre: string;
+  sede: string;
+  sede_codigo: string;
+  sede_nombre: string;
+  rol: RolSede;
+  creado_en?: string;
+}
+
+export interface UsuarioCreate {
+  username: string;
+  email: string;
+  nombre_completo: string;
+  rol_global: string;
+  departamento?: string | null;
+  password: string;
+  sedes?: Array<{ sede_id: string; rol: string }>;
+}
+
+export interface UsuarioUpdate {
+  email?: string;
+  nombre_completo?: string;
+  rol_global?: string;
+  departamento?: string | null;
+  is_active?: boolean;
+  is_staff?: boolean;
+  sedes?: Array<{ sede_id: string; rol: string }>;
+}
+
+// ==============================================================================
+// CONFIGURACIÓN SEDE
+// ==============================================================================
+
+export interface ConfiguracionSede {
+  id: string;
+  clave: string;
+  valor: any;
+  descripcion?: string;
+  actualizado_en: string;
+}
+
+// ==============================================================================
+// DEPARTAMENTOS
+// ==============================================================================
+
+export interface Departamento {
+  id: string;
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+  sede?: string;
+}
+
+// ==============================================================================
+// ORGANIZACIÓN
+// ==============================================================================
+
+export interface Organizacion {
+  id: string;
+  nombre: string;
+  rif: string;
+  activa: boolean;
+  creado_en: string;
+  actualizado_en: string;
+}
+
+export interface OrganizacionConfig {
+  nombre_corto: string;
+  nombre_completo: string;
+  logo_url: string;
+  favicon_url: string;
+  color_primario: string;
+  color_secundario: string;
+  color_acento: string;
+  color_fondo: string;
+  color_texto: string;
+  fuente_url: string;
+  dominio_personalizado: string;
+  subdominio_default: string;
+  pais_codigo_iso: string;
+  zona_horaria_default: string;
+  formato_hora_12h: boolean;
+  idiomas_soportados: string[];
+  idioma_default: string;
+  tipos_documento_validos: Record<string, string>;
+  regex_documento_por_tipo: Record<string, string>;
+  prefijos_telefono_permitidos: string[];
+  retencion_fotos_dias: number;
+  retencion_visitas_dias: number;
+  retencion_auditoria_dias: number;
+  retencion_novedades_dias: number;
+  anonimizar_despues_retencion: boolean;
+  max_visitas_dia_por_sede: number;
+  max_carnets_por_sede: number;
+  tiempo_gracia_alerta_minutos: number;
+  max_intentos_whatsapp: number;
+  webhook_urls: Record<string, string>;
+  api_keys_externas: Record<string, string>;
 }

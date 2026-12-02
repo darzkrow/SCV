@@ -5,7 +5,9 @@
     "fields": {
       "nombre": "Presidencia Hidroven",
       "rif": "J-12345678-9",
-      "activa": true
+      "activa": true,
+      "creado_en": "2024-01-01T00:00:00Z",
+      "actualizado_en": "2024-01-01T00:00:00Z"
     }
   },
   {
@@ -98,36 +100,6 @@
       "codigo": "SEC-LARA",
       "nombre": "Seguridad Lara",
       "activo": true
-    }
-  },
-  {
-    "model": "auth.user",
-    "pk": "99999999-9999-9999-9999-999999999999",
-    "fields": {
-      "username": "guardia1",
-      "email": "guardia1@example.com",
-      "is_active": true,
-      "first_name": "Carlos",
-      "last_name": "Gómez",
-      "password": "pbkdf2_sha256$260000$dummyhash$dummyhashvalue",
-      "rol_global": "guardia",
-      "sedes_asignadas": ["11111111-1111-1111-1111-111111111111"]
-    }
-  },
-  {
-    "model": "auth.user",
-    "pk": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-    "fields": {
-      "username": "admin",
-      "email": "admin@example.com",
-      "is_active": true,
-      "first_name": "Admin",
-      "last_name": "User",
-      "password": "pbkdf2_sha256$260000$dummyhash$dummyhashvalue",
-      "rol_global": "admin",
-      "is_staff": true,
-      "is_superuser": true,
-      "sedes_asignadas": []
     }
   }
 ]
