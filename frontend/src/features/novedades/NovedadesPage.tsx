@@ -725,133 +725,36 @@ export const NovedadesPage: React.FC = () => {
       </div>
 
       {/* Banner: Guardia en Turno Ahora */}
-      <Card className="p-4 border-l-4" style={{ borderColor: 'var(--color-border)', borderLeftColor: 'var(--color-primary)' }}>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="p-2 rounded-xl" style={{ backgroundColor: 'var(--color-surface)' }}>
+      <Card className="p-4 border-l-4 space-y-3" style={{ borderColor: 'var(--color-border)', borderLeftColor: 'var(--color-primary)' }}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--color-border)' }}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-xl shrink-0" style={{ backgroundColor: 'var(--color-surface)' }}>
               <Users className="w-5 h-5" style={{ color: 'var(--color-primary)' }} />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
-                  Guardia en Turno Ahora
-                </span>
-                {enTurno && (
-                  <Badge variant="info" size="sm">
-                    {enTurno.turno_actual_display} · {formatDate(enTurno.fecha)}
-                  </Badge>
-                )}
-              </div>
-              {enTurno?.puestos_cobertura && enTurno.puestos_cobertura.length > 0 ? (
-                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {enTurno.puestos_cobertura.map((p) => {
-                    const g = p.guardia_actual;
-                    return (
-                      <div
-                        key={p.id}
-                        className="p-2.5 rounded-xl border text-xs flex flex-col justify-between gap-1.5"
-                        style={{
-                          backgroundColor: 'var(--color-surface)',
-                          borderColor: g ? 'var(--color-border)' : '#fcd34d',
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-1.5">
-                          <span className="font-bold flex items-center gap-1" style={{ color: 'var(--color-text-primary)' }}>
-                            <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--color-primary)' }} />
-                            {p.nombre}
-                          </span>
-                          <Badge variant={g ? 'success' : 'warning'} size="sm">
-                            {g ? 'Cubierto' : 'Sin asignar'}
-                          </Badge>
-                        </div>
-
-                        {g ? (
-                          <div className="space-y-1">
-                            <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                              {g.guardia_nombre}
-                            </div>
-                            <div className="flex items-center justify-between gap-2">
-                              <a
-                                href={`tel:${g.guardia_telefono}`}
-                                className="inline-flex items-center gap-1 font-mono font-semibold hover:underline"
-                                style={{ color: 'var(--color-primary)' }}
-                              >
-                                <Phone className="w-3 h-3" /> {g.guardia_telefono}
-                              </a>
-                              {canCreateNovedad && currentTurno && !currentTurno.is_closed && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setUbicacion(p.nombre);
-                                    setReportaModo('vigilante');
-                                    setReportadoPorNombre(g.guardia_nombre);
-                                    setReportadoPorDni(g.guardia_dni || '');
-                                    setIsModalOpen(true);
-                                  }}
-                                  className="px-2 py-0.5 rounded-md font-semibold text-[11px] border hover:opacity-80"
-                                  style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
-                                >
-                                  + Novedad
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
-                            <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                              Sin guardia en este turno
-                            </span>
-                            {canCreateNovedad && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCronoPuestoAreaId(p.id);
-                                  setCronoPuesto(p.nombre);
-                                  setIsCronogramaModalOpen(true);
-                                }}
-                                className="px-2 py-0.5 rounded-md font-semibold text-[11px] border hover:opacity-80"
-                                style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
-                              >
-                                + Asignar
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : enTurno && enTurno.en_turno_ahora.length > 0 ? (
-                <div className="mt-1.5 flex flex-wrap gap-3">
-                  {enTurno.en_turno_ahora.map((g) => (
-                    <div
-                      key={g.id}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs"
-                      style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-                    >
-                      <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
-                        {g.guardia_nombre}
-                      </span>
-                      <span style={{ color: 'var(--color-text-tertiary)' }}>({g.puesto})</span>
-                      <a
-                        href={`tel:${g.guardia_telefono}`}
-                        className="inline-flex items-center gap-1 font-mono font-semibold hover:underline"
-                        style={{ color: 'var(--color-primary)' }}
-                      >
-                        <Phone className="w-3 h-3" /> {g.guardia_telefono}
-                      </a>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                  No hay guardias asignados en el cronograma para este turno.
-                </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
+                Guardia en Turno Ahora
+              </span>
+              {enTurno && (
+                <Badge variant="info" size="sm">
+                  {enTurno.turno_actual_display} · {formatDate(enTurno.fecha)}
+                </Badge>
+              )}
+              {enTurno?.puestos_cobertura && enTurno.puestos_cobertura.length > 0 && (
+                <Badge
+                  variant={
+                    enTurno.puestos_cobertura.every((p) => p.guardia_actual) ? 'success' : 'warning'
+                  }
+                  size="sm"
+                >
+                  {enTurno.puestos_cobertura.filter((p) => p.guardia_actual).length}/
+                  {enTurno.puestos_cobertura.length} puestos cubiertos
+                </Badge>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <Button
               variant={activeTab === 'libro' ? 'primary' : 'secondary'}
               size="sm"
@@ -870,6 +773,117 @@ export const NovedadesPage: React.FC = () => {
             </Button>
           </div>
         </div>
+
+        {enTurno?.puestos_cobertura && enTurno.puestos_cobertura.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {enTurno.puestos_cobertura.map((p) => {
+              const g = p.guardia_actual;
+              return (
+                <div
+                  key={p.id}
+                  className="p-3.5 rounded-xl border text-xs flex flex-col justify-between gap-2.5 min-w-0 transition-shadow hover:shadow-sm"
+                  style={{
+                    backgroundColor: 'var(--color-surface)',
+                    borderColor: g ? 'var(--color-border)' : '#f59e0b',
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--color-primary)' }} />
+                      <span className="font-bold leading-snug break-words" style={{ color: 'var(--color-text-primary)' }}>
+                        {p.nombre}
+                      </span>
+                    </div>
+                    <span className="shrink-0 whitespace-nowrap">
+                      <Badge variant={g ? 'success' : 'warning'} size="sm">
+                        {g ? 'Cubierto' : 'Sin asignar'}
+                      </Badge>
+                    </span>
+                  </div>
+
+                  {g ? (
+                    <div className="space-y-2 pt-1 border-t" style={{ borderColor: 'var(--color-border)' }}>
+                      <div className="font-semibold truncate" style={{ color: 'var(--color-text-primary)' }} title={g.guardia_nombre}>
+                        {g.guardia_nombre}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <a
+                          href={`tel:${g.guardia_telefono}`}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold hover:underline whitespace-nowrap"
+                          style={{ color: 'var(--color-primary)' }}
+                        >
+                          <Phone className="w-3 h-3 shrink-0" /> {g.guardia_telefono}
+                        </a>
+                        {canCreateNovedad && currentTurno && !currentTurno.is_closed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUbicacion(p.nombre);
+                              setReportaModo('vigilante');
+                              setReportadoPorNombre(g.guardia_nombre);
+                              setReportadoPorDni(g.guardia_dni || '');
+                              setIsModalOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg font-semibold text-[11px] border hover:opacity-80 whitespace-nowrap shrink-0"
+                            style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                          >
+                            + Novedad
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: 'var(--color-border)' }}>
+                      <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                        Sin guardia en turno
+                      </span>
+                      {canCreateNovedad && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCronoPuestoAreaId(p.id);
+                            setCronoPuesto(p.nombre);
+                            setIsCronogramaModalOpen(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg font-semibold text-[11px] border hover:opacity-80 whitespace-nowrap shrink-0"
+                          style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                        >
+                          + Asignar
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : enTurno && enTurno.en_turno_ahora.length > 0 ? (
+          <div className="flex flex-wrap gap-3">
+            {enTurno.en_turno_ahora.map((g) => (
+              <div
+                key={g.id}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs"
+                style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
+              >
+                <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                  {g.guardia_nombre}
+                </span>
+                <span style={{ color: 'var(--color-text-tertiary)' }}>({g.puesto})</span>
+                <a
+                  href={`tel:${g.guardia_telefono}`}
+                  className="inline-flex items-center gap-1 font-mono font-semibold hover:underline"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  <Phone className="w-3 h-3" /> {g.guardia_telefono}
+                </a>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            No hay guardias asignados en el cronograma para este turno.
+          </p>
+        )}
       </Card>
 
       {activeTab === 'cronograma' ? (
