@@ -127,9 +127,28 @@ class Visita(SedeModelBase):
         ('MEDICA', 'Visita Médica (Familiar de Empleado)'),
     ]
 
+    ORIGENES = [
+        ('PREREGISTRO', 'Pre-registro'),
+        ('CONTINGENCIA', 'Contingencia'),
+        ('VIP_DIRECTO', 'Pase Directo VIP'),
+    ]
+
+    ROLES_VEHICULO = [
+        ('N/A', 'A Pie / N/A'),
+        ('CONDUCTOR', 'Conductor'),
+        ('ACOMPANANTE', 'Acompañante'),
+    ]
+
     codigo_visita = models.CharField(max_length=16, default=generar_codigo_visita, unique=True, verbose_name='Código de Visita')
     visitante = models.ForeignKey(Visitante, on_delete=models.RESTRICT, related_name='visitas', verbose_name='Visitante')
     departamento = models.ForeignKey('tenants.Departamento', on_delete=models.RESTRICT, related_name='visitas_recibidas')
+    sede_unidad = models.ForeignKey('tenants.SedeUnidad', on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas')
+    origen = models.CharField(max_length=20, choices=ORIGENES, default='PREREGISTRO')
+    placa_vehiculo = models.CharField(max_length=20, blank=True, default='')
+    rol_vehiculo = models.CharField(max_length=15, choices=ROLES_VEHICULO, default='N/A')
+    grupo_vehiculo_id = models.UUIDField(null=True, blank=True, db_index=True)
+    equipos_declarados = models.JSONField(default=list, blank=True)
+    creado_offline = models.BooleanField(default=False)
     anfitrion_nombre = models.CharField(max_length=120, verbose_name='Funcionario Anfitrión')
     motivo_categoria = models.CharField(max_length=15, choices=MOTIVOS_VISITA, default='PERSONAL', verbose_name='Categoría de Motivo')
     empresa = models.ForeignKey(Empresa, on_delete=models.SET_NULL, null=True, blank=True, related_name='visitas', verbose_name='Empresa Registrada')
@@ -191,3 +210,46 @@ class Vehiculo(UUIDModel):
     
     def __str__(self):
         return f"{self.placa} - {self.marca_modelo or 'Sin modelo'}"
+
+
+class SeedNacionalPadron(models.Model):
+    """Padrón/Seed Nacional cacheado en LAN para autocompletado instantáneo en contingencia."""
+    cedula = models.CharField(max_length=25, primary_key=True)
+    tipo_doc = models.CharField(max_length=5, default='V')
+    nombres = models.CharField(max_length=100)
+    apellidos = models.CharField(max_length=100)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'seed_nacional_padron'
+        verbose_name = 'Seed Nacional'
+        verbose_name_plural = 'Seed Nacional'
+
+    def __str__(self):
+        return f"{self.cedula} - {self.nombres} {self.apellidos}"
+
+
+class OutboxSyncLog(models.Model):
+    """Registro de eventos offline sincronizados desde PWAs de garita (Patrón Outbox)."""
+    ESTADOS_SYNC = [
+        ('SYNCED', 'Sincronizado'),
+        ('CONFLICT', 'Conflicto Conciliado'),
+        ('REJECTED', 'Rechazado'),
+    ]
+    evento_id = models.UUIDField(primary_key=True)
+    sede = models.ForeignKey('tenants.Sede', on_delete=models.CASCADE, related_name='outbox_logs')
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    tipo_evento = models.CharField(max_length=40)
+    payload = models.JSONField(default=dict)
+    estado_sync = models.CharField(max_length=20, choices=ESTADOS_SYNC, default='SYNCED')
+    detalle_conflicto = models.TextField(blank=True, default='')
+    timestamp_local = models.DateTimeField()
+    procesado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'outbox_sync_log'
+        verbose_name = 'Log Sync Outbox'
+        verbose_name_plural = 'Logs Sync Outbox'
+        indexes = [
+            models.Index(fields=['sede', 'procesado_en']),
+        ]

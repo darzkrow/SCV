@@ -28,6 +28,7 @@ const ICONOS: Record<string, React.ReactNode> = {
   '/dashboard': <LayoutDashboard className="w-5 h-5" />,
   '/pre-registro': <CalendarPlus className="w-4 h-4" />,
   '/recepcion': <UserCheck className="w-4 h-4" />,
+  '/garita': <UserCheck className="w-4 h-4" />,
   '/visitantes': <Users className="w-4 h-4" />,
   '/carnets': <CreditCard className="w-4 h-4" />,
   '/estacionamiento': <Car className="w-4 h-4" />,
@@ -64,7 +65,7 @@ const CATEGORIAS_SIDEBAR: SidebarCategory[] = [
     id: 'visitas',
     label: 'Control de Visitas',
     icon: <UserCheck className="w-5 h-5" />,
-    paths: ['/pre-registro', '/recepcion', '/visitantes'],
+    paths: ['/pre-registro', '/recepcion', '/garita', '/visitantes'],
   },
   {
     id: 'seguridad',
@@ -167,8 +168,7 @@ export const Sidebar: React.FC = () => {
             key={dashboardItem.path}
             to={dashboardItem.path}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                isActive ? 'text-white shadow-sm' : 'hover:bg-slate-100 hover:text-slate-900'
+              `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive ? 'text-white shadow-sm' : 'hover:bg-slate-100 hover:text-slate-900'
               }`
             }
             style={({ isActive }) => ({
@@ -194,11 +194,10 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 onClick={() => toggleCategory(group.id)}
                 aria-expanded={isOpen}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors ${
-                  hasActiveChild
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors ${hasActiveChild
                     ? 'bg-slate-100 text-slate-900'
                     : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
+                  }`}
                 style={{
                   borderRadius: 'var(--radius-lg)',
                   color: hasActiveChild ? 'var(--color-primary)' : 'var(--color-text-secondary)',
@@ -209,16 +208,14 @@ export const Sidebar: React.FC = () => {
                   <span className="truncate">{group.label}</span>
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${
-                    isOpen ? 'rotate-180' : 'rotate-0'
-                  }`}
+                  className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : 'rotate-0'
+                    }`}
                 />
               </button>
 
               <div
-                className={`grid transition-all duration-200 ease-in-out ${
-                  isOpen ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0'
-                }`}
+                className={`grid transition-all duration-200 ease-in-out ${isOpen ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0'
+                  }`}
               >
                 <div className="overflow-hidden">
                   <div
@@ -230,10 +227,9 @@ export const Sidebar: React.FC = () => {
                         key={item.path}
                         to={item.path}
                         className={({ isActive }) =>
-                          `flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                            isActive
-                              ? 'text-white shadow-sm'
-                              : 'hover:bg-slate-100 hover:text-slate-900'
+                          `flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${isActive
+                            ? 'text-white shadow-sm'
+                            : 'hover:bg-slate-100 hover:text-slate-900'
                           }`
                         }
                         style={({ isActive }) => ({

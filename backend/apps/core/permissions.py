@@ -284,3 +284,97 @@ def require_permissions(*perms: str):
             return user_has_permission(request.user, list(perms), sede_id=sede_id)
 
     return _RequirePermissions
+
+
+def get_descendant_sede_ids(sede_id: str) -> list[str]:
+    """
+    Retorna la lista de sede_id incluyendo la sede raíz y todas sus sub-sedes hijas
+    (por sede_principal_id), cacheada en Redis por 1 hora.
+    """
+    from django.core.cache import cache
+    from apps.tenants.models import Sede
+
+    cache_key = f"territorio:sede_tree:{sede_id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    result: list[str] = []
+    queue = [str(sede_id)]
+    seen: set[str] = set()
+    while queue:
+        curr = queue.pop(0)
+        if curr in seen:
+            continue
+        seen.add(curr)
+        result.append(curr)
+        children = list(
+            Sede.objects.filter(sede_principal_id=curr, activa=True).values_list('id', flat=True)
+        )
+        for ch in children:
+            ch_s = str(ch)
+            if ch_s not in seen:
+                queue.append(ch_s)
+
+    cache.set(cache_key, result, timeout=3600)
+    return result
+
+
+def resolve_user_scope(user, sede_id: str | None = None) -> dict:
+    """
+    Resuelve el alcance efectivo (GLOBAL, ESTADO, SEDE, AREA_FUNCIONAL, OFICINA_LOCAL)
+    para el usuario y sede/contexto activo.
+    """
+    if not user or not getattr(user, 'is_authenticated', False):
+        return {'tipo_alcance': 'NONE'}
+    if user.rol_global in ('super_admin', 'auditor_global'):
+        return {'tipo_alcance': 'GLOBAL'}
+
+    qs = user.sedes_asignadas.select_related('sede', 'area', 'sede_unidad').filter(sede__activa=True)
+    asig = qs.filter(sede_id=sede_id).first() if sede_id else qs.first()
+    if not asig:
+        return {'tipo_alcance': 'NONE'}
+
+    alcance = getattr(asig, 'tipo_alcance', 'SEDE') or 'SEDE'
+    if alcance == 'GLOBAL':
+        return {'tipo_alcance': 'GLOBAL'}
+    if alcance == 'ESTADO':
+        return {
+            'tipo_alcance': 'ESTADO',
+            'estado': asig.estado_alcance or asig.sede.estado,
+        }
+    if alcance == 'AREA_FUNCIONAL' and asig.area_id:
+        return {
+            'tipo_alcance': 'AREA_FUNCIONAL',
+            'area_id': str(asig.area_id),
+        }
+    if alcance == 'OFICINA_LOCAL' and asig.sede_unidad_id:
+        return {
+            'tipo_alcance': 'OFICINA_LOCAL',
+            'sede_unidad_id': str(asig.sede_unidad_id),
+        }
+    return {
+        'tipo_alcance': 'SEDE',
+        'sede_ids': get_descendant_sede_ids(str(asig.sede_id)),
+    }
+
+
+def apply_scope_filter(qs, user, sede_id: str | None = None, sede_field: str = 'sede_id', unidad_field: str = 'sede_unidad_id'):
+    """Inyecta el filtro de alcance territorial/funcional sobre un QuerySet."""
+    scope = resolve_user_scope(user, sede_id=sede_id)
+    tipo = scope['tipo_alcance']
+    if tipo == 'GLOBAL':
+        return qs
+    if tipo == 'NONE':
+        return qs.none()
+    if tipo == 'ESTADO':
+        sede_rel = sede_field[:-3] if sede_field.endswith('_id') else sede_field
+        return qs.filter(**{f"{sede_rel}__estado": scope['estado']})
+    if tipo == 'SEDE':
+        return qs.filter(**{f"{sede_field}__in": scope['sede_ids']})
+    if tipo == 'AREA_FUNCIONAL':
+        unidad_rel = unidad_field[:-3] if unidad_field.endswith('_id') else unidad_field
+        return qs.filter(**{f"{unidad_rel}__area_id": scope['area_id']})
+    if tipo == 'OFICINA_LOCAL':
+        return qs.filter(**{unidad_field: scope['sede_unidad_id']})
+    return qs.none()

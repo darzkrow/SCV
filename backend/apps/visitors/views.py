@@ -112,15 +112,18 @@ def cancelar_alerta_carnet(visita):
         # Como no tenemos el payload exacto, hacemos un scan y removemos por visita_id
         # En producción, se recomienda guardar el payload exacto o usar una estructura distinta
         miembros = r.zrange(key, 0, -1)
-        for miembro in miembros:
-            try:
-                data = json.loads(miembro)
-                if data.get('visita_id') == str(visita.id):
-                    r.zrem(key, miembro)
-                    logger.info(f"Alerta cancelada para visita {visita.codigo_visita}")
-                    break
-            except Exception:
-                continue
+        if isinstance(miembros, list):
+            for miembro in miembros:
+                if not isinstance(miembro, (bytes, str)):
+                    continue
+                try:
+                    data = json.loads(miembro)
+                    if data.get('visita_id') == str(visita.id):
+                        r.zrem(key, miembro)
+                        logger.info(f"Alerta cancelada para visita {visita.codigo_visita}")
+                        break
+                except Exception:
+                    continue
         
         # Métricas: actualizar alertas programadas
         update_alertas_programadas(str(visita.sede_id), r.zcard(key))
@@ -339,6 +342,8 @@ class CheckInView(APIView):
                     'foto_actualizada_en': visitante.foto_actualizada_en.isoformat() if visitante.foto_actualizada_en else None,
                 }
                 foto_file = request.FILES.get('foto')
+                storage_path: str | None = None
+                foto_hash: str | None = None
                 if foto_file:
                     storage_path, foto_hash = sanitizar_y_cifrar_foto(foto_file, str(visitante.id))
                     visitante.foto_storage_path = storage_path
@@ -775,8 +780,20 @@ class VisitaListView(APIView):
             qs = qs.filter(fecha_cita=fecha_cita)
         
         # Paginación
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        try:
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 50))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Parámetros de paginación inválidos.", "details": []}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if page < 1 or page_size < 1:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Los parámetros page y page_size deben ser mayores o iguales a 1.", "details": []}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        page_size = min(page_size, 200)
         start = (page - 1) * page_size
         end = start + page_size
         
@@ -814,8 +831,20 @@ class VisitanteListView(APIView):
             )
         
         # Paginación
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        try:
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 50))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Parámetros de paginación inválidos.", "details": []}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if page < 1 or page_size < 1:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Los parámetros page y page_size deben ser mayores o iguales a 1.", "details": []}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        page_size = min(page_size, 200)
         start = (page - 1) * page_size
         end = start + page_size
         
@@ -900,8 +929,20 @@ class VisitaVisitanteListView(APIView):
         )
         
         # Paginación
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        try:
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 50))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Parámetros de paginación inválidos.", "details": []}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if page < 1 or page_size < 1:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Los parámetros page y page_size deben ser mayores o iguales a 1.", "details": []}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        page_size = min(page_size, 200)
         start = (page - 1) * page_size
         end = start + page_size
         
@@ -1025,8 +1066,14 @@ def _serialize_vip(visitante, sede_id):
 
 
 def _resolve_carnet_for_vip(sede_id, carnet_id=None, carnet_numero=None):
+    import uuid as _uuid
+    from rest_framework.exceptions import ValidationError as DRFValidationError
     if carnet_id:
-        return Carnet.objects.filter(id=carnet_id, sede_id=sede_id, activo=True).first()
+        try:
+            parsed_id = _uuid.UUID(str(carnet_id))
+        except (ValueError, TypeError):
+            raise DRFValidationError({"carnet_id": ["El identificador del carnet no es un UUID válido."]})
+        return Carnet.objects.filter(id=parsed_id, sede_id=sede_id, activo=True).first()
     if carnet_numero:
         raw = str(carnet_numero).strip().upper()
         c = Carnet.objects.filter(sede_id=sede_id, numero__iexact=raw, activo=True).first()
@@ -1132,6 +1179,9 @@ class AutoridadVIPListCreateView(APIView):
 
                 return Response({"data": _serialize_vip(visitante, sede_id)}, status=status.HTTP_201_CREATED)
         except Exception as e:
+            from rest_framework.exceptions import ValidationError as DRFValidationError
+            if isinstance(e, DRFValidationError):
+                raise
             logger.exception(f"Error creando autoridad VIP: {e}")
             return Response({
                 "error": {"code": "INTERNAL_ERROR", "message": str(e)}
@@ -1258,6 +1308,12 @@ class AutoridadVIPIngresoDirectoView(APIView):
 
         now = timezone.now()
         with transaction.atomic():
+            visitante = Visitante.objects.select_for_update().get(id=visitante.id)
+            if Visita.objects.filter(visitante=visitante, sede_id=sede_id, estado='EN_INSTALACIONES').exists():
+                return Response({
+                    "error": {"code": "ALREADY_INSIDE", "message": f"{visitante.nombre_completo} ya tiene un ingreso activo en esta sede."}
+                }, status=status.HTTP_409_CONFLICT)
+
             if carnet.estado == 'DISPONIBLE':
                 carnet.estado = 'ASIGNADO'
                 carnet.save(update_fields=['estado', 'actualizado_en'])

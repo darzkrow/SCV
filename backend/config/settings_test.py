@@ -96,4 +96,5 @@ INSTALLED_APPS = [
     'apps.audit.apps.AuditConfig',
     'apps.branding.apps.BrandingConfig',
     'apps.novedades.apps.NovedadesConfig',
+    'apps.notifications',
 ]

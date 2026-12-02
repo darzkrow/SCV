@@ -9,6 +9,7 @@ import tempfile
 import os
 from django.db import connection
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.http import JsonResponse
 import logging
@@ -132,7 +133,7 @@ def check_storage() -> dict:
     
     try:
         # Write test
-        path = default_storage.save(test_filename, test_content)
+        path = default_storage.save(test_filename, ContentFile(test_content.encode('utf-8')))
         
         # Read test
         read_content = default_storage.open(path).read()
@@ -244,12 +245,12 @@ def comprehensive_health_check(request) -> JsonResponse:
         'rust_worker': check_rust_worker(),
     }
     
-    # Determine overall status
-    statuses = [check['status'] for check in checks.values()]
+    # Determine overall status (ignore optional skipped checks)
+    active_statuses = [check['status'] for check in checks.values() if check['status'] != 'skipped']
     
-    if all(s == 'healthy' for s in statuses):
+    if all(s == 'healthy' for s in active_statuses):
         overall_status = 'healthy'
-    elif any(s == 'unhealthy' for s in statuses):
+    elif any(s == 'unhealthy' for s in active_statuses):
         overall_status = 'unhealthy'
     else:
         overall_status = 'degraded'

@@ -73,3 +73,59 @@ class NotificationConfigView(APIView):
             'alerts_enabled': alerts_enabled,
             'sms_provider': sms_provider,
         })
+
+
+class PushVapidKeyView(APIView):
+    """GET /api/sedes/{sede_id}/notificaciones/push/vapid-key/ -> Retorna llave pública VAPID."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver', 'notificaciones.ver']}
+
+    def get(self, request, sede_id=None):
+        from .webpush import get_vapid_public_key
+        return Response({"data": {"public_key": get_vapid_public_key()}})
+
+
+class PushSubscribeView(APIView):
+    """POST /api/sedes/{sede_id}/notificaciones/push/subscribe/ -> Registra suscripción Push."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.ver', 'notificaciones.ver']}
+
+    def post(self, request, sede_id=None):
+        from .models import PushSuscripcion
+        endpoint = (request.data.get('endpoint') or '').strip()
+        keys = request.data.get('keys') or {}
+        p256dh = (keys.get('p256dh') or request.data.get('p256dh') or '').strip()
+        auth = (keys.get('auth') or request.data.get('auth') or '').strip()
+        if not endpoint or not p256dh or not auth:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "endpoint, p256dh y auth son obligatorios."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        sub, _ = PushSuscripcion.objects.update_or_create(
+            endpoint=endpoint,
+            defaults={
+                'usuario': request.user,
+                'sede_id': sede_id,
+                'sede_unidad_id': request.data.get('sede_unidad_id') or None,
+                'p256dh': p256dh,
+                'auth': auth,
+                'es_garita': bool(request.data.get('es_garita', False)),
+                'activa': True,
+            },
+        )
+        return Response({"data": {"id": str(sub.id), "activa": sub.activa}}, status=status.HTTP_201_CREATED)
+
+
+class PushUnsubscribeView(APIView):
+    """POST /api/sedes/{sede_id}/notificaciones/push/unsubscribe/ -> Desactiva suscripción Push."""
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.ver', 'notificaciones.ver']}
+
+    def post(self, request, sede_id=None):
+        from .models import PushSuscripcion
+        endpoint = (request.data.get('endpoint') or '').strip()
+        if not endpoint:
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": "endpoint requerido."}}, status=400)
+        updated = PushSuscripcion.objects.filter(endpoint=endpoint, usuario=request.user).update(activa=False)
+        return Response({"data": {"desactivadas": updated}})

@@ -3,7 +3,7 @@ TurnoService - Lógica de negocio para gestión de turnos de guardia.
 Idempotente, thread-safe, con validaciones de integridad.
 """
 import logging
-from django.db import transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 from django.conf import settings
 from apps.novedades.models import TurnoGuardia, EntradaNovedad
@@ -72,7 +72,7 @@ class TurnoService:
     
     @classmethod
     @transaction.atomic
-    def abrir_turno(cls, sede_id: str, guardia_id: str, turno: str = None, 
+    def abrir_turno(cls, sede_id: str, guardia_id: str, turno: str | None = None,
                     fecha=None, observaciones: str = '') -> TurnoGuardia:
         """
         Abre un nuevo turno de guardia de forma idempotente.
@@ -142,9 +142,8 @@ class TurnoService:
                 
                 return nuevo_turno
                 
-        except TurnoGuardia.DoesNotExist:
-            # No debería pasar, pero por si acaso
-            raise ConflictError("Error de concurrencia al abrir turno")
+        except (TurnoGuardia.DoesNotExist, OperationalError, IntegrityError):
+            raise ConflictError("Otro usuario está abriendo o cerrando un turno simultáneamente. Intente de nuevo.")
     
     @classmethod
     @transaction.atomic

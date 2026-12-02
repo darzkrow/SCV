@@ -15,6 +15,13 @@ from .views import (
     AutoridadVIPIngresoDirectoView,
     AutoridadVIPSalidaDirectaView,
 )
+from .views_garita import (
+    SeedNacionalLookupView,
+    GaritaBundleView,
+    OutboxSyncView,
+    SalidaGrupalView,
+    KpisResumenView,
+)
 
 urlpatterns = [
     # Catálogo normalizado de empresas procedentes
@@ -48,4 +55,11 @@ urlpatterns = [
     path('vip/<uuid:id>/', AutoridadVIPDetailView.as_view(), name='vip-detail'),
     path('vip/<uuid:id>/ingreso-directo/', AutoridadVIPIngresoDirectoView.as_view(), name='vip-ingreso-directo'),
     path('vip/<uuid:id>/salida-directa/', AutoridadVIPSalidaDirectaView.as_view(), name='vip-salida-directa'),
+
+    # Garita Offline-First (10s Entrada / 3-5s Salida), Seed Nacional, Outbox Sync y KPIs
+    path('seed-nacional/<str:cedula>/', SeedNacionalLookupView.as_view(), name='seed-nacional-lookup'),
+    path('garita/bundle/', GaritaBundleView.as_view(), name='garita-bundle'),
+    path('sync/outbox/', OutboxSyncView.as_view(), name='garita-outbox-sync'),
+    path('visitas/salida-grupal/', SalidaGrupalView.as_view(), name='visitas-salida-grupal'),
+    path('kpis/resumen/', KpisResumenView.as_view(), name='kpis-resumen'),
 ]

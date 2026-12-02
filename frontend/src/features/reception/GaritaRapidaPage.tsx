@@ -1,0 +1,638 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useAuthStore } from '../../stores/authStore';
+import { Button, Card, Badge, Input } from '../../design-system';
+import {
+  Zap,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  CheckCircle,
+  AlertTriangle,
+  ShieldAlert,
+  Car,
+  UserPlus,
+  LogOut,
+  CreditCard,
+  Laptop,
+  Search,
+} from 'lucide-react';
+import {
+  getGaritaBundle,
+  lookupSeedNacional,
+  type GaritaCarnet,
+  type GaritaPreRegistro,
+  type GaritaSedeUnidad,
+  type GaritaVisitaActiva,
+  type SeedNacionalRecord,
+} from '../../api/garita';
+import {
+  deleteStoreItem,
+  enqueueOutboxEvent,
+  flushOutbox,
+  loadLocalBundle,
+  putStoreItem,
+  saveGaritaBundle,
+  type OutboxQueueItem,
+} from '../../services/garitaDb';
+
+function normalizeCedula(raw: string): string {
+  const clean = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (!clean) return '';
+  if (/^[VEJGP]-\d+/.test(clean)) return clean;
+  const digits = clean.replace(/\D/g, '');
+  return digits ? `V-${digits}` : clean;
+}
+
+export const GaritaRapidaPage: React.FC = () => {
+  const { sedeActiva } = useAuthStore();
+  const sedeId = sedeActiva?.id || '';
+
+  const scanInputRef = useRef<HTMLInputElement>(null);
+  const [scanValue, setScanValue] = useState('');
+  const [online, setOnline] = useState<boolean>(navigator.onLine);
+  const [syncing, setSyncing] = useState(false);
+
+  // Estado local (IndexedDB)
+  const [preRegistros, setPreRegistros] = useState<GaritaPreRegistro[]>([]);
+  const [visitasActivas, setVisitasActivas] = useState<GaritaVisitaActiva[]>([]);
+  const [carnets, setCarnets] = useState<GaritaCarnet[]>([]);
+  const [unidades, setUnidades] = useState<GaritaSedeUnidad[]>([]);
+  const [departamentos, setDepartamentos] = useState<Array<{ id: string; sede_id: string; nombre: string }>>([]);
+  const [seedLocal, setSeedLocal] = useState<SeedNacionalRecord[]>([]);
+  const [outbox, setOutbox] = useState<OutboxQueueItem[]>([]);
+
+  // Estado de operación 10s / 3-5s
+  const [mode, setMode] = useState<'IDLE' | 'ENTRADA' | 'SALIDA'>('IDLE');
+  const [semaforo, setSemaforo] = useState<'VERDE' | 'AMARILLO' | 'ROJO' | null>(null);
+  const [mensajeEstado, setMensajeEstado] = useState('');
+
+  // Campos de Entrada
+  const [cedula, setCedula] = useState('');
+  const [nombreCompleto, setNombreCompleto] = useState('');
+  const [selectedUnidadId, setSelectedUnidadId] = useState('');
+  const [selectedDeptoId, setSelectedDeptoId] = useState('');
+  const [anfitrionNombre, setAnfitrionNombre] = useState('');
+  const [motivo, setMotivo] = useState<'EMPRESA' | 'PERSONAL' | 'MEDICA'>('PERSONAL');
+  const [selectedCarnetId, setSelectedCarnetId] = useState('');
+  const [placaVehiculo, setPlacaVehiculo] = useState('');
+  const [rolVehiculo, setRolVehiculo] = useState<'N/A' | 'CONDUCTOR' | 'ACOMPANANTE'>('N/A');
+  const [grupoVehiculoId, setGrupoVehiculoId] = useState<string | null>(null);
+  const [equiposActivos, setEquiposActivos] = useState(false);
+  const [equiposTexto, setEquiposTexto] = useState('');
+  const [origenEntrada, setOrigenEntrada] = useState<'PREREGISTRO' | 'CONTINGENCIA'>('CONTINGENCIA');
+
+  // Campos de Salida (3-5s)
+  const [salidaTargets, setSalidaTargets] = useState<GaritaVisitaActiva[]>([]);
+  const [selectedSalidaIds, setSelectedSalidaIds] = useState<string[]>([]);
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const notify = (type: 'ok' | 'err', text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const refreshLocalState = useCallback(async () => {
+    try {
+      const local = await loadLocalBundle();
+      setPreRegistros(local.pre_registros);
+      setVisitasActivas(local.visitas_activas);
+      setCarnets(local.carnets);
+      setUnidades(local.sede_unidades);
+      setDepartamentos(local.departamentos);
+      setSeedLocal(local.seed_local);
+      setOutbox(local.outbox.filter((o) => o.sede_id === sedeId));
+      if (local.departamentos.length > 0 && !selectedDeptoId) {
+        setSelectedDeptoId(local.departamentos[0].id);
+      }
+      if (local.sede_unidades.length > 0 && !selectedUnidadId) {
+        setSelectedUnidadId(local.sede_unidades[0].id);
+      }
+    } catch {
+      // Fallback silencioso si IndexedDB no está disponible en tests
+    }
+  }, [sedeId, selectedDeptoId, selectedUnidadId]);
+
+  const syncNow = useCallback(async () => {
+    if (!sedeId || !navigator.onLine) return;
+    setSyncing(true);
+    try {
+      const { synced, conflicts } = await flushOutbox(sedeId);
+      const bundle = await getGaritaBundle(sedeId);
+      await saveGaritaBundle(bundle);
+      await refreshLocalState();
+      if (synced > 0 || conflicts > 0) {
+        notify('ok', `Sincronizados: ${synced}${conflicts ? ` · Conflictos: ${conflicts}` : ''}`);
+      }
+    } catch {
+      await refreshLocalState();
+    } finally {
+      setSyncing(false);
+    }
+  }, [sedeId, refreshLocalState]);
+
+  useEffect(() => {
+    refreshLocalState();
+    if (navigator.onLine && sedeId) {
+      syncNow();
+    }
+    const onOnline = () => {
+      setOnline(true);
+      syncNow();
+    };
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [sedeId, syncNow, refreshLocalState]);
+
+  useEffect(() => {
+    scanInputRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        setMode('IDLE');
+        setScanValue('');
+        scanInputRef.current?.focus();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        setMode('SALIDA');
+        scanInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const resetFormToIdle = () => {
+    setMode('IDLE');
+    setSemaforo(null);
+    setMensajeEstado('');
+    setScanValue('');
+    setCedula('');
+    setNombreCompleto('');
+    setSelectedCarnetId('');
+    setPlacaVehiculo('');
+    setRolVehiculo('N/A');
+    setGrupoVehiculoId(null);
+    setEquiposActivos(false);
+    setEquiposTexto('');
+    setSalidaTargets([]);
+    setSelectedSalidaIds([]);
+    setTimeout(() => scanInputRef.current?.focus(), 50);
+  };
+
+  const handleOmnicanalLookup = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const q = scanValue.trim();
+    if (!q) return;
+    const upper = q.toUpperCase();
+    const normCed = normalizeCedula(q);
+
+    // 1. Verificar si corresponde a una SALIDA (por carnet, placa, código o visita activa)
+    const matchByCarnetOrPlaca = visitasActivas.filter(
+      (v) =>
+        (v.carnet_numero && v.carnet_numero.toUpperCase() === upper) ||
+        (v.placa_vehiculo && v.placa_vehiculo.toUpperCase() === upper) ||
+        v.codigo_visita.toUpperCase() === upper ||
+        v.cedula.toUpperCase() === normCed
+    );
+
+    if (matchByCarnetOrPlaca.length > 0) {
+      const first = matchByCarnetOrPlaca[0];
+      let grupo = matchByCarnetOrPlaca;
+      if (first.grupo_vehiculo_id) {
+        grupo = visitasActivas.filter((v) => v.grupo_vehiculo_id === first.grupo_vehiculo_id);
+      }
+      setSalidaTargets(grupo);
+      setSelectedSalidaIds(grupo.map((g) => g.id));
+      setMode('SALIDA');
+      setSemaforo('ROJO');
+      setMensajeEstado(
+        grupo.length > 1
+          ? `Vehículo con ${grupo.length} ocupantes activos (${first.placa_vehiculo}). Confirme salida grupal.`
+          : `Visita activa detectada (${first.nombre_completo}). Listo para salida rápida.`
+      );
+      return;
+    }
+
+    // 2. Cascada de ENTRADA: Buscar Pre-registro en IndexedDB (Verde)
+    const pre = preRegistros.find(
+      (p) => p.cedula.toUpperCase() === normCed || p.codigo_visita.toUpperCase() === upper
+    );
+    if (pre) {
+      setMode('ENTRADA');
+      setSemaforo('VERDE');
+      setOrigenEntrada('PREREGISTRO');
+      setCedula(pre.cedula);
+      setNombreCompleto(pre.nombre_completo);
+      setSelectedDeptoId(pre.departamento_id);
+      if (pre.sede_unidad_id) setSelectedUnidadId(pre.sede_unidad_id);
+      setAnfitrionNombre(pre.anfitrion_nombre);
+      setPlacaVehiculo(pre.placa_vehiculo || '');
+      setRolVehiculo(pre.placa_vehiculo ? 'CONDUCTOR' : 'N/A');
+      setMensajeEstado('AUTORIZADO — Pre-registro encontrado en caché local.');
+      return;
+    }
+
+    // 3. Contingencia (Amarillo): Seed Nacional LAN -> Fallback IndexedDB local
+    setMode('ENTRADA');
+    setSemaforo('AMARILLO');
+    setOrigenEntrada('CONTINGENCIA');
+    setCedula(normCed);
+
+    const localSeed = seedLocal.find((s) => s.cedula.toUpperCase() === normCed);
+    if (localSeed) {
+      setNombreCompleto(localSeed.nombre_completo);
+      setMensajeEstado('CONTINGENCIA — Autocompletado desde Seed Nacional local.');
+      return;
+    }
+
+    if (navigator.onLine && sedeId) {
+      try {
+        const res = await lookupSeedNacional(sedeId, normCed);
+        setNombreCompleto(res.data.nombre_completo);
+        setMensajeEstado(`CONTINGENCIA — Autocompletado desde Seed Nacional (${res.source}).`);
+        return;
+      } catch {
+        // Continúa a ingreso manual si no está en padrón
+      }
+    }
+
+    setNombreCompleto('');
+    setMensajeEstado('CONTINGENCIA — Sin pre-registro ni coincidencia en padrón. Ingrese nombre.');
+  };
+
+  const handleConfirmEntrada = async (keepVehicleForCompanion = false) => {
+    if (!sedeId || !cedula || !nombreCompleto.trim()) {
+      notify('err', 'Cédula y nombre completo son obligatorios.');
+      return;
+    }
+    const carnetObj = carnets.find((c) => c.id === selectedCarnetId);
+    const visitaId = crypto.randomUUID();
+    const gId = placaVehiculo.trim() ? grupoVehiculoId || crypto.randomUUID() : null;
+    const equipos = equiposActivos && equiposTexto.trim()
+      ? equiposTexto.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    const rolVehiculoFinal: 'N/A' | 'CONDUCTOR' | 'ACOMPANANTE' = placaVehiculo.trim()
+      ? (rolVehiculo === 'N/A' ? 'CONDUCTOR' : rolVehiculo)
+      : 'N/A';
+
+    const payload = {
+      visita_id: visitaId,
+      cedula,
+      nombre_completo: nombreCompleto.trim().toUpperCase(),
+      departamento_id: selectedDeptoId,
+      sede_unidad_id: selectedUnidadId || null,
+      anfitrion_nombre: anfitrionNombre || 'Oficina Receptora',
+      motivo_categoria: motivo,
+      origen: origenEntrada,
+      carnet_id: carnetObj?.id || null,
+      carnet_numero: carnetObj?.numero || null,
+      placa_vehiculo: placaVehiculo.trim().toUpperCase(),
+      rol_vehiculo: rolVehiculoFinal,
+      grupo_vehiculo_id: gId,
+      equipos_declarados: equipos,
+    };
+
+    // Optimistic update en IndexedDB
+    await enqueueOutboxEvent(sedeId, 'CHECK_IN', payload);
+    const nuevaActiva: GaritaVisitaActiva = {
+      id: visitaId,
+      codigo_visita: `OFF-${visitaId.slice(0, 6).toUpperCase()}`,
+      visitante_id: visitaId,
+      cedula,
+      nombre_completo: payload.nombre_completo,
+      sede_id: sedeId,
+      departamento_nombre: departamentos.find((d) => d.id === selectedDeptoId)?.nombre || '',
+      sede_unidad_id: selectedUnidadId || null,
+      carnet_id: carnetObj?.id || null,
+      carnet_numero: carnetObj?.numero || null,
+      placa_vehiculo: payload.placa_vehiculo,
+      rol_vehiculo: rolVehiculoFinal,
+      grupo_vehiculo_id: gId,
+      equipos_declarados: equipos,
+      hora_entrada: new Date().toISOString(),
+    };
+    await putStoreItem('visitas_activas', nuevaActiva);
+    if (carnetObj) {
+      await putStoreItem('carnets_sede', { ...carnetObj, estado: 'ASIGNADO' });
+    }
+
+    if (navigator.onLine) {
+      flushOutbox(sedeId).then(refreshLocalState).catch(() => {});
+    }
+    await refreshLocalState();
+    notify('ok', `Entrada registrada (${payload.nombre_completo}) en cola/sync.`);
+
+    if (keepVehicleForCompanion && gId) {
+      setGrupoVehiculoId(gId);
+      setRolVehiculo('ACOMPANANTE');
+      setCedula('');
+      setNombreCompleto('');
+      setSelectedCarnetId('');
+      setScanValue('');
+      setSemaforo('AMARILLO');
+      setMensajeEstado(`Agregando acompañante al vehículo ${payload.placa_vehiculo}`);
+      scanInputRef.current?.focus();
+    } else {
+      resetFormToIdle();
+    }
+  };
+
+  const handleConfirmSalida = async (conIncidenciaCarnet = false) => {
+    if (!sedeId || selectedSalidaIds.length === 0) return;
+    const tipo = conIncidenciaCarnet
+      ? 'INCIDENCIA_CARNET'
+      : selectedSalidaIds.length > 1
+      ? 'CIERRE_GRUPAL'
+      : 'CHECK_OUT';
+
+    await enqueueOutboxEvent(sedeId, tipo, {
+      visita_ids: selectedSalidaIds,
+      visita_id: selectedSalidaIds[0],
+      carnet_extraviado: conIncidenciaCarnet,
+    });
+
+    for (const vid of selectedSalidaIds) {
+      const target = visitasActivas.find((v) => v.id === vid);
+      await deleteStoreItem('visitas_activas', vid);
+      if (target?.carnet_id) {
+        const c = carnets.find((x) => x.id === target.carnet_id);
+        if (c) {
+          await putStoreItem('carnets_sede', {
+            ...c,
+            estado: conIncidenciaCarnet ? 'EXTRAVIADO' : 'DISPONIBLE',
+          });
+        }
+      }
+    }
+
+    if (navigator.onLine) {
+      flushOutbox(sedeId).then(refreshLocalState).catch(() => {});
+    }
+    await refreshLocalState();
+    notify(
+      'ok',
+      conIncidenciaCarnet
+        ? 'Salida registrada con incidencia de carnet extraviado.'
+        : `${selectedSalidaIds.length} salida(s) registrada(s) en <5s.`
+    );
+    resetFormToIdle();
+  };
+
+  const carnetsDisponibles = carnets.filter((c) => c.estado === 'DISPONIBLE');
+
+  return (
+    <div className="space-y-4">
+      {toast && (
+        <div
+          className={`fixed top-20 right-6 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold text-white flex items-center gap-2 ${
+            toast.type === 'ok' ? 'bg-emerald-600' : 'bg-red-600'
+          }`}
+        >
+          {toast.type === 'ok' ? <CheckCircle className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+          <span>{toast.text}</span>
+        </div>
+      )}
+
+      {/* Cabecera de Contexto Fijo de Dispositivo + Estado Offline Outbox */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <div>
+          <div className="flex items-center gap-2">
+            <Zap className="w-5 h-5 text-amber-500" />
+            <h2 className="text-lg font-bold text-slate-900">Garita Rápida Offline-First (10s / 3-5s)</h2>
+            <Badge variant="info">{sedeActiva?.codigo || 'SEDE'}</Badge>
+          </div>
+          <p className="text-xs text-slate-500">
+            Pre-registros hoy: <strong>{preRegistros.length}</strong> · En sede: <strong>{visitasActivas.length}</strong> · Carnets disp.: <strong>{carnetsDisponibles.length}</strong>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
+              online ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-300'
+            }`}
+          >
+            {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            {online ? 'ONLINE' : 'MODO OFFLINE'}
+            {outbox.length > 0 && ` · ${outbox.length} en Outbox`}
+          </span>
+          <Button variant="secondary" size="sm" leftIcon={<RefreshCw className="w-3.5 h-3.5" />} onClick={syncNow} isLoading={syncing}>
+            Sync Now
+          </Button>
+        </div>
+      </div>
+
+      {/* Campo único Omnicanal con Auto-Focus */}
+      <Card className="p-4">
+        <form onSubmit={handleOmnicanalLookup} className="flex flex-col sm:flex-row gap-2">
+          <div className="flex-1">
+            <Input
+              ref={scanInputRef}
+              placeholder="Escanear QR / Cédula / Carnet físico / Placa de vehículo... (Enter)"
+              value={scanValue}
+              onChange={(e) => setScanValue(e.target.value)}
+              leftIcon={<Search className="w-4 h-4 text-slate-400" />}
+            />
+          </div>
+          <Button type="submit" variant="primary">
+            Validar (Enter)
+          </Button>
+          {mode !== 'IDLE' && (
+            <Button type="button" variant="secondary" onClick={resetFormToIdle}>
+              Limpiar (F2)
+            </Button>
+          )}
+        </form>
+      </Card>
+
+      {semaforo && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+            semaforo === 'VERDE'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : semaforo === 'AMARILLO'
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-red-50 border-red-300 text-red-900'
+          }`}
+        >
+          {semaforo === 'VERDE' ? <CheckCircle className="w-4 h-4" /> : semaforo === 'AMARILLO' ? <AlertTriangle className="w-4 h-4" /> : <ShieldAlert className="w-4 h-4" />}
+          <span>{mensajeEstado}</span>
+        </div>
+      )}
+
+      {mode === 'ENTRADA' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card className="p-4 space-y-3">
+            <h3 className="text-sm font-bold text-slate-800">1. Identidad del Visitante</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input label="Cédula / DNI" value={cedula} onChange={(e) => setCedula(e.target.value)} required />
+              <Input label="Nombre Completo" value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Oficina / Área Destino (1 toque)</label>
+              <div className="flex flex-wrap gap-1.5">
+                {unidades.length > 0
+                  ? unidades.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => setSelectedUnidadId(u.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                          selectedUnidadId === u.id
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {u.nombre_local}
+                      </button>
+                    ))
+                  : departamentos.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setSelectedDeptoId(d.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                          selectedDeptoId === d.id
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {d.nombre}
+                      </button>
+                    ))}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              {(['PERSONAL', 'EMPRESA', 'MEDICA'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMotivo(m)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
+                    motivo === m ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-4 space-y-3">
+            <h3 className="text-sm font-bold text-slate-800">2. Carnet, Vehículo y Confirmación</h3>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                <CreditCard className="w-3.5 h-3.5" /> Carnet Disponible ({carnetsDisponibles.length})
+              </label>
+              <select
+                value={selectedCarnetId}
+                onChange={(e) => setSelectedCarnetId(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              >
+                <option value="">-- Sin carnet / Pase directo --</option>
+                {carnetsDisponibles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.numero}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Placa Vehículo (vacío = A pie)"
+                placeholder="Ej: AB123CD"
+                value={placaVehiculo}
+                onChange={(e) => setPlacaVehiculo(e.target.value)}
+                leftIcon={<Car className="w-4 h-4 text-slate-400" />}
+              />
+              <div className="flex items-end">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pb-2">
+                  <input type="checkbox" checked={equiposActivos} onChange={(e) => setEquiposActivos(e.target.checked)} />
+                  <Laptop className="w-4 h-4" /> Declarar equipos
+                </label>
+              </div>
+            </div>
+
+            {equiposActivos && (
+              <Input
+                label="Equipos / Pertenencias (separados por coma)"
+                placeholder="Ej: Laptop Dell, Taladro"
+                value={equiposTexto}
+                onChange={(e) => setEquiposTexto(e.target.value)}
+              />
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Button variant="primary" onClick={() => handleConfirmEntrada(false)}>
+                Confirmar Entrada (10s)
+              </Button>
+              {placaVehiculo.trim() && (
+                <Button
+                  variant="secondary"
+                  leftIcon={<UserPlus className="w-4 h-4" />}
+                  onClick={() => handleConfirmEntrada(true)}
+                >
+                  + Agregar acompañante mismo vehículo
+                </Button>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {mode === 'SALIDA' && (
+        <Card className="p-4 space-y-3 border-amber-300">
+          <h3 className="text-sm font-bold text-slate-900">Salida Rápida (3–5s)</h3>
+          <div className="space-y-2">
+            {salidaTargets.map((v) => (
+              <label
+                key={v.id}
+                className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedSalidaIds.includes(v.id)}
+                    onChange={(e) =>
+                      setSelectedSalidaIds((prev) =>
+                        e.target.checked ? [...prev, v.id] : prev.filter((id) => id !== v.id)
+                      )
+                    }
+                  />
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {v.nombre_completo} <span className="font-mono text-xs text-slate-500">({v.cedula})</span>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Carnet: <strong>{v.carnet_numero || '—'}</strong> · Destino: {v.departamento_nombre}
+                      {v.placa_vehiculo ? ` · Vehículo: ${v.placa_vehiculo} (${v.rol_vehiculo})` : ''}
+                    </div>
+                  </div>
+                </div>
+                <Badge variant="info">{v.codigo_visita}</Badge>
+              </label>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button variant="primary" leftIcon={<LogOut className="w-4 h-4" />} onClick={() => handleConfirmSalida(false)}>
+              Confirmar Salida {selectedSalidaIds.length > 1 ? `Grupal (${selectedSalidaIds.length})` : ''}
+            </Button>
+            <Button variant="danger" leftIcon={<ShieldAlert className="w-4 h-4" />} onClick={() => handleConfirmSalida(true)}>
+              Cerrar sin carnet (Reportar incidencia)
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+export default GaritaRapidaPage;

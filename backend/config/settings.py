@@ -6,6 +6,7 @@ Versión: 2.0
 import os
 from pathlib import Path
 from datetime import timedelta
+from typing import Any, cast
 import dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -158,7 +159,8 @@ if DATABASE_URL:
             'PASSWORD': url.password,
             'HOST': url.hostname,
             'PORT': url.port or 5432,
-            'CONN_MAX_AGE': 60,  # Persistent connections (connection pooling)
+            'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '0' if DEBUG else '30')),
+            'CONN_HEALTH_CHECKS': True,
             'OPTIONS': {
                 'connect_timeout': 10,
                 'options': '-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000',  # 30s statement, 60s idle
@@ -267,7 +269,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # ==============================================================================
 # CONFIGURACIÓN DE DJANGO REST FRAMEWORK Y SIMPLE_JWT (Ed25519 Asimétrico)
 # ==============================================================================
-REST_FRAMEWORK = {
+REST_FRAMEWORK: dict[str, Any] = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
@@ -297,7 +299,9 @@ def _load_ed25519_keys():
     if not JWT_PRIVATE_KEY_HEX or not JWT_PUBLIC_KEY_HEX:
         # Generar par de claves efímero solo para desarrollo
         if DEBUG:
-            private_key = ed25519.Ed25519PrivateKey.generate()
+            import hashlib
+            seed = hashlib.sha256(SECRET_KEY.encode('utf-8')).digest()
+            private_key = ed25519.Ed25519PrivateKey.from_private_bytes(seed)
             public_key = private_key.public_key()
             return private_key, public_key
         raise RuntimeError(
@@ -372,12 +376,12 @@ if os.environ.get('DJANGO_DISABLE_TEMPLATE_RENDERING') == '1':
     # Override template loaders (cached loader wrapping filesystem and app directories)
     # The static type checker expects `list[str]` but Django accepts a tuple form.
     # Adding a type‑ignore comment silences the false positive.
-    TEMPLATES[0]['OPTIONS']['loaders'] = [
+    cast(dict[str, Any], TEMPLATES[0]['OPTIONS'])['loaders'] = [
         ('django.template.loaders.cached.Loader', [
             'django.template.loaders.filesystem.Loader',
             'django.template.loaders.app_directories.Loader',
         ]),
-    ]  # type: ignore[assignment]
+    ]
 
 # Documentación OpenAPI / Swagger
 SPECTACULAR_SETTINGS = {
@@ -441,7 +445,7 @@ REST_FRAMEWORK.update({
         'apps.core.throttles.AuthenticatedAPIThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'auth_api': '300/minute',
+        'auth_api': '1000/minute',
         'anon_api': '60/minute',
         'login': '5/minute',
         'pre_registro': '20/minute',

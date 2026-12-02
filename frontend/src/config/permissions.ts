@@ -214,6 +214,12 @@ export const NAVEGACION_CONFIG: NavItemConfig[] = [
     permisosRequeridos: ['visitantes.crear', 'visitantes.checkin'],
   },
   {
+    label: 'Garita Rápida (Offline)',
+    path: '/garita',
+    icon: null,
+    permisosRequeridos: ['visitantes.crear', 'visitantes.checkin'],
+  },
+  {
     label: 'Historial de Visitantes',
     path: '/visitantes',
     icon: null,

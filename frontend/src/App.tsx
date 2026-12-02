@@ -5,6 +5,7 @@ import { ProtectedRoute } from './features/auth/ProtectedRoute';
 import { AppLayout } from './components/layout/AppLayout';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { ReceptionPage } from './features/reception/ReceptionPage';
+import { GaritaRapidaPage } from './features/reception/GaritaRapidaPage';
 import { PreRegistroPortalPage } from './features/visitors/PreRegistroPortalPage';
 import { VisitorsPage } from './features/visitors/VisitorsPage';
 import { BadgesPage } from './features/badges/BadgesPage';
@@ -40,6 +41,7 @@ export default function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/pre-registro" element={<PreRegistroPortalPage />} />
             <Route path="/recepcion" element={<ReceptionPage />} />
+            <Route path="/garita" element={<GaritaRapidaPage />} />
             <Route path="/visitantes" element={<VisitorsPage />} />
             <Route path="/carnets" element={<BadgesPage />} />
             <Route path="/estacionamiento" element={<ParkingPage />} />

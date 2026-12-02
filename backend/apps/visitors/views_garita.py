@@ -1,0 +1,516 @@
+"""
+Endpoints de Garita Offline-First (10s Entrada / 3-5s Salida),
+Seed Nacional, Sincronización Outbox y KPIs segmentados con Redis.
+"""
+import uuid
+import logging
+from datetime import timedelta
+
+from django.core.cache import cache
+from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from rest_framework import status
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.badges.models import Carnet
+from apps.core.permissions import (
+    HasSedePermission,
+    apply_scope_filter,
+    get_descendant_sede_ids,
+    resolve_user_scope,
+)
+from apps.tenants.models import Departamento, Sede, SedeUnidad
+from apps.visitors.models import (
+    OutboxSyncLog,
+    SeedNacionalPadron,
+    Visita,
+    Visitante,
+)
+
+logger = logging.getLogger('scgv.garita')
+
+
+def _normalize_cedula(raw: str) -> str:
+    clean = (raw or '').strip().upper().replace(' ', '')
+    if not clean:
+        return ''
+    if '-' in clean and clean[0] in ('V', 'E', 'P', 'J', 'G'):
+        return clean
+    digits = ''.join(ch for ch in clean if ch.isdigit())
+    return f"V-{digits}" if digits else clean
+
+
+def _invalidate_kpi_cache(sede: Sede, area_id: str | None = None):
+    keys = ['kpi:global', f'kpi:sede:{sede.id}']
+    if sede.estado:
+        keys.append(f'kpi:estado:{sede.estado}')
+    if area_id:
+        keys.append(f'kpi:area:{area_id}')
+    cache.delete_many(keys)
+
+
+class SeedNacionalLookupView(APIView):
+    """
+    GET /api/sedes/{sede_id}/seed-nacional/{cedula}/
+    Consulta rápida al Padrón/Seed Nacional (Redis -> Tabla local -> Directorio visitantes).
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver', 'visitantes.checkin']}
+
+    def get(self, request, sede_id, cedula):
+        norm = _normalize_cedula(cedula)
+        if not norm:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Cédula inválida."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cache_key = f"seed:nacional:{norm}"
+        cached = cache.get(cache_key)
+        if cached:
+            return Response({"data": cached, "source": "redis"})
+
+        padron = SeedNacionalPadron.objects.filter(cedula=norm).first()
+        if padron:
+            data = {
+                "cedula": padron.cedula,
+                "tipo_doc": padron.tipo_doc,
+                "nombres": padron.nombres,
+                "apellidos": padron.apellidos,
+                "nombre_completo": f"{padron.nombres} {padron.apellidos}".strip(),
+            }
+            cache.set(cache_key, data, timeout=3600)
+            return Response({"data": data, "source": "seed_nacional"})
+
+        vis = Visitante.objects.filter(dni=norm).first()
+        if vis:
+            parts = (vis.nombre_completo or '').split()
+            mid = max(1, len(parts) // 2)
+            data = {
+                "cedula": vis.dni,
+                "tipo_doc": vis.tipo_documento,
+                "nombres": ' '.join(parts[:mid]),
+                "apellidos": ' '.join(parts[mid:]),
+                "nombre_completo": vis.nombre_completo,
+            }
+            cache.set(cache_key, data, timeout=1800)
+            return Response({"data": data, "source": "directorio_local"})
+
+        return Response(
+            {"error": {"code": "NOT_FOUND", "message": "Cédula no encontrada en Seed Nacional."}},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+
+class GaritaBundleView(APIView):
+    """
+    GET /api/sedes/{sede_id}/garita/bundle/
+    Descarga el paquete aislado de esta sede y sus hijos para operar 100% offline.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver', 'visitantes.checkin']}
+
+    def get(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id, activa=True)
+        except Sede.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada."}}, status=404)
+
+        sede_ids = get_descendant_sede_ids(str(sede.id))
+        hoy = timezone.localdate()
+
+        pre_regs = (
+            Visita.objects.filter(sede_id__in=sede_ids, estado='PRE_REGISTRADO', fecha_cita=hoy)
+            .select_related('visitante', 'departamento', 'sede_unidad')
+            .order_by('hora_cita_estimada', 'creado_en')[:500]
+        )
+        activas = (
+            Visita.objects.filter(sede_id__in=sede_ids, estado='EN_INSTALACIONES')
+            .select_related('visitante', 'departamento', 'sede_unidad', 'carnet')
+            .order_by('-hora_entrada')[:500]
+        )
+        carnets = Carnet.objects.filter(sede_id__in=sede_ids, activo=True).order_by('numero')
+        unidades = SedeUnidad.objects.filter(sede_id__in=sede_ids, activa=True).select_related('area')
+        deptos = Departamento.objects.filter(sede_id__in=sede_ids, activo=True).order_by('nombre')
+        seed_rows = SeedNacionalPadron.objects.all().order_by('-actualizado_en')[:1000]
+
+        return Response({
+            "data": {
+                "sede": {
+                    "id": str(sede.id),
+                    "codigo": sede.codigo,
+                    "nombre": sede.nombre,
+                    "estado": sede.estado,
+                    "sede_ids_alcance": sede_ids,
+                },
+                "sync_ts": timezone.now().isoformat(),
+                "pre_registros_hoy": [
+                    {
+                        "id": str(v.id),
+                        "codigo_visita": v.codigo_visita,
+                        "cedula": v.visitante.dni,
+                        "nombre_completo": v.visitante.nombre_completo,
+                        "sede_id": str(v.sede_id),
+                        "departamento_id": str(v.departamento_id),
+                        "departamento_nombre": v.departamento.nombre,
+                        "sede_unidad_id": str(v.sede_unidad_id) if v.sede_unidad_id else None,
+                        "anfitrion_nombre": v.anfitrion_nombre,
+                        "motivo_categoria": v.motivo_categoria,
+                        "placa_vehiculo": v.placa_vehiculo,
+                        "tipo_ingreso": v.tipo_ingreso,
+                    }
+                    for v in pre_regs
+                ],
+                "visitas_activas": [
+                    {
+                        "id": str(v.id),
+                        "codigo_visita": v.codigo_visita,
+                        "visitante_id": str(v.visitante_id),
+                        "cedula": v.visitante.dni,
+                        "nombre_completo": v.visitante.nombre_completo,
+                        "sede_id": str(v.sede_id),
+                        "departamento_nombre": v.departamento.nombre,
+                        "sede_unidad_id": str(v.sede_unidad_id) if v.sede_unidad_id else None,
+                        "carnet_id": str(v.carnet_id) if v.carnet_id else None,
+                        "carnet_numero": v.carnet.numero if v.carnet else None,
+                        "placa_vehiculo": v.placa_vehiculo,
+                        "rol_vehiculo": v.rol_vehiculo,
+                        "grupo_vehiculo_id": str(v.grupo_vehiculo_id) if v.grupo_vehiculo_id else None,
+                        "equipos_declarados": v.equipos_declarados or [],
+                        "hora_entrada": v.hora_entrada.isoformat() if v.hora_entrada else None,
+                    }
+                    for v in activas
+                ],
+                "carnets": [
+                    {
+                        "id": str(c.id),
+                        "sede_id": str(c.sede_id),
+                        "numero": c.numero,
+                        "estado": c.estado,
+                    }
+                    for c in carnets
+                ],
+                "sede_unidades": [
+                    {
+                        "id": str(u.id),
+                        "sede_id": str(u.sede_id),
+                        "area_id": str(u.area_id),
+                        "area_nombre": u.area.nombre,
+                        "naturaleza": u.area.naturaleza,
+                        "nombre_local": u.nombre_local,
+                    }
+                    for u in unidades
+                ],
+                "departamentos": [
+                    {"id": str(d.id), "sede_id": str(d.sede_id), "nombre": d.nombre}
+                    for d in deptos
+                ],
+                "seed_local": [
+                    {
+                        "cedula": s.cedula,
+                        "tipo_doc": s.tipo_doc,
+                        "nombres": s.nombres,
+                        "apellidos": s.apellidos,
+                        "nombre_completo": f"{s.nombres} {s.apellidos}".strip(),
+                    }
+                    for s in seed_rows
+                ],
+            }
+        })
+
+
+class OutboxSyncView(APIView):
+    """
+    POST /api/sedes/{sede_id}/sync/outbox/
+    Procesa lotes de eventos offline (CHECK_IN, CHECK_OUT, CIERRE_GRUPAL, INCIDENCIA_CARNET)
+    con idempotencia por evento_id en Redis + PostgreSQL y detección de conflictos.
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.checkin', 'visitantes.checkout']}
+
+    def post(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id, activa=True)
+        except Sede.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada."}}, status=404)
+
+        eventos = request.data.get('eventos')
+        if not isinstance(eventos, list):
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Se requiere la lista 'eventos'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        resultados = []
+        for ev in eventos:
+            ev_id_raw = ev.get('evento_id')
+            tipo = ev.get('tipo_evento', '')
+            payload = ev.get('payload') or {}
+            ts_local = parse_datetime(str(ev.get('timestamp_local') or '')) or timezone.now()
+
+            try:
+                ev_uuid = uuid.UUID(str(ev_id_raw))
+            except (ValueError, TypeError):
+                resultados.append({"evento_id": ev_id_raw, "estado": "REJECTED", "detalle": "evento_id UUID inválido"})
+                continue
+
+            dedup_key = f"outbox:dedup:{ev_uuid}"
+            if cache.get(dedup_key) or OutboxSyncLog.objects.filter(evento_id=ev_uuid).exists():
+                resultados.append({"evento_id": str(ev_uuid), "estado": "SYNCED", "detalle": "Idempotente (ya procesado)"})
+                continue
+
+            estado_sync = 'SYNCED'
+            detalle = ''
+            try:
+                with transaction.atomic():
+                    if tipo == 'CHECK_IN':
+                        estado_sync, detalle = self._process_checkin(sede, request.user, payload, ts_local)
+                    elif tipo in ('CHECK_OUT', 'INCIDENCIA_CARNET'):
+                        estado_sync, detalle = self._process_checkout(sede, request.user, payload, ts_local, tipo)
+                    elif tipo == 'CIERRE_GRUPAL':
+                        estado_sync, detalle = self._process_group_checkout(sede, request.user, payload, ts_local)
+                    else:
+                        estado_sync = 'REJECTED'
+                        detalle = f"Tipo de evento no soportado: {tipo}"
+
+                    OutboxSyncLog.objects.create(
+                        evento_id=ev_uuid,
+                        sede=sede,
+                        usuario=request.user,
+                        tipo_evento=tipo,
+                        payload=payload,
+                        estado_sync=estado_sync,
+                        detalle_conflicto=detalle,
+                        timestamp_local=ts_local,
+                    )
+                cache.set(dedup_key, 1, timeout=86400)
+                _invalidate_kpi_cache(sede)
+            except Exception as exc:
+                logger.exception("Error procesando evento outbox %s: %s", ev_uuid, exc)
+                estado_sync = 'REJECTED'
+                detalle = str(exc)
+
+            resultados.append({"evento_id": str(ev_uuid), "estado": estado_sync, "detalle": detalle})
+
+        return Response({"data": {"resultados": resultados}})
+
+    def _process_checkin(self, sede, user, payload, ts_local):
+        cedula = _normalize_cedula(payload.get('cedula', ''))
+        if not cedula:
+            return 'REJECTED', 'Cédula requerida'
+
+        nombre = ' '.join(str(payload.get('nombre_completo') or 'VISITANTE CONTINGENCIA').split()).upper()
+        tipo_doc = cedula.split('-')[0] if '-' in cedula else 'V'
+        visitante, _ = Visitante.objects.get_or_create(
+            organizacion=sede.organizacion,
+            dni=cedula,
+            defaults={
+                'tipo_documento': tipo_doc,
+                'nombre_completo': nombre,
+                'telefono_e164': payload.get('telefono') or '+584120000000',
+                'consentimiento_datos': True,
+                'consentimiento_fecha': ts_local,
+            },
+        )
+
+        # Anti-passback: si ya tiene visita abierta, marcar conflicto conciliado
+        if Visita.objects.filter(sede=sede, visitante=visitante, estado='EN_INSTALACIONES').exists():
+            return 'CONFLICT', f'El visitante {cedula} ya tenía una visita activa en esta sede.'
+
+        depto = (
+            Departamento.objects.filter(id=payload.get('departamento_id'), sede=sede).first()
+            or Departamento.objects.filter(sede=sede, activo=True).first()
+        )
+        if not depto:
+            return 'REJECTED', 'No existe departamento activo en la sede'
+
+        carnet = None
+        carnet_num = (payload.get('carnet_numero') or '').strip()
+        if payload.get('carnet_id'):
+            carnet = Carnet.objects.select_for_update().filter(id=payload['carnet_id'], sede=sede).first()
+        elif carnet_num:
+            carnet = Carnet.objects.select_for_update().filter(numero__iexact=carnet_num, sede=sede).first()
+
+        conflict_msg = ''
+        if carnet and carnet.estado != 'DISPONIBLE':
+            conflict_msg = f'Carnet {carnet.numero} ya estaba en estado {carnet.estado}; entrada registrada sin carnet exclusivo.'
+            carnet = None
+        elif carnet:
+            carnet.estado = 'ASIGNADO'
+            carnet.save(update_fields=['estado', 'actualizado_en'])
+
+        sede_unidad_id = payload.get('sede_unidad_id')
+        sede_unidad = SedeUnidad.objects.filter(id=sede_unidad_id, sede=sede).first() if sede_unidad_id else None
+
+        visita_kwargs = dict(
+            sede=sede,
+            visitante=visitante,
+            departamento=depto,
+            sede_unidad=sede_unidad,
+            anfitrion_nombre=payload.get('anfitrion_nombre') or 'Oficina Receptora',
+            motivo_categoria=payload.get('motivo_categoria') or 'PERSONAL',
+            origen=payload.get('origen') or 'CONTINGENCIA',
+            fecha_cita=ts_local.date(),
+            hora_entrada=ts_local,
+            estado='EN_INSTALACIONES',
+            tipo_ingreso='VEHICULAR' if payload.get('placa_vehiculo') else 'PEATONAL',
+            placa_vehiculo=(payload.get('placa_vehiculo') or '').upper(),
+            rol_vehiculo=payload.get('rol_vehiculo') or 'N/A',
+            grupo_vehiculo_id=payload.get('grupo_vehiculo_id') or None,
+            equipos_declarados=payload.get('equipos_declarados') or [],
+            carnet=carnet,
+            hora_asignacion_carnet=ts_local if carnet else None,
+            creado_offline=True,
+            creado_por=user,
+        )
+        if payload.get('visita_id'):
+            visita_kwargs['id'] = uuid.UUID(str(payload['visita_id']))
+
+        Visita.objects.create(**visita_kwargs)
+        return ('CONFLICT', conflict_msg) if conflict_msg else ('SYNCED', '')
+
+    def _process_checkout(self, sede, user, payload, ts_local, tipo):
+        visita = None
+        if payload.get('visita_id'):
+            visita = Visita.objects.filter(id=payload['visita_id'], sede=sede).select_related('carnet').first()
+        if not visita and payload.get('cedula'):
+            norm = _normalize_cedula(payload['cedula'])
+            visita = Visita.objects.filter(sede=sede, visitante__dni=norm, estado='EN_INSTALACIONES').select_related('carnet').first()
+
+        if not visita:
+            return 'CONFLICT', 'Visita no encontrada o ya finalizada previamente'
+        if visita.estado != 'EN_INSTALACIONES':
+            return 'SYNCED', 'Ya cerrada administrativamente'
+
+        visita.estado = 'FINALIZADA'
+        visita.hora_salida = ts_local
+        visita.hora_devolucion_carnet = ts_local
+        visita.cerrado_por = user
+        visita.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'actualizado_en'])
+
+        if visita.carnet and visita.carnet.estado == 'ASIGNADO':
+            visita.carnet.estado = 'EXTRAVIADO' if tipo == 'INCIDENCIA_CARNET' else 'DISPONIBLE'
+            visita.carnet.save(update_fields=['estado', 'actualizado_en'])
+
+        return 'SYNCED', ''
+
+    def _process_group_checkout(self, sede, user, payload, ts_local):
+        ids = payload.get('visita_ids') or []
+        for vid in ids:
+            self._process_checkout(sede, user, {'visita_id': vid}, ts_local, 'CHECK_OUT')
+        return 'SYNCED', f'{len(ids)} salidas procesadas'
+
+
+class SalidaGrupalView(APIView):
+    """
+    POST /api/sedes/{sede_id}/visitas/salida-grupal/
+    Cierre simultáneo en 1 toque para ocupantes de un vehículo o múltiples visitas.
+    """
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'post': ['visitantes.checkout']}
+
+    def post(self, request, sede_id):
+        try:
+            sede = Sede.objects.get(id=sede_id)
+        except Sede.DoesNotExist:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada."}}, status=404)
+
+        visita_ids = request.data.get('visita_ids') or []
+        grupo_id = request.data.get('grupo_vehiculo_id')
+        carnet_extraviado = bool(request.data.get('carnet_extraviado', False))
+        motivo_incidencia = request.data.get('motivo_incidencia', '')
+
+        qs = Visita.objects.filter(sede_id=sede_id, estado='EN_INSTALACIONES').select_related('carnet')
+        if visita_ids:
+            qs = qs.filter(id__in=visita_ids)
+        elif grupo_id:
+            qs = qs.filter(grupo_vehiculo_id=grupo_id)
+        else:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "Indique visita_ids o grupo_vehiculo_id."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        now = timezone.now()
+        cerradas = 0
+        with transaction.atomic():
+            for v in qs:
+                v.estado = 'FINALIZADA'
+                v.hora_salida = now
+                v.hora_devolucion_carnet = now
+                v.cerrado_por = request.user
+                if motivo_incidencia:
+                    v.observaciones_seguridad = f"{v.observaciones_seguridad} | {motivo_incidencia}".strip(' |')
+                v.save(update_fields=['estado', 'hora_salida', 'hora_devolucion_carnet', 'cerrado_por', 'observaciones_seguridad', 'actualizado_en'])
+                if v.carnet and v.carnet.estado == 'ASIGNADO':
+                    v.carnet.estado = 'EXTRAVIADO' if carnet_extraviado else 'DISPONIBLE'
+                    v.carnet.save(update_fields=['estado', 'actualizado_en'])
+                cerradas += 1
+
+        _invalidate_kpi_cache(sede)
+        return Response({"data": {"cerradas": cerradas, "carnet_extraviado": carnet_extraviado}})
+
+
+class KpisResumenView(APIView):
+    """
+    GET /api/sedes/{sede_id}/kpis/resumen/
+    KPIs segmentados automáticamente por alcance (GLOBAL, ESTADO, SEDE, AREA_FUNCIONAL, OFICINA_LOCAL)
+    y cacheados en Redis por 15-30s.
+    """
+    permission_classes = [IsAuthenticated, HasSedePermission]
+    permission_map = {'get': ['visitantes.ver']}
+
+    def get(self, request, sede_id):
+        scope = resolve_user_scope(request.user, sede_id=str(sede_id))
+        tipo = scope['tipo_alcance']
+
+        if tipo == 'GLOBAL':
+            cache_key = 'kpi:global'
+        elif tipo == 'ESTADO':
+            cache_key = f"kpi:estado:{scope.get('estado', '')}"
+        elif tipo == 'AREA_FUNCIONAL':
+            cache_key = f"kpi:area:{scope.get('area_id', '')}"
+        elif tipo == 'OFICINA_LOCAL':
+            cache_key = f"kpi:unidad:{scope.get('sede_unidad_id', '')}"
+        else:
+            cache_key = f"kpi:sede:{sede_id}"
+
+        # Permitir filtros dinámicos solo si es GLOBAL (saltando caché general)
+        has_dynamic_filter = any(
+            request.query_params.get(k) for k in ('estado', 'filter_sede_id', 'area_id')
+        )
+        if not has_dynamic_filter:
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return Response({"data": cached, "scope": scope, "cached": True})
+
+        qs = apply_scope_filter(Visita.objects.all(), request.user, sede_id=str(sede_id))
+        if tipo == 'GLOBAL':
+            if request.query_params.get('estado'):
+                qs = qs.filter(sede__estado=request.query_params['estado'])
+            if request.query_params.get('filter_sede_id'):
+                qs = qs.filter(sede_id__in=get_descendant_sede_ids(request.query_params['filter_sede_id']))
+            if request.query_params.get('area_id'):
+                qs = qs.filter(sede_unidad__area_id=request.query_params['area_id'])
+
+        hoy = timezone.localdate()
+        limite_excedido = timezone.now() - timedelta(hours=2)
+
+        resumen = {
+            "visitas_activas": qs.filter(estado='EN_INSTALACIONES').count(),
+            "entradas_hoy": qs.filter(hora_entrada__date=hoy).count(),
+            "pre_registros_hoy": qs.filter(estado='PRE_REGISTRADO', fecha_cita=hoy).count(),
+            "contingencias_hoy": qs.filter(hora_entrada__date=hoy, origen='CONTINGENCIA').count(),
+            "tiempo_excedido": qs.filter(estado='EN_INSTALACIONES', hora_entrada__lt=limite_excedido).count(),
+        }
+
+        if not has_dynamic_filter:
+            cache.set(cache_key, resumen, timeout=30)
+
+        return Response({"data": resumen, "scope": scope, "cached": False})

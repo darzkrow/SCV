@@ -66,6 +66,52 @@ class Sede(TimeStampedModel):
         return f"{self.codigo} - {self.nombre}"
 
 
+class AreaFuncional(UUIDModel):
+    """Catálogo maestro de unidades funcionales (RRHH, Tecnología, Administración, etc.)."""
+    NATURALEZAS = [
+        ('CENTRAL', 'Central'),
+        ('DESCONCENTRADA', 'Desconcentrada'),
+        ('DESCENTRALIZADA', 'Descentralizada'),
+        ('ADJUNTA', 'Adjunta'),
+    ]
+    organizacion = models.ForeignKey(Organizacion, on_delete=models.RESTRICT, related_name='areas_funcionales')
+    codigo = models.CharField(max_length=20)
+    nombre = models.CharField(max_length=120)
+    naturaleza = models.CharField(max_length=20, choices=NATURALEZAS, default='CENTRAL')
+    activa = models.BooleanField(default=True)
+
+    class Meta(UUIDModel.Meta):
+        db_table = 'area_funcional'
+        verbose_name = 'Área Funcional'
+        verbose_name_plural = 'Áreas Funcionales'
+        constraints = [
+            models.UniqueConstraint(fields=['organizacion', 'codigo'], name='uq_area_org_codigo')
+        ]
+
+    def __str__(self):
+        return f"{self.codigo} - {self.nombre} ({self.naturaleza})"
+
+
+class SedeUnidad(UUIDModel):
+    """Presencia territorial: vincula un Área Funcional con una Sede física específica."""
+    sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='unidades_funcionales')
+    area = models.ForeignKey(AreaFuncional, on_delete=models.RESTRICT, related_name='presencias_territoriales')
+    nombre_local = models.CharField(max_length=180)
+    piso_ubicacion = models.CharField(max_length=60, blank=True, default='')
+    activa = models.BooleanField(default=True)
+
+    class Meta(UUIDModel.Meta):
+        db_table = 'sede_unidad'
+        verbose_name = 'Unidad en Sede'
+        verbose_name_plural = 'Unidades en Sedes'
+        constraints = [
+            models.UniqueConstraint(fields=['sede', 'area'], name='uq_sede_unidad_sede_area')
+        ]
+
+    def __str__(self):
+        return f"{self.nombre_local} ({self.sede.codigo})"
+
+
 class Departamento(UUIDModel):
     """Catálogo estanco de departamentos por sede física."""
     sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='departamentos')
@@ -188,9 +234,21 @@ class UsuarioSede(UUIDModel):
         ('anfitrion', 'Anfitrión de Departamento'),
     ]
 
+    TIPOS_ALCANCE = [
+        ('GLOBAL', 'Global (Nivel Central)'),
+        ('ESTADO', 'Por Estado / Entidad'),
+        ('SEDE', 'Por Sede Física y Hijos'),
+        ('AREA_FUNCIONAL', 'Por Área Funcional (Transversal)'),
+        ('OFICINA_LOCAL', 'Por Oficina Local Puntual'),
+    ]
+
     usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='sedes_asignadas')
     sede = models.ForeignKey(Sede, on_delete=models.CASCADE, related_name='operadores')
     rol = models.CharField(max_length=40, verbose_name='Rol en Sede')
+    tipo_alcance = models.CharField(max_length=20, choices=TIPOS_ALCANCE, default='SEDE')
+    estado_alcance = models.CharField(max_length=80, blank=True, default='')
+    area = models.ForeignKey(AreaFuncional, on_delete=models.SET_NULL, null=True, blank=True, related_name='asignaciones_usuarios')
+    sede_unidad = models.ForeignKey(SedeUnidad, on_delete=models.SET_NULL, null=True, blank=True, related_name='asignaciones_usuarios')
     permisos_extra = models.JSONField(
         default=list,
         blank=True,

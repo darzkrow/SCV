@@ -1,6 +1,9 @@
+import logging
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
+
+logger = logging.getLogger('scgv.exceptions')
 
 def custom_exception_handler(exc, context):
     """
@@ -37,5 +40,16 @@ def custom_exception_handler(exc, context):
             custom_data["error"]["details"] = response.data
 
         response.data = custom_data
+        return response
 
-    return response
+    logger.exception("Unhandled API exception: %s", exc)
+    return Response(
+        {
+            "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "Error interno del servidor.",
+                "details": [],
+            }
+        },
+        status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    )

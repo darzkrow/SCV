@@ -344,12 +344,18 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
                 "error": {"code": "TURNO_CLOSED", "message": "El turno actual está cerrado."}
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # Calcular número de entrada secuencial
-        ultimo = turno.entradas.aggregate(max_num=models.Max('numero_entrada'))['max_num'] or 0
-        numero_entrada = ultimo + 1
-        
         try:
             with transaction.atomic():
+                # Bloquear el turno para evitar colisiones concurrentes en numero_entrada
+                turno = TurnoGuardia.objects.select_for_update().get(id=turno.id)
+                if turno.is_closed:
+                    return Response({
+                        "error": {"code": "TURNO_CLOSED", "message": "El turno actual está cerrado."}
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                ultimo = turno.entradas.aggregate(max_num=models.Max('numero_entrada'))['max_num'] or 0
+                numero_entrada = ultimo + 1
+
                 validated = dict(serializer.validated_data)
                 adjuntos_files = validated.pop('adjuntos', [])
 

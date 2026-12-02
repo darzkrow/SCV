@@ -26,10 +26,11 @@ class TestRetencionPurga:
         )
         
         # Turno cerrado antiguo (40 días)
+        import uuid
         fecha_antigua = timezone.now().date() - timedelta(days=40)
         turno_antiguo = TurnoGuardia.objects.create(
             sede=turno_activo.sede,
-            numero_folio=f"TEST-{fecha_antigua.year}-000001",
+            numero_folio=f"TEST-{fecha_antigua.year}-{uuid.uuid4().hex[:6]}",
             turno='manana',
             fecha=fecha_antigua,
             hora_inicio=timezone.make_aware(timezone.datetime.combine(fecha_antigua, timezone.datetime.min.time())),
