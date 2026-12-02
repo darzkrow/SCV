@@ -40,9 +40,9 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
           'En la barra superior confirme en qué sede está operando. Si tiene múltiples sedes asignadas, puede cambiarla desde el selector.',
       },
       {
-        title: 'Revise los KPIs del turno',
+        title: 'Revise los KPIs del turno y categorías',
         detail:
-          'Consulte el aforo actual dentro de la sede, los ingresos vehiculares y las alertas de estadía excedida.',
+          'Consulte el aforo actual dentro de la sede, los ingresos vehiculares, alertas de estadía excedida y el conteo cuantificado del día por motivo (Empresas, Personales, Médicas, Ex-Trabajadores TH y Jubilados).',
       },
       {
         title: 'Acceda rápido a cada módulo',
@@ -72,9 +72,9 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
       'Diseñada para puntos de acceso de alto tráfico. Almacena localmente las citas del día, carnets disponibles y padrón de cédulas para operar sin interrupciones aunque falle la red.',
     steps: [
       {
-        title: 'Escanee o escriba la cédula del visitante',
+        title: 'Escanee, busque o use las listas de 1 clic',
         detail:
-          'En el campo principal ingrese la cédula o código QR (ej. 19721927 o V-19721927) y presione Enter.',
+          'En la pantalla inicial puede escanear cédula, código QR de cita (VIS-...), QR de carnet (CARNET:...) o placa, o hacer clic directo en "Ingresar" / "Salida" en las listas de Citas Hoy y Visitantes en Sede.',
       },
       {
         title: 'Verifique el semáforo de ingreso',
@@ -82,19 +82,19 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
           'Verde indica visitante con cita pre-registrada; Amarillo indica visitante sin cita previa (autocompleta el nombre si está en caché/API); Rojo activa salida rápida si ya está dentro.',
       },
       {
-        title: 'Asigne destino, carnet y datos opcionales',
+        title: 'Asigne destino, motivo, empresa, carnet y vehículo',
         detail:
-          'Seleccione la unidad/departamento, asigne un carnet disponible y, si ingresa en vehículo o moto, indique la placa y seleccione Tipo → Marca → Modelo. Opcionalmente puede tomar o subir una fotografía.',
+          'Seleccione la oficina destino y el motivo (Personal, Empresa —con buscador/registro rápido—, Médica, Ex-Trabajador o Jubilado). Asigne carnet o marque "Solo Conductor / Sin carnet". Si trae vehículo o moto, indique placa y Tipo → Marca → Modelo, además de equipos o foto opcional.',
       },
       {
         title: 'Confirme entrada o agregue acompañante',
         detail:
-          'Pulse "Confirmar Entrada (10s)". Si vienen varios ocupantes en el mismo vehículo, use "+ Agregar acompañante mismo vehículo".',
+          'Pulse "Confirmar Entrada (10s)" para registrar de forma instantánea. Si vienen varios ocupantes en el mismo vehículo, use "+ Agregar acompañante".',
       },
       {
-        title: 'Registrar salida (3–5s)',
+        title: 'Salida rápida por QR de carnet o Cierre Masivo',
         detail:
-          'Escanee la cédula o el número de carnet para finalizar la visita. Si vienen en grupo vehicular, puede cerrar la salida de todos en un clic.',
+          'Al salir, escanee la cédula o el QR del carnet físico (CARNET:...) sin pedir cédula. Al final de la tarde use "Cierre Jornada" para dar salida simultánea a todas las visitas abiertas.',
       },
     ],
     tips: [
@@ -124,9 +124,9 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
       'Flujo guiado en 2 pasos para recepción formal, gestión de autoridades VIP con pase directo y control de visitas activas y finalizadas.',
     steps: [
       {
-        title: 'Paso 1: Identificación del visitante',
+        title: 'Escáner QR Rápido o Nuevo Check-In',
         detail:
-          'Haga clic en "+ Nuevo Ingreso". Ingrese la cédula: si tiene cita hoy, se autocompleta; si no, el sistema busca en el historial y padrón local.',
+          'Use la barra "Escáner QR Rápido" para leer un pase de cita (VIS-...) —autocompleta los datos y autoasigna el primer carnet disponible— o pulse "Nuevo Check-in (F2)" para ingreso manual.',
       },
       {
         title: 'Captura fotográfica (opcional)',
@@ -134,14 +134,14 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
           'Puede tomar fotografía con la cámara web, subir una imagen o pulsar "Omitir foto" para continuar sin cámara.',
       },
       {
-        title: 'Paso 2: Destino, carnet, vehículo y equipos',
+        title: 'Paso 2: Destino, motivo, carnet/conductor, vehículo y equipos',
         detail:
-          'Seleccione departamento, anfitrión, motivo (Personal, Empresa o Médica), asigne carnet físico, indique si trae vehículo/moto o declare equipos (Laptop, herramientas, etc.).',
+          'Elija departamento, anfitrión y motivo (Personal, Empresa —buscando o registrando al escribir—, Médica, Ex-Trabajador o Jubilado). Asigne carnet o marque "Conductor en área externa (Sin carnet)", e indique vehículo/equipos si aplica.',
       },
       {
-        title: 'Check-Out y detalle de visita',
+        title: 'Salida por QR de Carnet y Cierre Masivo',
         detail:
-          'En la tabla de visitas, use el ícono de ojo para ver la ficha completa (con fotografía) o "Salida" para cerrar la visita y devolver el carnet.',
+          'Escanee el QR del carnet físico en la barra superior para abrir su salida sin pedir cédula. Al final del día use "Cierre Jornada" para cerrar todas las visitas activas en 1 clic.',
       },
     ],
     tips: [
@@ -166,24 +166,19 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
       'Permite a funcionarios y gerencias autorizar con antelación a sus visitantes, generando un código de cita para agilizar su entrada en recepción o garita.',
     steps: [
       {
-        title: 'Ingrese documento y teléfono',
+        title: 'Abra el modal "+ Nueva Autorización"',
         detail:
-          'Seleccione el tipo de documento y escriba la cédula. El nombre se autocompleta automáticamente si está disponible. Indique el teléfono en formato +58...',
+          'En la vista de citas pendientes pulse "+ Nueva Autorización". Seleccione tipo de documento y cédula (el nombre se autocompleta automáticamente si está disponible) y teléfono +58...',
       },
       {
-        title: 'Seleccione ubicación y oficina destino',
+        title: 'Seleccione ubicación, motivo y empresa',
         detail:
-          'Elija el Estado, la Sede física y la Oficina / Unidad Funcional que recibirá al visitante.',
+          'Elija Estado → Sede → Oficina Destino, y el motivo (Empresa —buscando o registrando al escribir—, Personal, Médica, Ex-Trabajador TH o Jubilado), fecha/hora y acompañantes si aplica.',
       },
       {
-        title: 'Defina motivo, fecha y acompañantes',
+        title: 'Genere y comparta el Pase QR',
         detail:
-          'Indique si viene por empresa, motivo personal o médico, la fecha/hora estimada y agregue acompañantes si aplica.',
-      },
-      {
-        title: 'Autorice la cita',
-        detail:
-          'Pulse "Autorizar Visita". El código generado aparecerá en la tabla derecha y quedará listo en Recepción y Garita.',
+          'Al autorizar la visita se genera su código y su Pase QR descargable/imprimible. También puede abrirlo luego desde el botón "Pase QR" en cualquier fila de la lista.',
       },
     ],
     tips: [
@@ -239,9 +234,9 @@ export const MODULE_HELP_GUIDES: ModuleHelpGuide[] = [
       'Administra el ciclo de vida de los carnets físicos de la sede: disponibles, asignados a visitas activas, extraviados o inactivos.',
     steps: [
       {
-        title: 'Monitoree disponibilidad',
+        title: 'Monitoree disponibilidad y códigos QR',
         detail:
-          'Revise qué carnets están libres, cuáles están en uso y quién los porta actualmente.',
+          'Revise qué carnets están libres o asignados y use el botón "QR" en cada tarjeta para descargar o imprimir la etiqueta CARNET:<NUMERO> del pase físico.',
       },
       {
         title: 'Registre nuevos lotes o incidencias',
