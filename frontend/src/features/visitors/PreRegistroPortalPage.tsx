@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../../stores/authStore';
-import { Button, Card, Badge, Input, Select } from '../../design-system';
-import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { Button, Card, Badge, Input, Select, Modal } from '../../design-system';
+import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2, Search } from 'lucide-react';
 import { preRegistrarVisita, listVisitas, listEmpresas, createEmpresa, type EmpresaItem } from '../../api/visitors';
 import { listDepartamentos, getTerritorioCascade } from '../../api/config';
 import type { Departamento, Visita, TerritorioEstado } from '../../types';
@@ -31,6 +31,8 @@ export const PreRegistroPortalPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdCode, setCreatedCode] = useState<string | null>(null);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [acompanantes, setAcompanantes] = useState<
     Array<{ tipo_documento: 'V' | 'E' | 'J' | 'G' | 'P'; dni: string; nombre_completo: string; telefono_e164: string }>
   >([]);
@@ -203,6 +205,7 @@ export const PreRegistroPortalPage: React.FC = () => {
       }
 
       setCreatedCode(codes.join(', '));
+      setIsFormModalOpen(false);
       setForm((f) => ({
         ...f,
         dni: '',
@@ -250,27 +253,185 @@ export const PreRegistroPortalPage: React.FC = () => {
             Autorización anticipada de visitantes por parte de Gerencias y Responsables para agilizar el ingreso en Recepción.
           </p>
         </div>
-        <Button variant="secondary" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={loadData}>
-          Actualizar
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="secondary"
+            leftIcon={<RefreshCw className="w-4 h-4" />}
+            onClick={loadData}
+          >
+            Actualizar
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="w-4 h-4" />}
+            onClick={() => {
+              setErrorMsg(null);
+              setIsFormModalOpen(true);
+            }}
+          >
+            Nueva Autorización
+          </Button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Formulario de Pre-registro */}
-        <Card className="lg:col-span-5 p-6 space-y-4">
-          <h3 className="text-base font-bold text-slate-900 border-b border-slate-100 pb-2">
-            Nueva Autorización de Visita
-          </h3>
+      {createdCode && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 flex-shrink-0" />
+            <span>
+              ¡Pre-registro creado exitosamente! Código de visita:{' '}
+              <strong className="font-mono text-sm">{createdCode}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatedCode(null)}
+            className="text-emerald-700 hover:underline font-semibold"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
-          {createdCode && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 flex-shrink-0" />
-              <span>
-                ¡Pre-registro creado! Código de visita: <strong className="font-mono text-sm">{createdCode}</strong>
-              </span>
-            </div>
-          )}
+      {/* Listado completo de Visitas Pre-Registradas */}
+      <Card className="overflow-hidden p-0" style={{ borderColor: 'var(--color-border)' }}>
+        <div
+          className="p-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{ borderColor: 'var(--color-border)' }}
+        >
+          <div>
+            <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+              Citas Pre-Registradas Pendientes ({citas.length})
+            </h3>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              Autorizaciones vigentes listas para ingreso rápido en Recepción o Garita.
+            </p>
+          </div>
+          <div className="w-full sm:w-80">
+            <Input
+              placeholder="Buscar por código, visitante, cédula..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              leftIcon={<Search className="w-4 h-4" />}
+              uppercase={false}
+            />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm border-collapse">
+            <thead
+              className="border-b text-xs font-bold uppercase"
+              style={{
+                backgroundColor: 'var(--color-surface)',
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-tertiary)',
+              }}
+            >
+              <tr>
+                <th className="py-3 px-4">Código</th>
+                <th className="py-3 px-4">Visitante</th>
+                <th className="py-3 px-4">Destino / Anfitrión</th>
+                <th className="py-3 px-4">Cita</th>
+                <th className="py-3 px-4">Ingreso / Motivo</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                    Cargando citas...
+                  </td>
+                </tr>
+              ) : (() => {
+                const q = searchQuery.trim().toLowerCase();
+                const filteredCitas = q
+                  ? citas.filter((v) => {
+                      const nom = ((v as any).visitante_nombre || v.visitante?.nombre_completo || '').toLowerCase();
+                      const dni = ((v as any).visitante_dni || v.visitante?.dni || '').toLowerCase();
+                      const cod = (v.codigo_visita || '').toLowerCase();
+                      const anf = (v.anfitrion_nombre || '').toLowerCase();
+                      return nom.includes(q) || dni.includes(q) || cod.includes(q) || anf.includes(q);
+                    })
+                  : citas;
 
+                if (filteredCitas.length === 0) {
+                  return (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                        {q
+                          ? 'No se encontraron citas que coincidan con la búsqueda.'
+                          : 'No hay visitas pre-registradas pendientes en esta sede.'}
+                      </td>
+                    </tr>
+                  );
+                }
+
+                return filteredCitas.map((v) => (
+                  <tr key={v.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3.5 px-4 font-mono text-xs font-bold whitespace-nowrap" style={{ color: 'var(--color-primary)' }}>
+                      {v.codigo_visita}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-xs" style={{ color: 'var(--color-text-primary)' }}>
+                        {(v as any).visitante_nombre || v.visitante?.nombre_completo || '—'}
+                      </div>
+                      <div className="text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+                        {(v as any).visitante_dni || v.visitante?.dni || ''}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs">
+                      <div className="font-medium flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--color-text-primary)' }}>
+                        <Building2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--color-text-tertiary)' }} />
+                        <span>
+                          {v.sede_unidad_nombre ||
+                            v.departamento_nombre ||
+                            (v.departamento && typeof v.departamento === 'object'
+                              ? (v.departamento as { nombre?: string }).nombre
+                              : '') ||
+                            '—'}
+                        </span>
+                        {v.area_naturaleza && (
+                          <Badge variant="info" size="sm">
+                            {v.area_naturaleza}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+                        <User className="w-3 h-3 shrink-0" /> {v.anfitrion_nombre}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs font-mono whitespace-nowrap" style={{ color: 'var(--color-text-secondary)' }}>
+                      <Clock className="w-3.5 h-3.5 inline mr-1" />
+                      {v.fecha_cita} {v.hora_cita_estimada || ''}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <Badge variant={v.tipo_ingreso === 'VEHICULAR' ? 'warning' : 'info'} size="sm">
+                        {v.tipo_ingreso}
+                      </Badge>
+                      <div className="text-[11px] mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+                        {(v as any).motivo_categoria === 'EMPRESA'
+                          ? `Empresa: ${(v as any).empresa_procedencia || '—'}`
+                          : (v as any).motivo_categoria === 'MEDICA'
+                          ? `Médica (Fam: ${(v as any).familiar_de_empleado || '—'})`
+                          : 'Personal'}
+                      </div>
+                    </td>
+                  </tr>
+                ));
+              })()}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Modal: Nueva Autorización de Visita */}
+      <Modal
+        isOpen={isFormModalOpen}
+        onClose={() => setIsFormModalOpen(false)}
+        title="Nueva Autorización de Visita"
+        size="lg"
+      >
+        <div className="space-y-4">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -725,91 +886,17 @@ export const PreRegistroPortalPage: React.FC = () => {
               <span>Confirmo autorización de tratamiento de datos (CRBV Art. 60)</span>
             </label>
 
-            <Button type="submit" variant="primary" className="w-full" isLoading={submitting}>
-              Autorizar y Pre-Registrar Visita
-            </Button>
+            <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <Button type="button" variant="secondary" onClick={() => setIsFormModalOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="primary" isLoading={submitting}>
+                Autorizar y Pre-Registrar Visita
+              </Button>
+            </div>
           </form>
-        </Card>
-
-        {/* Listado de Visitas Pre-Registradas */}
-        <Card className="lg:col-span-7 overflow-hidden p-0 border-slate-200">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
-              Citas Pre-Registradas Pendientes ({citas.length})
-            </h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500 uppercase">
-                <tr>
-                  <th className="py-3 px-4">Código</th>
-                  <th className="py-3 px-4">Visitante</th>
-                  <th className="py-3 px-4">Destino / Anfitrión</th>
-                  <th className="py-3 px-4">Cita</th>
-                  <th className="py-3 px-4">Ingreso</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {loading ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-xs text-slate-400">Cargando citas...</td>
-                  </tr>
-                ) : citas.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-xs text-slate-400">
-                      No hay visitas pre-registradas pendientes en esta sede.
-                    </td>
-                  </tr>
-                ) : (
-                  citas.map((v) => (
-                    <tr key={v.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs font-bold text-blue-600">{v.codigo_visita}</td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-xs text-slate-900">
-                          {(v as any).visitante_nombre || v.visitante?.nombre_completo || '—'}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          {(v as any).visitante_dni || v.visitante?.dni || ''}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs">
-                        <div className="font-medium flex items-center gap-1 flex-wrap">
-                          <Building2 className="w-3 h-3 text-slate-400" />{' '}
-                          {v.sede_unidad_nombre || v.departamento_nombre || (v.departamento && typeof v.departamento === 'object' ? (v.departamento as { nombre?: string }).nombre : '') || '—'}
-                          {v.area_naturaleza && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">
-                              {v.area_naturaleza}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-slate-500 flex items-center gap-1">
-                          <User className="w-3 h-3 text-slate-400" /> {v.anfitrion_nombre}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs font-mono">
-                        <Clock className="w-3 h-3 inline mr-1 text-slate-400" />
-                        {v.fecha_cita} {v.hora_cita_estimada || ''}
-                      </td>
-                      <td className="py-3 px-4">
-                        <Badge variant={v.tipo_ingreso === 'VEHICULAR' ? 'warning' : 'info'} size="sm">
-                          {v.tipo_ingreso}
-                        </Badge>
-                        <div className="text-[10px] text-slate-500 mt-1">
-                          {(v as any).motivo_categoria === 'EMPRESA'
-                            ? `Empresa: ${(v as any).empresa_procedencia || '—'}`
-                            : (v as any).motivo_categoria === 'MEDICA'
-                            ? `Médica (Fam: ${(v as any).familiar_de_empleado || '—'})`
-                            : 'Personal'}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </div>
+        </div>
+      </Modal>
     </div>
   );
 };
