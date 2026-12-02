@@ -93,7 +93,7 @@ def notificar_llegada_en_sede(visita) -> None:
     try:
         visitante_nombre = visita.visitante.nombre_completo if visita.visitante else 'Visitante'
         destino = (
-            (visita.sede_unidad.nombre if visita.sede_unidad else '')
+            (visita.sede_unidad.nombre_local if visita.sede_unidad else '')
             or (visita.departamento.nombre if visita.departamento else '')
             or 'Sede'
         )

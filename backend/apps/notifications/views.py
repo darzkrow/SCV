@@ -155,7 +155,7 @@ class NotificacionVisitaListView(APIView):
                 'visitante_nombre': n.visita.visitante.nombre_completo if n.visita and n.visita.visitante else '',
                 'anfitrion_nombre': n.visita.anfitrion_nombre if n.visita else '',
                 'destino_nombre': (
-                    (n.sede_unidad.nombre if n.sede_unidad else '')
+                    (n.sede_unidad.nombre_local if n.sede_unidad else '')
                     or (n.departamento.nombre if n.departamento else '')
                 ),
                 'titulo': n.titulo,
