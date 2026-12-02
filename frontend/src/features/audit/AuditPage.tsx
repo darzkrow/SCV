@@ -460,6 +460,12 @@ export const AuditPage: React.FC = () => {
             columns={incidenteColumns}
             data={incidentes}
             keyAccessor="id"
+            pagination={{
+              enabled: true,
+              pageSize: 15,
+              showPageSize: true,
+              showTotal: true,
+            }}
             actions={{
               render: (row: Incidente) => (
                 <div className="flex gap-1">

@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
+import { PaginationBar, useClientPagination } from '../../components/ui/PaginationBar';
 import { CreditCard, Plus, Search, RefreshCcw, Trash2, Ban, CheckCircle, QrCode } from 'lucide-react';
 import { QrCodeBox } from '../../components/common/QrCodeBox';
 import { listCarnets, createCarnet, createCarnetLote, updateCarnet, deleteCarnet } from '../../api/badges';
@@ -126,6 +127,8 @@ export const BadgesPage: React.FC = () => {
     return c.estado === filtro;
   });
 
+  const carnetsPagination = useClientPagination(filtrados, 25);
+
   return (
     <div className="space-y-6">
       {/* Cabecera */}
@@ -234,8 +237,9 @@ export const BadgesPage: React.FC = () => {
       ) : filtrados.length === 0 ? (
         <Card className="p-8 text-center text-sm text-slate-400">No hay carnets registrados en esta sede.</Card>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {filtrados.map((carnet) => (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+            {carnetsPagination.paginatedItems.map((carnet) => (
             <div
               key={carnet.id}
               className={`p-3 rounded-xl border text-center transition-all ${
@@ -308,6 +312,17 @@ export const BadgesPage: React.FC = () => {
               )}
             </div>
           ))}
+          </div>
+          <PaginationBar
+            page={carnetsPagination.page}
+            totalPages={carnetsPagination.totalPages}
+            totalItems={carnetsPagination.totalItems}
+            pageSize={carnetsPagination.pageSize}
+            pageSizeOptions={[15, 25, 50, 100]}
+            onPageChange={carnetsPagination.setPage}
+            onPageSizeChange={carnetsPagination.setPageSize}
+            itemLabel="carnets"
+          />
         </div>
       )}
 

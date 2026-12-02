@@ -3,6 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { Button, Card, Badge, Input, Select, Modal } from '../../design-system';
 import { CalendarPlus, CheckCircle, Clock, User, Building2, RefreshCw, AlertCircle, Plus, Trash2, Search, QrCode } from 'lucide-react';
 import { QrCodeBox } from '../../components/common/QrCodeBox';
+import { PaginationBar, useClientPagination } from '../../components/ui/PaginationBar';
 import { EmpresaAutocomplete } from '../../components/visitors/EmpresaAutocomplete';
 import { preRegistrarVisita, listVisitas, listEmpresas, createEmpresa, type EmpresaItem } from '../../api/visitors';
 import { listDepartamentos, getTerritorioCascade } from '../../api/config';
@@ -249,6 +250,19 @@ export const PreRegistroPortalPage: React.FC = () => {
     }
   };
 
+  const qLower = searchQuery.trim().toLowerCase();
+  const filteredCitas = qLower
+    ? citas.filter((v) => {
+        const nom = ((v as any).visitante_nombre || v.visitante?.nombre_completo || '').toLowerCase();
+        const dni = ((v as any).visitante_dni || v.visitante?.dni || '').toLowerCase();
+        const cod = (v.codigo_visita || '').toLowerCase();
+        const anf = (v.anfitrion_nombre || '').toLowerCase();
+        return nom.includes(qLower) || dni.includes(qLower) || cod.includes(qLower) || anf.includes(qLower);
+      })
+    : citas;
+
+  const citasPagination = useClientPagination(filteredCitas, 12);
+
   return (
     <div className="space-y-6">
       {/* Cabecera */}
@@ -357,31 +371,16 @@ export const PreRegistroPortalPage: React.FC = () => {
                     Cargando citas...
                   </td>
                 </tr>
-              ) : (() => {
-                const q = searchQuery.trim().toLowerCase();
-                const filteredCitas = q
-                  ? citas.filter((v) => {
-                      const nom = ((v as any).visitante_nombre || v.visitante?.nombre_completo || '').toLowerCase();
-                      const dni = ((v as any).visitante_dni || v.visitante?.dni || '').toLowerCase();
-                      const cod = (v.codigo_visita || '').toLowerCase();
-                      const anf = (v.anfitrion_nombre || '').toLowerCase();
-                      return nom.includes(q) || dni.includes(q) || cod.includes(q) || anf.includes(q);
-                    })
-                  : citas;
-
-                if (filteredCitas.length === 0) {
-                  return (
-                    <tr>
-                      <td colSpan={6} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-                        {q
-                          ? 'No se encontraron citas que coincidan con la búsqueda.'
-                          : 'No hay visitas pre-registradas pendientes en esta sede.'}
-                      </td>
-                    </tr>
-                  );
-                }
-
-                return filteredCitas.map((v) => (
+              ) : filteredCitas.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                    {qLower
+                      ? 'No se encontraron citas que coincidan con la búsqueda.'
+                      : 'No hay visitas pre-registradas pendientes en esta sede.'}
+                  </td>
+                </tr>
+              ) : (
+                citasPagination.paginatedItems.map((v) => (
                   <tr key={v.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 px-4 font-mono text-xs font-bold whitespace-nowrap" style={{ color: 'var(--color-primary)' }}>
                       {v.codigo_visita}
@@ -453,10 +452,21 @@ export const PreRegistroPortalPage: React.FC = () => {
                       </button>
                     </td>
                   </tr>
-                ));
-              })()}
+                ))
+              )}
             </tbody>
           </table>
+        </div>
+        <div className="p-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+          <PaginationBar
+            page={citasPagination.page}
+            totalPages={citasPagination.totalPages}
+            totalItems={citasPagination.totalItems}
+            pageSize={citasPagination.pageSize}
+            onPageChange={citasPagination.setPage}
+            onPageSizeChange={citasPagination.setPageSize}
+            itemLabel="citas"
+          />
         </div>
       </Card>
 

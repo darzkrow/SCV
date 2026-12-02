@@ -5,6 +5,7 @@ import WebcamCapture from '../../components/camera/WebcamCapture';
 import { VehiculoCatalogoSelector } from '../../components/visitors/VehiculoCatalogoSelector';
 import { EmpresaAutocomplete } from '../../components/visitors/EmpresaAutocomplete';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PaginationBar, useClientPagination } from '../../components/ui/PaginationBar';
 import type { VehiculoCatalogoResponse } from '../../api/visitors';
 import {
   Zap,
@@ -121,6 +122,8 @@ export const GaritaRapidaPage: React.FC = () => {
   const [salidaTargets, setSalidaTargets] = useState<GaritaVisitaActiva[]>([]);
   const [selectedSalidaIds, setSelectedSalidaIds] = useState<string[]>([]);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const preRegPagination = useClientPagination(preRegistros, 8);
+  const activasPagination = useClientPagination(visitasActivas, 8);
 
   const notify = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -643,8 +646,8 @@ export const GaritaRapidaPage: React.FC = () => {
                   No hay citas pendientes para hoy en esta sede.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {preRegistros.map((pre) => (
+                <div className="space-y-2">
+                  {preRegPagination.paginatedItems.map((pre) => (
                     <div
                       key={pre.id}
                       className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
@@ -666,6 +669,17 @@ export const GaritaRapidaPage: React.FC = () => {
                       </Button>
                     </div>
                   ))}
+                  <PaginationBar
+                    page={preRegPagination.page}
+                    totalPages={preRegPagination.totalPages}
+                    totalItems={preRegPagination.totalItems}
+                    pageSize={preRegPagination.pageSize}
+                    pageSizeOptions={[5, 8, 15, 30]}
+                    onPageChange={preRegPagination.setPage}
+                    onPageSizeChange={preRegPagination.setPageSize}
+                    itemLabel="citas"
+                    className="mt-2"
+                  />
                 </div>
               )}
             </Card>
@@ -682,8 +696,8 @@ export const GaritaRapidaPage: React.FC = () => {
                   No hay visitantes activos en instalaciones.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {visitasActivas.slice(0, 12).map((v) => (
+                <div className="space-y-2">
+                  {activasPagination.paginatedItems.map((v) => (
                     <div
                       key={v.id}
                       className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
@@ -708,6 +722,17 @@ export const GaritaRapidaPage: React.FC = () => {
                       </Button>
                     </div>
                   ))}
+                  <PaginationBar
+                    page={activasPagination.page}
+                    totalPages={activasPagination.totalPages}
+                    totalItems={activasPagination.totalItems}
+                    pageSize={activasPagination.pageSize}
+                    pageSizeOptions={[5, 8, 15, 30]}
+                    onPageChange={activasPagination.setPage}
+                    onPageSizeChange={activasPagination.setPageSize}
+                    itemLabel="visitantes"
+                    className="mt-2"
+                  />
                 </div>
               )}
             </Card>

@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
+import { PaginationBar, useClientPagination } from '../../components/ui/PaginationBar';
 import {
   Users,
   Search,
@@ -117,6 +118,7 @@ export const VisitorsPage: React.FC = () => {
   const [visitaFecha, setVisitaFecha] = useState('');
   const [visitasResults, setVisitasResults] = useState<any[]>([]);
   const [visitasLoading, setVisitasLoading] = useState(false);
+  const visitasSearchPagination = useClientPagination(visitasResults, 15);
 
   const [showHistorialModal, setShowHistorialModal] = useState(false);
 
@@ -366,7 +368,7 @@ export const VisitorsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {visitasResults.map((v: any) => {
+                  {visitasSearchPagination.paginatedItems.map((v: any) => {
                     const badge = getEstadoBadge(v.estado);
                     return (
                       <tr key={v.id} className="hover:bg-slate-50">
@@ -389,6 +391,16 @@ export const VisitorsPage: React.FC = () => {
                   })}
                 </tbody>
               </table>
+              <PaginationBar
+                page={visitasSearchPagination.page}
+                totalPages={visitasSearchPagination.totalPages}
+                totalItems={visitasSearchPagination.totalItems}
+                pageSize={visitasSearchPagination.pageSize}
+                onPageChange={visitasSearchPagination.setPage}
+                onPageSizeChange={visitasSearchPagination.setPageSize}
+                itemLabel="visitas"
+                className="mt-3"
+              />
             </div>
           )}
         </Card>

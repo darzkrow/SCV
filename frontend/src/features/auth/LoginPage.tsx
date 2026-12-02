@@ -389,7 +389,7 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <p className="text-center text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-            {systemName} · Acceso estrictamente auditado
+            {systemName} · Acceso estrictamente auditado · © {new Date().getFullYear()} DarzKrow Tech
           </p>
         </div>
       </div>

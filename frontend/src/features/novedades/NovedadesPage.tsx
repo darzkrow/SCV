@@ -1105,6 +1105,12 @@ export const NovedadesPage: React.FC = () => {
             }
             keyAccessor="id"
             emptyMessage="No hay novedades asentadas para este filtro."
+            pagination={{
+              enabled: true,
+              pageSize: 15,
+              showPageSize: true,
+              showTotal: true,
+            }}
           />
         )}
       </div>

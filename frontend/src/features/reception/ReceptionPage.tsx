@@ -1239,6 +1239,12 @@ export const ReceptionPage: React.FC = () => {
               data={citasPendientes}
               keyAccessor="id"
               searchable={false}
+              pagination={{
+                enabled: true,
+                pageSize: 15,
+                showPageSize: true,
+                showTotal: true,
+              }}
               actions={{
                 render: (row: CitaPrevia) => (
                   canCheckIn && (
@@ -1265,6 +1271,12 @@ export const ReceptionPage: React.FC = () => {
             data={visitasFiltradas}
             keyAccessor="id"
             searchable={false}
+            pagination={{
+              enabled: true,
+              pageSize: 15,
+              showPageSize: true,
+              showTotal: true,
+            }}
             actions={{
               render: (row: VisitaRow) => (
                 <div className="flex items-center gap-1.5 justify-end">
