@@ -18,6 +18,7 @@ RUN sed -i 's/^user nginx;/user nginx;/' /etc/nginx/nginx.conf
 # Copiar configuración hardened y generar certificado fallback auto-firmado
 # (en producción, docker-compose monta ./docker/nginx/certs:/etc/nginx/certs:ro)
 COPY nginx.conf /etc/nginx/nginx.conf
+COPY security_headers.conf /etc/nginx/security_headers.conf
 RUN mkdir -p /etc/nginx/certs && \
     openssl req -x509 -nodes -newkey rsa:2048 -days 365 \
         -keyout /etc/nginx/certs/privkey.pem \

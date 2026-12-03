@@ -44,7 +44,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/') &&
+              !url.pathname.startsWith('/api/auth/') &&
+              !url.pathname.startsWith('/api/usuarios/') &&
+              !url.pathname.startsWith('/api/auditoria/') &&
+              !url.pathname.includes('/foto/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',

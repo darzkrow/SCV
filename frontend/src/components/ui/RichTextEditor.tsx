@@ -100,8 +100,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
-    if (el.innerHTML !== value) {
-      el.innerHTML = value || '';
+    const safe = sanitizeRichHtml(value || '');
+    if (el.innerHTML !== safe) {
+      el.innerHTML = safe;
     }
   }, [value]);
 

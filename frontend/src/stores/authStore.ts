@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { Usuario, SedeAsignada } from '../types';
 
 interface AuthState {
@@ -14,6 +14,7 @@ interface AuthState {
   // Acciones
   setAuth: (access: string, refresh: string, user: Usuario, sedes: SedeAsignada[]) => void;
   setAccessToken: (access: string) => void;
+  setTokens: (access: string, refresh?: string) => void;
   setSedeActiva: (sede: SedeAsignada) => void;
   logout: () => void;
   setLoading: (loading: boolean) => void;
@@ -59,11 +60,21 @@ export const useAuthStore = create<AuthState>()(
         set({ accessToken: access });
       },
 
+      setTokens: (access: string, refresh?: string) => {
+        set((state) => ({
+          accessToken: access,
+          refreshToken: refresh || state.refreshToken,
+        }));
+      },
+
       setSedeActiva: (sede: SedeAsignada) => {
         set({ sedeActiva: sede });
       },
 
       logout: () => {
+        if (typeof caches !== 'undefined') {
+          void caches.delete('api-cache');
+        }
         set({
           accessToken: null,
           refreshToken: null,
@@ -81,8 +92,8 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'scgv-auth-session',
+      storage: createJSONStorage(() => sessionStorage),
       partialize: (state) => ({
-        accessToken: state.accessToken,
         refreshToken: state.refreshToken,
         user: state.user,
         sedes: state.sedes,

@@ -74,7 +74,7 @@ apiClient.interceptors.response.use(
 
     // Si recibimos 401 y no hemos reintentado aún esta petición
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
-      const { refreshToken, logout, setAccessToken } = useAuthStore.getState();
+      const { refreshToken, logout, setTokens } = useAuthStore.getState();
 
       // Si no tenemos refresh token, cerramos sesión directamente
       if (!refreshToken) {
@@ -99,12 +99,12 @@ apiClient.interceptors.response.use(
 
       try {
         // Petición directa sin interceptores para refrescar
-        const response = await axios.post<{ access: string }>('/api/auth/refresh/', {
+        const response = await axios.post<{ access: string; refresh?: string }>('/api/auth/refresh/', {
           refresh: refreshToken,
         });
 
         const newAccessToken = response.data.access;
-        setAccessToken(newAccessToken);
+        setTokens(newAccessToken, response.data.refresh);
 
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
         processQueue(null, newAccessToken);

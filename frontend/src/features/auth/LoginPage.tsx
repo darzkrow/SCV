@@ -20,58 +20,60 @@ import {
 } from 'lucide-react';
 import { LoginResponse } from '../../types';
 
-// Credenciales de demostración por rol
-const DEMO_CREDENTIALS = [
-  {
-    role: 'Super Admin',
-    username: 'superadmin',
-    password: 'SuperAdmin123!',
-    icon: '🛡️',
-    color: 'var(--color-primary)',
-  },
-  {
-    role: 'Admin Sede',
-    username: 'admin_cen',
-    password: 'Admin123!',
-    icon: '🏢',
-    color: 'var(--color-success)',
-  },
-  {
-    role: 'Recepción',
-    username: 'recepcion_cen',
-    password: 'Recepcion123!',
-    icon: '📋',
-    color: 'var(--color-info)',
-  },
-  {
-    role: 'Seguridad',
-    username: 'seguridad_cen',
-    password: 'Seguridad123!',
-    icon: '🔒',
-    color: 'var(--color-warning)',
-  },
-  {
-    role: 'Auditor Local',
-    username: 'auditor_cen',
-    password: 'Auditor123!',
-    icon: '📊',
-    color: 'var(--color-accent)',
-  },
-  {
-    role: 'Auditor Global',
-    username: 'auditor_global',
-    password: 'AuditorGlobal123!',
-    icon: '🌐',
-    color: 'var(--color-accent)',
-  },
-  {
-    role: 'Anfitrión',
-    username: 'anfitrion_cen',
-    password: 'Anfitrion123!',
-    icon: '👤',
-    color: 'var(--color-secondary)',
-  },
-];
+// Credenciales de demostración por rol (solo en entorno de desarrollo)
+const DEMO_CREDENTIALS = import.meta.env.DEV
+  ? [
+      {
+        role: 'Super Admin',
+        username: 'superadmin',
+        password: 'SuperAdmin123!',
+        icon: '🛡️',
+        color: 'var(--color-primary)',
+      },
+      {
+        role: 'Admin Sede',
+        username: 'admin_cen',
+        password: 'Admin123!',
+        icon: '🏢',
+        color: 'var(--color-success)',
+      },
+      {
+        role: 'Recepción',
+        username: 'recepcion_cen',
+        password: 'Recepcion123!',
+        icon: '📋',
+        color: 'var(--color-info)',
+      },
+      {
+        role: 'Seguridad',
+        username: 'seguridad_cen',
+        password: 'Seguridad123!',
+        icon: '🔒',
+        color: 'var(--color-warning)',
+      },
+      {
+        role: 'Auditor Local',
+        username: 'auditor_cen',
+        password: 'Auditor123!',
+        icon: '📊',
+        color: 'var(--color-accent)',
+      },
+      {
+        role: 'Auditor Global',
+        username: 'auditor_global',
+        password: 'AuditorGlobal123!',
+        icon: '🌐',
+        color: 'var(--color-accent)',
+      },
+      {
+        role: 'Anfitrión',
+        username: 'anfitrion_cen',
+        password: 'Anfitrion123!',
+        icon: '👤',
+        color: 'var(--color-secondary)',
+      },
+    ]
+  : [];
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -341,51 +343,53 @@ export const LoginPage: React.FC = () => {
               </Button>
             </form>
 
-            {/* Acceso rápido demo colapsable */}
-            <div className="pt-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
-              <button
-                type="button"
-                onClick={() => setShowDemoPanel((v) => !v)}
-                className="w-full text-xs py-1 flex items-center justify-center gap-1.5 font-medium transition-colors hover:opacity-80"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                {showDemoPanel ? (
-                  <>
-                    <ChevronUp className="w-4 h-4" /> Ocultar acceso rápido de prueba
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="w-4 h-4" /> Acceso rápido de prueba (Demo)
-                  </>
-                )}
-              </button>
+            {/* Acceso rápido demo colapsable (solo en desarrollo) */}
+            {import.meta.env.DEV && DEMO_CREDENTIALS.length > 0 && (
+              <div className="pt-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowDemoPanel((v) => !v)}
+                  className="w-full text-xs py-1 flex items-center justify-center gap-1.5 font-medium transition-colors hover:opacity-80"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
+                  {showDemoPanel ? (
+                    <>
+                      <ChevronUp className="w-4 h-4" /> Ocultar acceso rápido de prueba
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-4 h-4" /> Acceso rápido de prueba (Demo)
+                    </>
+                  )}
+                </button>
 
-              {showDemoPanel && (
-                <div className="mt-3 space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2">
-                    {DEMO_CREDENTIALS.map((cred) => (
-                      <button
-                        key={cred.username}
-                        type="button"
-                        onClick={() => handleDemoLogin(cred)}
-                        className="px-2.5 py-2 text-left rounded-xl transition-all border hover:opacity-90 active:scale-95"
-                        style={{
-                          backgroundColor: 'var(--color-surface)',
-                          borderColor: 'var(--color-border)',
-                        }}
-                      >
-                        <span className="font-bold block text-xs" style={{ color: cred.color }}>
-                          {cred.icon} {cred.role}
-                        </span>
-                        <span className="text-[11px] font-mono block truncate" style={{ color: 'var(--color-text-tertiary)' }}>
-                          {cred.username}
-                        </span>
-                      </button>
-                    ))}
+                {showDemoPanel && (
+                  <div className="mt-3 space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      {DEMO_CREDENTIALS.map((cred) => (
+                        <button
+                          key={cred.username}
+                          type="button"
+                          onClick={() => handleDemoLogin(cred)}
+                          className="px-2.5 py-2 text-left rounded-xl transition-all border hover:opacity-90 active:scale-95"
+                          style={{
+                            backgroundColor: 'var(--color-surface)',
+                            borderColor: 'var(--color-border)',
+                          }}
+                        >
+                          <span className="font-bold block text-xs" style={{ color: cred.color }}>
+                            {cred.icon} {cred.role}
+                          </span>
+                          <span className="text-[11px] font-mono block truncate" style={{ color: 'var(--color-text-tertiary)' }}>
+                            {cred.username}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
 
           <p className="text-center text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
