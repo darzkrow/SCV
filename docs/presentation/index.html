@@ -281,19 +281,56 @@
       border-top: 1px solid var(--border);
     }
     @media print {
-      @page { size: landscape; margin: 0; }
-      body { overflow: visible; height: auto; background: #0b1120; }
-      header.topbar, .progress-wrap { display: none !important; }
-      main.deck { display: block; padding: 0; }
+      @page {
+        size: A4 landscape;
+        margin: 6mm;
+      }
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      html, body {
+        display: block !important;
+        overflow: visible !important;
+        height: auto !important;
+        min-height: 0 !important;
+        background: #0b1120 !important;
+        color: #e2e8f0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      header.topbar, .progress-wrap {
+        display: none !important;
+      }
+      main.deck {
+        display: block !important;
+        overflow: visible !important;
+        height: auto !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
       section.slide {
         display: flex !important;
-        page-break-after: always;
-        height: 100vh;
-        max-height: none;
-        max-width: none;
-        border-radius: 0;
-        border: none;
-        box-shadow: none;
+        animation: none !important;
+        width: 100% !important;
+        max-width: none !important;
+        height: 194mm !important;
+        max-height: 194mm !important;
+        overflow: hidden !important;
+        background: #111a2e !important;
+        border: 1px solid #24324f !important;
+        border-radius: 12px !important;
+        padding: 18px 24px !important;
+        box-shadow: none !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        margin: 0 !important;
+      }
+      section.slide:last-of-type {
+        page-break-after: auto !important;
+        break-after: auto !important;
       }
     }
   </style>
