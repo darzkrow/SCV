@@ -58,9 +58,9 @@ RUN groupadd -g 10001 django && \
     useradd -u 10001 -g django -s /sbin/nologin -M django
 
 # Crear directorios necesarios con permisos mínimos
-RUN mkdir -p /app/staticfiles /app/media/fotos /app/logs && \
-    chown -R django:django /app/staticfiles /app/media/fotos /app/logs && \
-    chmod 750 /app/staticfiles /app/media/fotos /app/logs
+RUN mkdir -p /app/staticfiles /app/media/fotos /app/logs /app/data && \
+    chown -R django:django /app/staticfiles /app/media/fotos /app/logs /app/data && \
+    chmod 750 /app/staticfiles /app/media/fotos /app/logs /app/data
 
 # Copiar código fuente y entrypoint (solo lo necesario)
 COPY --chown=django:django ./backend /app

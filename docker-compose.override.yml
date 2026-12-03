@@ -30,6 +30,7 @@ services:
       DEBUG: "True"
       DJANGO_SECRET_KEY: "insecure-dev-key-change-in-production-!!"
       ALLOWED_HOSTS: "localhost,127.0.0.1,0.0.0.0,backend"
+      DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
 
   celery_worker:
     build:
@@ -41,6 +42,7 @@ services:
       - .env
     environment:
       DEBUG: "True"
+      DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
 
   celery_beat:
     build:
@@ -52,6 +54,7 @@ services:
       - .env
     environment:
       DEBUG: "True"
+      DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
 
   frontend:
     build:

@@ -6,13 +6,14 @@ set -euo pipefail
 
 echo "=== SCGV Backend Entrypoint ==="
 
-# Wait for database to be ready
+# Wait for database to be ready (using MIGRATE_DATABASE_URL if present)
 echo "Waiting for database..."
 python -c "
 import os, sys, time, psycopg2
+dsn = os.environ.get('MIGRATE_DATABASE_URL') or os.environ.get('DATABASE_URL', '')
 for i in range(30):
     try:
-        conn = psycopg2.connect(os.environ.get('DATABASE_URL', ''))
+        conn = psycopg2.connect(dsn)
         conn.close()
         print('Database ready!')
         sys.exit(0)
@@ -22,9 +23,9 @@ for i in range(30):
 sys.exit(1)
 "
 
-# Run migrations
+# Run migrations as owner/migration role
 echo "Running migrations..."
-python manage.py migrate --noinput
+DATABASE_URL="${MIGRATE_DATABASE_URL:-$DATABASE_URL}" python manage.py migrate --noinput
 
 # Collect static files
 echo "Collecting static files..."

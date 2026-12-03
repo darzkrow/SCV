@@ -21,9 +21,11 @@ ALTER DATABASE scgv_db SET statement_timeout = '30s';  -- Timeout statements
 -- Este usuario será usado por Django para conectarse
 DO $$
 BEGIN
-    -- Crear rol si no existe
+    -- Crear rol de aplicación sin privilegios de superusuario ni BYPASSRLS
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scgv_app_user') THEN
-        CREATE ROLE scgv_app_user LOGIN PASSWORD 'CHANGE_ME_IN_PRODUCTION';
+        CREATE ROLE scgv_app_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'CHANGE_ME_IN_PRODUCTION';
+    ELSE
+        ALTER ROLE scgv_app_user WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     END IF;
     
     -- Permisos operacionales mínimos en tablas públicas (RLS filtra por app.current_sede_id)

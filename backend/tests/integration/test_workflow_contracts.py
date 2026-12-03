@@ -409,3 +409,17 @@ class TestWorkflowContracts:
         assert r_pre.status_code == 201, r_pre.content
         vis_creada = Visita.objects.get(sede=sede, visitante__dni='V-16222333')
         assert vis_creada.anfitrion_nombre == 'Dra. Carmen Mendoza'
+
+    def test_celery_beat_tasks_execute_without_field_errors(self, db, organizacion, sede):
+        from apps.visitors.tasks import purge_visitor_photos
+        from apps.audit.tasks import purge_old_audit_logs, verify_audit_integrity
+        from apps.parking.tasks import expire_parking_reservations, check_parking_overstay
+        from apps.novedades.tasks import rotar_hmac_keys
+
+        assert isinstance(purge_visitor_photos(), dict)
+        assert isinstance(purge_old_audit_logs(), dict)
+        res_int = verify_audit_integrity()
+        assert res_int['sedes_checked'] >= 1
+        assert isinstance(expire_parking_reservations(), dict)
+        assert isinstance(check_parking_overstay(), dict)
+        assert isinstance(rotar_hmac_keys(), dict)

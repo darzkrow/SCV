@@ -18,10 +18,13 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-scgv_db}
       POSTGRES_USER: ${POSTGRES_USER:-scgv_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-scgv_app_user}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./docker/postgres/01-init-rls.sql:/docker-entrypoint-initdb.d/01-init-rls.sql:ro
+      - ./docker/postgres/02-app-user-pass.sh:/docker-entrypoint-initdb.d/02-app-user-pass.sh:ro
     healthcheck:
       test: ["CMD-SHELL","pg_isready -U ${POSTGRES_USER:-scgv_admin} -d ${POSTGRES_DB:-scgv_db}"]
       interval: 10s
@@ -75,7 +78,8 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
+      DATABASE_URL: postgres://${POSTGRES_APP_USER:-scgv_app_user}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/${POSTGRES_DB:-scgv_db}
+      MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       PYTHONPATH: /app
     volumes:
@@ -109,7 +113,8 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
+      DATABASE_URL: postgres://${POSTGRES_APP_USER:-scgv_app_user}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/${POSTGRES_DB:-scgv_db}
+      MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       PYTHONPATH: /app
     depends_on:
@@ -148,7 +153,8 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
+      DATABASE_URL: postgres://${POSTGRES_APP_USER:-scgv_app_user}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/${POSTGRES_DB:-scgv_db}
+      MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       PYTHONPATH: /app
     depends_on:

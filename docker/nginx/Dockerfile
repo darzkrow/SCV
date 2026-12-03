@@ -15,12 +15,15 @@ RUN apk add --no-cache \
 # Verificar y asegurar configuración de usuario
 RUN sed -i 's/^user nginx;/user nginx;/' /etc/nginx/nginx.conf
 
-# Copiar configuración hardened
+# Copiar configuración hardened y generar certificado fallback auto-firmado
+# (en producción, docker-compose monta ./docker/nginx/certs:/etc/nginx/certs:ro)
 COPY nginx.conf /etc/nginx/nginx.conf
-COPY certs/ /etc/nginx/certs/
-
-# Permisos seguros para certificados
-RUN chown -R root:nginx /etc/nginx/certs && \
+RUN mkdir -p /etc/nginx/certs && \
+    openssl req -x509 -nodes -newkey rsa:2048 -days 365 \
+        -keyout /etc/nginx/certs/privkey.pem \
+        -out /etc/nginx/certs/fullchain.pem \
+        -subj "/CN=localhost" && \
+    chown -R root:nginx /etc/nginx/certs && \
     chmod 640 /etc/nginx/certs/*.pem && \
     chmod 750 /etc/nginx/certs
 

@@ -261,7 +261,7 @@ class SecurityHeadersMiddleware:
     - Cross-Origin-Embedder-Policy: require-corp
     - Cross-Origin-Opener-Policy: same-origin
     - Cross-Origin-Resource-Policy: same-origin
-    - Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+    - Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
     - Content-Security-Policy: Política restrictiva para API
     """
     
