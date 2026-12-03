@@ -36,6 +36,11 @@ scrape_configs:
       - targets:
           - redis_exporter:9121
 
+  - job_name: celery
+    static_configs:
+      - targets:
+          - celery_exporter:9808
+
   - job_name: alertmanager
     static_configs:
       - targets:

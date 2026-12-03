@@ -45,6 +45,18 @@ EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Nota: scgv_app_user se configurará en migración de auditoría.';
 END $$;
 
+-- 4b. Crear usuario dedicado de solo lectura para postgres_exporter (pg_monitor)
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scgv_metrics_user') THEN
+        CREATE ROLE scgv_metrics_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'CHANGE_ME_IN_PRODUCTION';
+    ELSE
+        ALTER ROLE scgv_metrics_user WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    END IF;
+    GRANT pg_monitor TO scgv_metrics_user;
+    RAISE NOTICE 'Usuario scgv_metrics_user configurado con rol pg_monitor.';
+END $$;
+
 -- 5. Configurar parámetros de conexión para el usuario de aplicación
 ALTER ROLE scgv_app_user SET statement_timeout = '30s';
 ALTER ROLE scgv_app_user SET idle_in_transaction_session_timeout = '60s';

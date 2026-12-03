@@ -379,7 +379,7 @@ groups:
       # Workers de Celery caídos
       - alert: SCGVCeleryWorkerDown
         expr: |
-          up{job=~"celery_worker|celery_beat"} == 0
+          up{job="celery"} == 0 or celery_worker_up == 0
         for: 2m
         labels:
           severity: critical

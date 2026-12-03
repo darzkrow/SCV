@@ -928,3 +928,17 @@ class TestWorkflowContracts:
         )
         assert r_inactive.status_code == 400
         assert r_inactive.json()['error']['code'] == 'VALIDATION_ERROR'
+
+    def test_internal_metrics_and_health_exempt_from_ssl_redirect(self, db, settings):
+        """/metrics y /api/health/ responden sin 301 ni DisallowedHost para scraping interno."""
+        from django.test import Client
+
+        assert 'backend' in settings.ALLOWED_HOSTS
+        settings.SECURE_SSL_REDIRECT = True
+        settings.SECURE_REDIRECT_EXEMPT = [r'^metrics/?$', r'^api/health/?$']
+
+        client = Client(HTTP_HOST='backend:8000')
+        r_health = client.get('/api/health/')
+        assert r_health.status_code == 200
+        r_metrics = client.get('/metrics')
+        assert r_metrics.status_code == 200

@@ -262,9 +262,25 @@ services:
     container_name: scgv_postgres_exporter
     restart: unless-stopped
     environment:
-      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_METRICS_USER:-scgv_metrics_user}:${POSTGRES_METRICS_PASSWORD:?POSTGRES_METRICS_PASSWORD es obligatorio}@postgres:5432/${POSTGRES_DB:-scgv_db}?sslmode=disable"
     depends_on:
       postgres:
+        condition: service_healthy
+    networks: [scgv_internal]
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+
+  celery_exporter:
+    image: danihodovic/celery-exporter:0.11.3
+    container_name: scgv_celery_exporter
+    restart: unless-stopped
+    environment:
+      CE_BROKER_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
+    depends_on:
+      redis:
         condition: service_healthy
     networks: [scgv_internal]
     cap_drop: [ALL]
@@ -323,7 +339,6 @@ services:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
       - "--storage.tsdb.retention.time=15d"
-      - "--web.enable-lifecycle"
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./docker/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
@@ -355,8 +370,13 @@ services:
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-scgv_grafana_change_me}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD es obligatorio}"
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_COOKIE_SAMESITE: "strict"
       GF_SERVER_ROOT_URL: "http://localhost:3000"
     volumes:
       - grafana_data:/var/lib/grafana
@@ -374,6 +394,9 @@ services:
       retries: 3
     networks: [scgv_internal]
     cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:uid=472,gid=472,mode=1777
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
     pids_limit: 128
