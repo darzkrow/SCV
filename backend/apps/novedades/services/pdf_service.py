@@ -15,6 +15,14 @@ from apps.novedades.services.hash_service import HashService
 logger = logging.getLogger('scgv.novedades.pdf')
 
 # Lazy import for WeasyPrint (requires GTK/Pango - not available on Windows dev or slim images)
+def _restricted_url_fetcher(url: str, timeout: int = 10, ssl_context=None):
+    """Permite únicamente URIs data: (QR embebidos) y bloquea file://, http://, https://."""
+    if not isinstance(url, str) or not url.lower().startswith('data:'):
+        raise ValueError(f"Esquema de URL no permitido en PDF: {str(url)[:32]}")
+    from weasyprint import default_url_fetcher
+    return default_url_fetcher(url, timeout=timeout, ssl_context=ssl_context)
+
+
 def _get_weasyprint():
     try:
         from weasyprint import HTML, CSS
@@ -244,7 +252,7 @@ class PDFService:
             .severidad-info { background-color: #dbeafe; color: #2563eb; }
         ''')
         
-        HTML(string=html_string).write_pdf(
+        HTML(string=html_string, url_fetcher=_restricted_url_fetcher).write_pdf(
             pdf_buffer,
             stylesheets=[pdf_css],
             presentational_hints=True
@@ -330,7 +338,11 @@ class PDFService:
             th, td { border: 1px solid #ddd; padding: 9px; text-align: left; font-size: 10pt; vertical-align: top; }
             th { background-color: #f4f6f9; font-weight: bold; }
         ''')
-        HTML(string=html_string).write_pdf(pdf_buffer, stylesheets=[pdf_css], presentational_hints=True)
+        HTML(string=html_string, url_fetcher=_restricted_url_fetcher).write_pdf(
+            pdf_buffer,
+            stylesheets=[pdf_css],
+            presentational_hints=True,
+        )
         pdf_content = pdf_buffer.getvalue()
         hmac_hash = HashService.compute_pdf_hmac(pdf_content)
         return pdf_content, hmac_hash

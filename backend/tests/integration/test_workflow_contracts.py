@@ -806,3 +806,81 @@ class TestWorkflowContracts:
         assert r_get.status_code == 200
         assert r_get['X-Content-Type-Options'] == 'nosniff'
         assert r_get['Content-Disposition'] == 'inline; filename="imagen.webp"'
+
+    def test_svg_xxe_and_malicious_tags_rejected(self):
+        """BrandingImageValidator bloquea XXE, scripts, event handlers y href externos en SVG."""
+        from django.core.exceptions import ValidationError
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.branding.validators import BrandingImageValidator
+
+        validator = BrandingImageValidator('logo')
+
+        valid_svg = SimpleUploadedFile(
+            'logo.svg',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#1e3a5f"/></svg>',
+            content_type='image/svg+xml',
+        )
+        validator(valid_svg)
+
+        xxe_svg = SimpleUploadedFile(
+            'xxe.svg',
+            b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text>&xxe;</text></svg>',
+            content_type='image/svg+xml',
+        )
+        with pytest.raises(ValidationError):
+            validator(xxe_svg)
+
+        xss_svg = SimpleUploadedFile(
+            'xss.svg',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10"/></svg>',
+            content_type='image/svg+xml',
+        )
+        with pytest.raises(ValidationError):
+            validator(xss_svg)
+
+        onload_svg = SimpleUploadedFile(
+            'onload.svg',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="alert(1)"><rect width="10" height="10"/></svg>',
+            content_type='image/svg+xml',
+        )
+        with pytest.raises(ValidationError):
+            validator(onload_svg)
+
+        ext_href_svg = SimpleUploadedFile(
+            'ext.svg',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="https://evil.example/track.png" width="10" height="10"/></svg>',
+            content_type='image/svg+xml',
+        )
+        with pytest.raises(ValidationError):
+            validator(ext_href_svg)
+
+    def test_weasyprint_restricted_url_fetcher(self):
+        """PDFService._restricted_url_fetcher solo permite data: y bloquea file:// o http(s)://."""
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from apps.novedades.services.pdf_service import _restricted_url_fetcher
+
+        for bad_url in ('file:///etc/passwd', 'http://169.254.169.254/latest/meta-data/', 'https://evil.example/a.css'):
+            with pytest.raises(ValueError):
+                _restricted_url_fetcher(bad_url)
+
+        fake_wp = SimpleNamespace(
+            default_url_fetcher=lambda url, timeout=10, ssl_context=None: {'mime_type': 'text/plain', 'url': url}
+        )
+        with patch.dict(sys.modules, {'weasyprint': fake_wp}):
+            data_res = _restricted_url_fetcher('data:text/plain;base64,SGVsbG8=')
+            assert data_res['mime_type'] == 'text/plain'
+
+    def test_notifications_and_config_without_whatsapp_or_rust(self, organizacion, sede):
+        """Notificaciones y ConfigResolver operan sin canales WhatsApp ni worker Rust."""
+        from apps.core.config_resolver import ConfigResolver
+        from apps.notifications.service import send_notification
+
+        cfg = ConfigResolver.get_effective_config(str(sede.id))
+        assert 'max_intentos_wa' not in cfg.get('limites', {})
+        assert not any(k in cfg.get('sede_overrides', {}) for k in ('plantilla_whatsapp', 'phone_id_whatsapp', 'token_whatsapp'))
+
+        res = send_notification('+584121234567', 'Prueba operativa')
+        assert res['channel'] in ('sms', 'none')
+        assert res['success'] is True

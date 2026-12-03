@@ -173,63 +173,6 @@ def check_storage() -> dict:
         }
 
 
-def check_rust_worker() -> dict:
-    """
-    Check Rust worker HTTP health endpoint (optional).
-    Returns dict with status, timing, and details.
-    """
-    start = time.perf_counter()
-    worker_url = getattr(settings, 'RUST_WORKER_HEALTH_URL', None)
-    
-    if not worker_url:
-        return {
-            'status': 'skipped',
-            'duration_ms': 0,
-            'details': {
-                'reason': 'RUST_WORKER_HEALTH_URL not configured'
-            }
-        }
-    
-    try:
-        response = requests.get(worker_url, timeout=3)
-        duration_ms = (time.perf_counter() - start) * 1000
-        
-        if response.status_code == 200:
-            return {
-                'status': 'healthy',
-                'duration_ms': round(duration_ms, 2),
-                'details': {
-                    'worker_url': worker_url,
-                    'response': response.json() if response.headers.get('content-type', '').startswith('application/json') else response.text[:200],
-                }
-            }
-        else:
-            return {
-                'status': 'unhealthy',
-                'duration_ms': round(duration_ms, 2),
-                'details': {
-                    'worker_url': worker_url,
-                    'status_code': response.status_code,
-                },
-                'error': f'Worker returned status {response.status_code}'
-            }
-    except requests.exceptions.Timeout:
-        duration_ms = (time.perf_counter() - start) * 1000
-        return {
-            'status': 'unhealthy',
-            'duration_ms': round(duration_ms, 2),
-            'error': 'Worker health check timeout',
-        }
-    except Exception as e:
-        duration_ms = (time.perf_counter() - start) * 1000
-        logger.error(f"Rust worker health check failed: {e}")
-        return {
-            'status': 'unhealthy',
-            'duration_ms': round(duration_ms, 2),
-            'error': str(e),
-        }
-
-
 def comprehensive_health_check(request) -> JsonResponse:
     """
     Comprehensive health check endpoint.
@@ -242,7 +185,6 @@ def comprehensive_health_check(request) -> JsonResponse:
         'database': check_database(),
         'redis': check_redis(),
         'storage': check_storage(),
-        'rust_worker': check_rust_worker(),
     }
     
     # Determine overall status (ignore optional skipped checks)

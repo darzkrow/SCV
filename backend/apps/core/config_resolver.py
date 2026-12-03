@@ -56,7 +56,6 @@ class ConfigResolver:
                     'max_visitas_dia': config.max_visitas_dia_por_sede,
                     'max_carnets': config.max_carnets_por_sede,
                     'tiempo_gracia_min': config.tiempo_gracia_alerta_minutos,
-                    'max_intentos_wa': config.max_intentos_whatsapp,
                 },
                 'integraciones': {
                     'webhooks': config.webhook_urls,
@@ -83,8 +82,7 @@ class ConfigResolver:
         
         # Overrides de sede (claves conocidas)
         sede_overrides = {}
-        for clave in ['tiempo_gracia_minutos', 'plantilla_whatsapp', 'phone_id_whatsapp', 
-                      'token_whatsapp', 'retencion_fotos_dias', 'max_visitas_dia']:
+        for clave in ['tiempo_gracia_minutos', 'retencion_fotos_dias', 'max_visitas_dia']:
             val = cls.get_sede_config(sede_id, clave)
             if val is not None:
                 sede_overrides[clave] = val

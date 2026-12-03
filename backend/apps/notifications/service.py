@@ -1,5 +1,5 @@
 """
-Servicio de notificación con fallback WhatsApp → SMS.
+Servicio de notificación por canales activos (SMS / no-op).
 """
 import logging
 import os
@@ -8,33 +8,18 @@ logger = logging.getLogger('scgv.notifications')
 
 # Flags de habilitación (leídos desde settings / env)
 SMS_ENABLED = os.environ.get('SMS_ENABLED', 'false').lower() in ('true', '1', 'yes')
-ALERTS_ENABLED = os.environ.get('ALERTS_ENABLED', 'false').lower() in ('true', '1', 'yes')
 
 
-def send_notification(to: str, body: str, *, prefer_whatsapp: bool = True) -> dict:
+def send_notification(to: str, body: str) -> dict:
     """
     Envía una notificación al número ``to``.
 
     Flujo:
-    1. Si WhatsApp/Alertas está habilitado y ``prefer_whatsapp=True``, intenta
-       delegar al worker de alertas (Rust).
-    2. Si WhatsApp falla o no está habilitado, usa SMS (si SMS_ENABLED).
-    3. Si ninguno está habilitado, retorna éxito silencioso (no-op).
+    1. Si SMS_ENABLED está activo, envía mediante el proveedor SMS configurado.
+    2. Si no hay canal habilitado, retorna éxito silencioso (no-op).
     """
     result = {'channel': 'none', 'success': False, 'message_id': None, 'error': None}
 
-    # --- Paso 1: Intentar WhatsApp (a través del sistema de alertas Rust) ---
-    if ALERTS_ENABLED and prefer_whatsapp:
-        try:
-            # El envío de WhatsApp se gestiona creando una AlertaWhatsApp
-            # que el worker de Rust procesará.  Aquí lo indicamos como delegado.
-            result.update(channel='whatsapp_delegated', success=True)
-            logger.info("Notificación delegada a WhatsApp worker para %s", to)
-            return result
-        except Exception as exc:
-            logger.warning("WhatsApp falló, intentando SMS fallback: %s", exc)
-
-    # --- Paso 2: Fallback SMS ---
     if SMS_ENABLED:
         from .providers import get_sms_provider
         provider = get_sms_provider()

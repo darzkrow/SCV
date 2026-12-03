@@ -16,10 +16,6 @@ class SendNotificationSerializer(serializers.Serializer):
     body = serializers.CharField(
         help_text="Cuerpo del mensaje"
     )
-    prefer_whatsapp = serializers.BooleanField(
-        default=True,
-        help_text="Si es True intenta WhatsApp primero, con fallback a SMS"
-    )
 
 
 class NotificationStatusSerializer(serializers.Serializer):
@@ -46,7 +42,6 @@ class SendNotificationView(APIView):
         result = send_notification(
             to=ser.validated_data['to'],
             body=ser.validated_data['body'],
-            prefer_whatsapp=ser.validated_data['prefer_whatsapp'],
         )
 
         http_status = status.HTTP_200_OK if result['success'] else status.HTTP_502_BAD_GATEWAY

@@ -45,7 +45,7 @@ export const PERMISOS = {
   'novedades.pdf': 'Generar PDF de turnos',
   
   // Alertas
-  'alertas.ver': 'Ver alertas WhatsApp',
+  'alertas.ver': 'Ver alertas operativas',
   'alertas.resolver': 'Resolver alertas manualmente',
   
   // Notificaciones

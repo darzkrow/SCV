@@ -5,8 +5,11 @@ Validadores para el módulo Branding:
 - Validación de contraste WCAG 2.1 AA
 """
 from typing import Any
+import xml.etree.ElementTree as ET
 import magic
 import bleach
+from defusedxml import DefusedXmlException
+from defusedxml import ElementTree as DefusedET
 from django.core.exceptions import ValidationError
 from django.utils.deconstruct import deconstructible
 from PIL import Image
@@ -224,12 +227,61 @@ class BrandingImageValidator:
         return mime
     
     def _validate_svg(self, file):
-        """Valida y sanitiza SVG con bleach."""
+        """Valida XML seguro (sin XXE/DTD) y lista blanca estricta de elementos/atributos SVG."""
         file.seek(0)
-        content = file.read().decode('utf-8')
+        raw_bytes = file.read()
         file.seek(0)
-        
-        # Sanitizar con bleach (bleach 6.x no acepta styles=; 'style' fue removido de SVG_ALLOWED_ATTRIBUTES)
+
+        try:
+            content = raw_bytes.decode('utf-8')
+        except UnicodeDecodeError as exc:
+            raise ValidationError('SVG debe estar codificado en UTF-8 válido.') from exc
+
+        try:
+            root = DefusedET.fromstring(raw_bytes)
+        except (DefusedXmlException, ET.ParseError) as exc:
+            raise ValidationError('SVG inválido o contiene entidades XML no permitidas.') from exc
+
+        if root.tag.split('}')[-1].lower() != 'svg':
+            raise ValidationError('El archivo SVG debe tener <svg> como elemento raíz.')
+
+        allowed_tags_lower = {t.lower(): t for t in SVG_ALLOWED_TAGS}
+        xlink_prefix = '{http://www.w3.org/1999/xlink}'
+
+        for elem in root.iter():
+            local_tag = elem.tag.split('}')[-1] if isinstance(elem.tag, str) else ''
+            canonical_tag = allowed_tags_lower.get(local_tag.lower())
+            if not canonical_tag:
+                raise ValidationError(f'SVG contiene elemento no permitido: <{local_tag}>.')
+
+            allowed_attrs = set(SVG_ALLOWED_ATTRIBUTES.get('*', [])) | set(
+                SVG_ALLOWED_ATTRIBUTES.get(canonical_tag, [])
+            )
+            for raw_attr, attr_val in elem.attrib.items():
+                if raw_attr.startswith(xlink_prefix):
+                    attr_name = f"xlink:{raw_attr[len(xlink_prefix):]}"
+                else:
+                    attr_name = raw_attr.split('}')[-1]
+
+                attr_lower = attr_name.lower()
+                if attr_lower.startswith('on') or attr_lower == 'style' or attr_name not in allowed_attrs:
+                    raise ValidationError(f'SVG contiene atributo no permitido: {attr_name}.')
+
+                normalized_val = re.sub(r'[\s\x00-\x1f]+', '', str(attr_val)).lower()
+                if any(bad in normalized_val for bad in ('javascript:', 'vbscript:', 'data:text/html')):
+                    raise ValidationError('SVG contiene esquema de URI no permitido.')
+
+                if attr_name in ('href', 'xlink:href'):
+                    allowed_href = (
+                        normalized_val.startswith('#')
+                        or normalized_val.startswith('data:image/png;base64,')
+                        or normalized_val.startswith('data:image/jpeg;base64,')
+                        or normalized_val.startswith('data:image/webp;base64,')
+                    )
+                    if not allowed_href:
+                        raise ValidationError('SVG contiene referencia externa no permitida.')
+
+        # Defensa en profundidad con bleach
         clean_svg = bleach.clean(
             content,
             tags=SVG_ALLOWED_TAGS,
@@ -237,13 +289,10 @@ class BrandingImageValidator:
             strip=True,
             strip_comments=True
         )
-        
-        # Verificar que no se eliminó contenido crítico
         if len(clean_svg) < len(content) * 0.5:
             raise ValidationError('SVG contiene elementos no permitidos que fueron removidos.')
-        
-        # Verificar que tiene viewBox
-        if 'viewBox' not in clean_svg:
+
+        if 'viewBox' not in root.attrib and 'viewBox' not in clean_svg:
             raise ValidationError('SVG debe tener atributo viewBox para escalabilidad.')
     
     def _validate_raster(self, file, mime_type):

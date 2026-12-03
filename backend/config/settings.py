@@ -474,9 +474,6 @@ REST_FRAMEWORK.update({
     },
 })
 
-# Rust Worker Health Check URL (optional)
-RUST_WORKER_HEALTH_URL = os.environ.get('RUST_WORKER_HEALTH_URL', '')
-
 # Prometheus: Disable metrics export during migrations
 PROMETHEUS_EXPORT_MIGRATIONS = False
 
