@@ -86,6 +86,8 @@ services:
       MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-scgv_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-scgv_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       PYTHONPATH: /app
+      POSTGRES_METRICS_USER: ${POSTGRES_METRICS_USER:-scgv_metrics_user}
+      POSTGRES_METRICS_PASSWORD: ${POSTGRES_METRICS_PASSWORD:?POSTGRES_METRICS_PASSWORD es obligatorio}
     volumes:
       - fotos_cifradas:/app/media/fotos
       - static_volume:/app/staticfiles
@@ -265,6 +267,8 @@ services:
       DATA_SOURCE_NAME: "postgresql://${POSTGRES_METRICS_USER:-scgv_metrics_user}:${POSTGRES_METRICS_PASSWORD:?POSTGRES_METRICS_PASSWORD es obligatorio}@postgres:5432/${POSTGRES_DB:-scgv_db}?sslmode=disable"
     depends_on:
       postgres:
+        condition: service_healthy
+      backend:
         condition: service_healthy
     networks: [scgv_internal]
     cap_drop: [ALL]

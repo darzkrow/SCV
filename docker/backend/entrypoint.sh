@@ -53,8 +53,19 @@ if migrate_dsn and app_user and app_user != urlparse(migrate_dsn).username:
         cur.execute(sql.SQL('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}').format(ident))
         cur.execute(sql.SQL('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}').format(ident))
         cur.execute(sql.SQL('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE auditoria FROM {}').format(ident))
+
+        metrics_user = os.environ.get('POSTGRES_METRICS_USER', 'scgv_metrics_user')
+        metrics_pass = os.environ.get('POSTGRES_METRICS_PASSWORD', '')
+        if metrics_user and metrics_user != urlparse(migrate_dsn).username:
+            m_ident = sql.Identifier(metrics_user)
+            cur.execute('SELECT 1 FROM pg_roles WHERE rolname = %s', (metrics_user,))
+            if not cur.fetchone():
+                cur.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS').format(m_ident))
+            if metrics_pass:
+                cur.execute(sql.SQL('ALTER ROLE {} WITH PASSWORD %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS').format(m_ident), (metrics_pass,))
+            cur.execute(sql.SQL('GRANT pg_monitor TO {}').format(m_ident))
     conn.close()
-    print('RLS app role synced!')
+    print('RLS app role and metrics role synced!')
 "
 fi
 
