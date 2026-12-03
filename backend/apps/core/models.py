@@ -80,6 +80,13 @@ class FicheroByte(TimeStampedModel):
         indexes = [
             models.Index(fields=['entidad_tipo', 'entidad_id'], name='ficherobyte_entidad_idx'),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['entidad_tipo', 'entidad_id'],
+                condition=models.Q(entidad_tipo='visitante_foto'),
+                name='uq_ficherobyte_visitante_foto',
+            ),
+        ]
 
     def __str__(self):
         return f"FicheroByte({self.entidad_tipo}:{self.entidad_id}, {self.mime_type}, {self.tamano_bytes}B)"

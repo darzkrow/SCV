@@ -399,19 +399,7 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
                 
                 # Procesar adjuntos (convertidos a WebP y almacenados en ficherobyte)
                 for f in adjuntos_files:
-                    from apps.core.services.image_service import sanitizar_y_cifrar_foto
-
-                    storage_path, file_hash = sanitizar_y_cifrar_foto(
-                        f, str(entrada.id), entidad_tipo='novedad_adjunto'
-                    )
-
-                    AdjuntoNovedad.objects.create(
-                        entrada=entrada,
-                        archivo=storage_path,
-                        mime_type='image/webp',
-                        tamano_bytes=f.size,
-                        checksum=file_hash,
-                    )
+                    _guardar_adjunto_novedad(entrada, f)
                 
                 logger.info(f"Entrada creada: turno {turno.numero_folio} # {entrada.numero_entrada} por {request.user.username}")
                 
@@ -516,20 +504,7 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         adjuntos_creados = []
         
         for f in files:
-            from apps.core.services.image_service import sanitizar_y_cifrar_foto
-
-            storage_path, file_hash = sanitizar_y_cifrar_foto(
-                f, str(entrada.id), entidad_tipo='novedad_adjunto'
-            )
-
-            adjunto = AdjuntoNovedad.objects.create(
-                entrada=entrada,
-                archivo=storage_path,
-                mime_type='image/webp',
-                tamano_bytes=f.size,
-                checksum=file_hash,
-            )
-            adjuntos_creados.append(adjunto)
+            adjuntos_creados.append(_guardar_adjunto_novedad(entrada, f))
         
         serializer = AdjuntoNovedadSerializer(adjuntos_creados, many=True)
         return Response({"data": serializer.data}, status=status.HTTP_201_CREATED)
@@ -538,6 +513,60 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
 # ==============================================================================
 # ENDPOINTS ESPECIALES: QR, VALIDACIÓN, ESTADÍSTICAS
 # ==============================================================================
+
+def _guardar_adjunto_novedad(entrada: EntradaNovedad, file_obj) -> AdjuntoNovedad:
+    """Convierte a WebP, cifra en FicheroByte y crea el registro AdjuntoNovedad con tamano_bytes real."""
+    from apps.core.models import FicheroByte
+    from apps.core.services.image_service import sanitizar_y_cifrar_foto
+
+    storage_path, file_hash = sanitizar_y_cifrar_foto(
+        file_obj, str(entrada.id), entidad_tipo='novedad_adjunto'
+    )
+    webp_size = file_obj.size
+    if storage_path.startswith('db://ficherobyte/'):
+        fid = storage_path.split('db://ficherobyte/', 1)[1].strip()
+        fb_size = FicheroByte.objects.filter(id=fid).values_list('tamano_bytes', flat=True).first()
+        if fb_size is not None:
+            webp_size = fb_size
+
+    return AdjuntoNovedad.objects.create(
+        entrada=entrada,
+        archivo=storage_path,
+        mime_type='image/webp',
+        tamano_bytes=webp_size,
+        checksum=file_hash,
+    )
+
+
+class AdjuntoNovedadDownloadView(APIView):
+    """
+    GET /api/sedes/{sede_id}/novedades/adjuntos/{adjunto_id}/
+    Descifra y sirve el adjunto WebP desde FicheroByte validando acceso a la sede.
+    """
+    permission_classes = [HasNovedadesRole]
+
+    def get(self, request, sede_id=None, adjunto_id=None):
+        from django.http import StreamingHttpResponse
+        from apps.core.services.image_service import descifrar_foto
+
+        adjunto = (
+            AdjuntoNovedad.objects.select_related('entrada__turno')
+            .filter(id=adjunto_id, entrada__turno__sede_id=sede_id)
+            .first()
+        )
+        if not adjunto or not adjunto.archivo:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Adjunto no encontrado."}}, status=404)
+
+        try:
+            imagen_bytes = descifrar_foto(str(adjunto.archivo), str(adjunto.entrada_id))
+        except ValueError:
+            return Response({"error": {"code": "NOT_FOUND", "message": "Archivo de adjunto no encontrado."}}, status=404)
+
+        response = StreamingHttpResponse(iter([imagen_bytes]), content_type='image/webp')
+        response['Content-Length'] = len(imagen_bytes)
+        response['Cache-Control'] = 'private, max-age=0, no-store'
+        return response
+
 
 class QRValidateView(APIView):
     """

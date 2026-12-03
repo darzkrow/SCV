@@ -4,6 +4,7 @@ from .views import (
     TurnoGuardiaViewSet,
     EntradaNovedadViewSet,
     CronogramaGuardiaViewSet,
+    AdjuntoNovedadDownloadView,
     QRValidateView,
     ValidarQRPublicoView,
 )
@@ -17,6 +18,7 @@ router.register(r'cronograma', CronogramaGuardiaViewSet, basename='novedades-cro
 urlpatterns = [
     # Validación QR por sede (autenticada o con token Ed25519)
     path('validate/<str:folio>/', QRValidateView.as_view(), name='novedades-qr-validate'),
+    path('adjuntos/<uuid:adjunto_id>/', AdjuntoNovedadDownloadView.as_view(), name='novedades-adjunto-download'),
 
     # Rutas del router
     path('', include(router.urls)),

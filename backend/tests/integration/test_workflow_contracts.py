@@ -705,3 +705,66 @@ class TestWorkflowContracts:
         res_purge = purge_visitor_photos()
         assert res_purge['purged'] >= 1
         assert not FicheroByte.objects.filter(id=fb.id).exists()
+
+    def test_novedades_adjunto_ficherobyte_url_download_ownership_and_purge(self, db, organizacion, sede):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.core.models import FicheroByte
+        from apps.core.services.image_service import descifrar_foto
+        from apps.novedades.models import EntradaNovedad
+        from apps.novedades.tasks import purga_novedades_retencion
+        from apps.tenants.models import Sede
+
+        seg = _make_user(organizacion, sede, 'seguridad')
+        c_seg = _client_for(seg, sede.id)
+        sede_b = Sede.objects.create(
+            organizacion=organizacion, codigo=f'SB2-{uuid.uuid4().hex[:4]}', nombre='Sede B2', tipo_sede='REGIONAL'
+        )
+        seg_b = _make_user(organizacion, sede_b, 'seguridad')
+        c_seg_b = _client_for(seg_b, sede_b.id)
+
+        assert c_seg.post(f'/api/sedes/{sede.id}/novedades/turnos/', {}, format='json').status_code == 201
+        buf = io.BytesIO()
+        Image.new('RGB', (140, 140), color=(200, 80, 30)).save(buf, format='PNG')
+        png_adj = SimpleUploadedFile('evidencia.png', buf.getvalue(), content_type='image/png')
+
+        r_ent = c_seg.post(
+            f'/api/sedes/{sede.id}/novedades/entradas/',
+            {
+                'tipo': 'ronda',
+                'severidad': 'info',
+                'descripcion': 'Ronda con evidencia fotográfica adjunta.',
+                'adjuntos': [png_adj],
+            },
+            format='multipart',
+        )
+        assert r_ent.status_code == 201, r_ent.content
+        ent_data = r_ent.json()['data']
+        adj = ent_data['adjuntos'][0]
+        assert adj['mime_type'] == 'image/webp'
+        assert adj['url'] == f"/api/sedes/{sede.id}/novedades/adjuntos/{adj['id']}/"
+
+        fb = FicheroByte.objects.get(entidad_tipo='novedad_adjunto', entidad_id=ent_data['id'])
+        assert adj['tamano_bytes'] == fb.tamano_bytes
+
+        # Descarga autenticada devuelve WebP; otra sede recibe 403
+        r_dl = c_seg.get(adj['url'])
+        assert r_dl.status_code == 200
+        assert r_dl['Content-Type'] == 'image/webp'
+        body = b''.join(r_dl.streaming_content)
+        assert body[:4] == b'RIFF' and body[8:12] == b'WEBP'
+        assert c_seg_b.get(adj['url']).status_code == 403
+
+        # Ownership check en descifrar_foto rechaza entidad_id ajeno
+        with pytest.raises(ValueError):
+            descifrar_foto(f"db://ficherobyte/{fb.id}", str(uuid.uuid4()))
+
+        # Purga de novedades elimina FicheroByte asociado
+        ent_obj = EntradaNovedad.objects.get(id=ent_data['id'])
+        ent_obj.turno.is_closed = True
+        ent_obj.turno.save(update_fields=['is_closed'])
+        EntradaNovedad.objects.filter(id=ent_obj.id).update(created_at=timezone.now() - timezone.timedelta(days=1200))
+        res_purga = purga_novedades_retencion()
+        assert res_purga['purged'] >= 1
+        assert not FicheroByte.objects.filter(id=fb.id).exists()

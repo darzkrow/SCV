@@ -141,8 +141,10 @@ class AuditEntity:
     SISTEMA = 'Sistema'
 
 
-def get_client_ip(request: HttpRequest) -> str:
+def get_client_ip(request: HttpRequest | None) -> str:
     """Obtiene la IP real del cliente."""
+    if request is None:
+        return '127.0.0.1'
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
     if x_forwarded_for:
         return x_forwarded_for.split(',')[0].strip()
@@ -158,6 +160,8 @@ def get_correlation_id(request: HttpRequest) -> str:
     2. X-Request-Id header (request ID actual)
     3. Generar nuevo UUID
     """
+    if request is None:
+        return str(uuid.uuid4())
     correlation_id = request.headers.get('X-Correlation-Id')
     if correlation_id:
         return correlation_id
@@ -292,7 +296,7 @@ def _trigger_security_alert(request: HttpRequest, action: str, patterns: List[st
                 'action': action,
                 'user': user.username if user else 'anonymous',
                 'ip': get_client_ip(request),
-                'user_agent': request.META.get('HTTP_USER_AGENT', ''),
+                'user_agent': request.META.get('HTTP_USER_AGENT', '') if request is not None else 'celery',
                 'sede_id': getattr(request, 'sede_id', None),
             }
         )
@@ -334,10 +338,10 @@ def log_audit(
     from django.utils import timezone
     
     # Resolver usuario
-    if user is None:
+    if user is None and request is not None:
         user = request.user if request.user.is_authenticated else None
-    
-    username = user.username if user else 'anonymous'
+
+    username = user.username if user else ('system' if request is None else 'anonymous')
     
     # Resolver sede_id
     if sede_id is None:
@@ -367,8 +371,8 @@ def log_audit(
             accion=action,
             entidad=entidad,
             entidad_id=str(entidad_id),
-            ip_origen=get_client_ip(request),
-            user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            ip_origen=get_client_ip(request) if request is not None else '127.0.0.1',
+            user_agent=request.META.get('HTTP_USER_AGENT', '') if request is not None else 'celery',
             datos_anteriores=datos_anteriores,
             datos_nuevos=datos_nuevos,
             correlation_id=correlation_id,
@@ -387,8 +391,8 @@ def log_audit(
             accion=action,
             entidad=entidad,
             entidad_id=str(entidad_id),
-            ip_origen=get_client_ip(request),
-            user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            ip_origen=get_client_ip(request) if request is not None else '127.0.0.1',
+            user_agent=request.META.get('HTTP_USER_AGENT', '') if request is not None else 'celery',
             datos_anteriores=datos_anteriores,
             datos_nuevos=datos_nuevos,
             correlation_id=correlation_id,

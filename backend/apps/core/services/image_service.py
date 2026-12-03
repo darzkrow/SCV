@@ -211,7 +211,7 @@ def descifrar_foto(storage_path: str, visitante_id: str) -> bytes:
         from apps.core.models import FicheroByte
         fichero_id = storage_path.split('db://ficherobyte/', 1)[1].strip()
         try:
-            fichero = FicheroByte.objects.get(id=fichero_id)
+            fichero = FicheroByte.objects.get(id=fichero_id, entidad_id=visitante_id)
         except (FicheroByte.DoesNotExist, ValueError):
             raise ValueError(f"Fichero no encontrado en BD: {storage_path}")
         encrypted_data = bytes(fichero.contenido_cifrado)

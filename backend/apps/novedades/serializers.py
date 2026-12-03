@@ -18,7 +18,13 @@ class AdjuntoNovedadSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'checksum', 'creado_en', 'url']
     
     def get_url(self, obj):
-        return obj.archivo.url if obj.archivo else ''
+        if not obj.archivo:
+            return ''
+        archivo_str = str(obj.archivo)
+        if archivo_str.startswith('db://ficherobyte/'):
+            sede_id = obj.entrada.turno.sede_id if obj.entrada_id and obj.entrada.turno_id else ''
+            return f"/api/sedes/{sede_id}/novedades/adjuntos/{obj.id}/"
+        return obj.archivo.url
 
 
 class EntradaNovedadSerializer(serializers.ModelSerializer):

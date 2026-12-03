@@ -61,12 +61,12 @@ load_env() {
         set +a
     fi
     
-    # Validar variables requeridas
+    # Validar variables requeridas y asignar defaults reales (:=)
     : "${POSTGRES_USER:?POSTGRES_USER no configurado}"
     : "${POSTGRES_DB:?POSTGRES_DB no configurado}"
     : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD no configurado}"
-    : "${POSTGRES_HOST:-postgres}"
-    : "${POSTGRES_PORT:-5432}"
+    : "${POSTGRES_HOST:=postgres}"
+    : "${POSTGRES_PORT:=5432}"
 }
 
 # Generar nombre de archivo de backup
@@ -89,15 +89,15 @@ full_backup() {
     
     mkdir -p "$backup_path"
     
-    # 1. Backup de base de datos (custom format para restore paralelo)
-    log "Dumping base de datos..."
+    # 1. Backup de base de datos (custom format -Fc incluye ficherobyte atómicamente)
+    log "Dumping base de datos (incluye tabla ficherobyte)..."
     PGPASSWORD="$POSTGRES_PASSWORD" pg_dump \
         -h "$POSTGRES_HOST" \
         -p "$POSTGRES_PORT" \
         -U "$POSTGRES_USER" \
         -d "$POSTGRES_DB" \
         -Fc \
-        -j "$PG_DUMP_PARALLEL_JOBS" \
+        -Z "$COMPRESSION_LEVEL" \
         --no-owner \
         --no-privileges \
         --verbose \
@@ -152,20 +152,17 @@ EOF
 }
 EOF
     
-    # 5. Cifrar backup completo
+    # 5. Cifrar backup completo (sin exponer passphrase en argumentos de proceso)
     if [[ -f "$ENCRYPTION_KEY_FILE" ]]; then
         log "Cifrando backup con AES-256-GCM..."
-        local encryption_key
-        encryption_key=$(cat "$ENCRYPTION_KEY_FILE")
-        
         tar -czf - -C "$BACKUP_DIR" "$(basename "$backup_path")" | \
             gpg --symmetric --cipher-algo AES256 --batch --yes \
-                --passphrase "$encryption_key" \
+                --passphrase-file "$ENCRYPTION_KEY_FILE" \
                 --output "${backup_path}.tar.gz.gpg"
-        
+
         # Verificar que se puede descifrar
-        echo "$encryption_key" | gpg --decrypt --batch --yes --passphrase-fd 0 "${backup_path}.tar.gz.gpg" | tar -tzf - >/dev/null
-        
+        gpg --decrypt --batch --yes --passphrase-file "$ENCRYPTION_KEY_FILE" "${backup_path}.tar.gz.gpg" | tar -tzf - >/dev/null
+
         # Eliminar versión sin cifrar
         rm -rf "$backup_path"
         backup_path="${backup_path}.tar.gz.gpg"
@@ -175,8 +172,9 @@ EOF
         rm -rf "$backup_path"
         backup_path="${backup_path}.tar.gz"
     fi
-    
-    # 6. Generar checksum final
+
+    # 6. Generar checksum final alineado con verify_backup (${backup_path}.sha256)
+    checksum_file="${backup_path}.sha256"
     sha256sum "$backup_path" > "$checksum_file"
     
     # 7. Verificar integridad si se solicita
@@ -194,17 +192,16 @@ EOF
     echo "$backup_path"
 }
 
-# Backup incremental (WAL archiving - requiere configuración previa)
+# Backup físico completo (pg_basebackup compatible con PostgreSQL 16)
 incremental_backup() {
     local backup_name
-    backup_name=$(generate_backup_name "incr")
+    backup_name=$(generate_backup_name "basebackup")
     local backup_path="${BACKUP_DIR}/${backup_name}"
-    
-    log "Iniciando backup incremental (WAL): ${backup_name}"
-    
+
+    log "Iniciando backup físico base (pg_basebackup PG16): ${backup_name}"
+
     mkdir -p "$backup_path"
-    
-    # pg_basebackup para backup físico incremental
+
     PGPASSWORD="$POSTGRES_PASSWORD" pg_basebackup \
         -h "$POSTGRES_HOST" \
         -p "$POSTGRES_PORT" \
@@ -214,13 +211,13 @@ incremental_backup() {
         -z \
         -P \
         -v \
-        --wal-method=stream
-    
+        -X stream
+
     # Generar manifest
     cat > "${backup_path}.manifest" <<EOF
 {
   "backup_name": "${backup_name}",
-  "type": "incremental",
+  "type": "basebackup",
   "timestamp": "$(date -Iseconds)",
   "hostname": "$(hostname)",
   "database": "${POSTGRES_DB}",
@@ -229,17 +226,14 @@ incremental_backup() {
   "compressed": true
 }
 EOF
-    
-    # Cifrar
+
+    # Cifrar sin exponer passphrase en ps aux
     if [[ -f "$ENCRYPTION_KEY_FILE" ]]; then
-        local encryption_key
-        encryption_key=$(cat "$ENCRYPTION_KEY_FILE")
-        
         tar -czf - -C "$BACKUP_DIR" "$(basename "$backup_path")" | \
             gpg --symmetric --cipher-algo AES256 --batch --yes \
-                --passphrase "$encryption_key" \
+                --passphrase-file "$ENCRYPTION_KEY_FILE" \
                 --output "${backup_path}.tar.gz.gpg"
-        
+
         rm -rf "$backup_path"
         backup_path="${backup_path}.tar.gz.gpg"
     else

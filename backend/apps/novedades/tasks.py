@@ -64,16 +64,26 @@ def purga_novedades_retencion(self):
             logger.info("Purga novedades: ninguna entrada supera retención por organización")
             return {'purged': 0, 'message': 'Nada que purgar tras filtro organizacional'}
         
-        # Eliminar adjuntos primero (archivos físicos)
+        # Eliminar adjuntos primero (FicheroByte en BD y posibles archivos legacy)
+        from apps.core.models import FicheroByte
         adjuntos = AdjuntoNovedad.objects.filter(entrada_id__in=entradas_a_purgar)
         for adjunto in adjuntos:
             try:
-                if adjunto.archivo:
+                archivo_str = str(adjunto.archivo or '')
+                if archivo_str.startswith('db://ficherobyte/'):
+                    fid = archivo_str.split('db://ficherobyte/', 1)[1].strip()
+                    FicheroByte.objects.filter(id=fid).delete()
+                elif adjunto.archivo:
                     adjunto.archivo.delete(save=False)
             except Exception as e:
                 logger.warning(f"Error borrando archivo adjunto {adjunto.id}: {e}")
-        
-        # Eliminar en cascada (adjuntos se borran por CASCADE)
+        FicheroByte.objects.filter(
+            entidad_tipo='novedad_adjunto',
+            entidad_id__in=entradas_a_purgar,
+        ).delete()
+        adjuntos.delete()
+
+        # Eliminar entradas una vez limpiados los adjuntos protegidos
         purged_count, _ = EntradaNovedad.objects.filter(id__in=entradas_a_purgar).delete()
         
         # Registrar en auditoría
