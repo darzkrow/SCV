@@ -301,7 +301,7 @@ class HashService:
     # ==========================================================================
     
     @classmethod
-    def rotate_hmac_key(cls, new_key_b64: str = None) -> dict:
+    def rotate_hmac_key(cls, new_key_b64: str | None = None) -> dict:
         """
         Rota la clave HMAC.
         - Genera nueva clave si no se proporciona
