@@ -87,8 +87,13 @@ class UsuarioViewSet(ViewSet):
             queryset = queryset.filter(is_active=is_active.lower() == 'true')
         
         # Paginación
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 20)), 100)
+        from apps.core.query_params import parse_pagination_params
+        try:
+            page, page_size = parse_pagination_params(request.query_params, default_size=20, max_size=100)
+        except ValueError:
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Parámetros de paginación inválidos.", "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
         start = (page - 1) * page_size
         end = start + page_size
         
@@ -327,6 +332,9 @@ class UsuarioViewSet(ViewSet):
 
     def reset_password(self, request, pk=None):
         """Restablece la contraseña de un usuario (super_admin o admin_sede de sus sedes)."""
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
         if request.user.rol_global == 'super_admin':
             try:
                 usuario = Usuario.objects.get(id=pk)
@@ -346,11 +354,17 @@ class UsuarioViewSet(ViewSet):
                 return Response({
                     "error": {"code": "NOT_FOUND", "message": "Usuario no encontrado.", "details": []}
                 }, status=status.HTTP_404_NOT_FOUND)
+            if usuario.rol_global == 'super_admin':
+                return Response({
+                    "error": {"code": "FORBIDDEN", "message": "No puede restablecer la contraseña de un Super Administrador.", "details": []}
+                }, status=status.HTTP_403_FORBIDDEN)
 
         new_password = (request.data.get('new_password') or '').strip()
-        if len(new_password) < 8:
+        try:
+            validate_password(new_password, user=usuario)
+        except DjangoValidationError as exc:
             return Response({
-                "error": {"code": "VALIDATION_ERROR", "message": "La nueva contraseña debe tener al menos 8 caracteres.", "details": []}
+                "error": {"code": "VALIDATION_ERROR", "message": " ".join(exc.messages), "details": list(exc.messages)}
             }, status=status.HTTP_400_BAD_REQUEST)
 
         usuario.set_password(new_password)

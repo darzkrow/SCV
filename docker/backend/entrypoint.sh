@@ -27,6 +27,35 @@ sys.exit(1)
 echo "Running migrations..."
 DATABASE_URL="${MIGRATE_DATABASE_URL:-$DATABASE_URL}" python manage.py migrate --noinput
 
+# Sync scgv_app_user password & RLS table grants after migrations
+if [ -n "${MIGRATE_DATABASE_URL:-}" ]; then
+    echo "Syncing scgv_app_user grants and password..."
+    python -c "
+import os, psycopg2
+from urllib.parse import urlparse
+migrate_dsn = os.environ.get('MIGRATE_DATABASE_URL', '')
+app_dsn = os.environ.get('DATABASE_URL', '')
+parsed_app = urlparse(app_dsn)
+app_user = parsed_app.username or os.environ.get('POSTGRES_APP_USER', 'scgv_app_user')
+app_pass = parsed_app.password or os.environ.get('POSTGRES_APP_PASSWORD', '')
+if migrate_dsn and app_user and app_user != urlparse(migrate_dsn).username:
+    conn = psycopg2.connect(migrate_dsn)
+    conn.autocommit = True
+    with conn.cursor() as cur:
+        cur.execute(\"SELECT 1 FROM pg_roles WHERE rolname = %s\", (app_user,))
+        if not cur.fetchone():
+            cur.execute(f'CREATE ROLE \"{app_user}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS')
+        if app_pass:
+            cur.execute(f'ALTER ROLE \"{app_user}\" WITH PASSWORD %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', (app_pass,))
+        cur.execute(f'GRANT USAGE ON SCHEMA public TO \"{app_user}\"')
+        cur.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO \"{app_user}\"')
+        cur.execute(f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO \"{app_user}\"')
+        cur.execute(f'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE auditoria FROM \"{app_user}\"')
+    conn.close()
+    print('RLS app role synced!')
+"
+fi
+
 # Collect static files
 echo "Collecting static files..."
 python manage.py collectstatic --noinput

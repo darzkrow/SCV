@@ -75,62 +75,75 @@ class AuditoriaViewSet(ViewSet):
     
     def list(self, request, sede_id=None):
         """Lista registros de auditoría con filtros combinables."""
+        import ipaddress
+        import uuid
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.db import DataError
+        from apps.core.query_params import parse_pagination_params
+
         queryset = self.get_queryset(request, sede_id).select_related('sede', 'usuario').order_by('-timestamp')
-        
-        # Filtros
-        fecha_inicio = request.query_params.get('fecha_inicio')
-        if fecha_inicio:
-            queryset = queryset.filter(timestamp__gte=fecha_inicio)
-        
-        fecha_fin = request.query_params.get('fecha_fin')
-        if fecha_fin:
-            queryset = queryset.filter(timestamp__lte=fecha_fin)
-        
-        accion = request.query_params.get('accion')
-        if accion:
-            queryset = queryset.filter(accion=accion)
-        
-        entidad = request.query_params.get('entidad')
-        if entidad:
-            queryset = queryset.filter(entidad=entidad)
-        
-        entidad_id = request.query_params.get('entidad_id')
-        if entidad_id:
-            queryset = queryset.filter(entidad_id=entidad_id)
-        
-        username = request.query_params.get('username')
-        if username:
-            queryset = queryset.filter(username__icontains=username)
-        
-        ip_origen = request.query_params.get('ip_origen')
-        if ip_origen:
-            queryset = queryset.filter(ip_origen=ip_origen)
-        
-        correlation_id = request.query_params.get('correlation_id')
-        if correlation_id:
-            queryset = queryset.filter(correlation_id=correlation_id)
-        
-        request_id = request.query_params.get('request_id')
-        if request_id:
-            queryset = queryset.filter(request_id=request_id)
-        
-        # Búsqueda en datos JSON (PostgreSQL)
-        search = request.query_params.get('search')
-        if search:
-            queryset = queryset.filter(
-                Q(datos_anteriores__icontains=search) |
-                Q(datos_nuevos__icontains=search) |
-                Q(metadata__icontains=search)
-            )
-        
-        # Paginación
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 50)), 200)
-        start = (page - 1) * page_size
-        end = start + page_size
-        
-        total = queryset.count()
-        items = queryset[start:end]
+
+        try:
+            # Filtros
+            fecha_inicio = request.query_params.get('fecha_inicio')
+            if fecha_inicio:
+                queryset = queryset.filter(timestamp__gte=fecha_inicio)
+
+            fecha_fin = request.query_params.get('fecha_fin')
+            if fecha_fin:
+                queryset = queryset.filter(timestamp__lte=fecha_fin)
+
+            accion = request.query_params.get('accion')
+            if accion:
+                queryset = queryset.filter(accion=accion)
+
+            entidad = request.query_params.get('entidad')
+            if entidad:
+                queryset = queryset.filter(entidad=entidad)
+
+            entidad_id = request.query_params.get('entidad_id')
+            if entidad_id:
+                queryset = queryset.filter(entidad_id=entidad_id)
+
+            username = request.query_params.get('username')
+            if username:
+                queryset = queryset.filter(username__icontains=username)
+
+            ip_origen = request.query_params.get('ip_origen')
+            if ip_origen:
+                ipaddress.ip_address(ip_origen)
+                queryset = queryset.filter(ip_origen=ip_origen)
+
+            correlation_id = request.query_params.get('correlation_id')
+            if correlation_id:
+                uuid.UUID(correlation_id)
+                queryset = queryset.filter(correlation_id=correlation_id)
+
+            request_id = request.query_params.get('request_id')
+            if request_id:
+                uuid.UUID(request_id)
+                queryset = queryset.filter(request_id=request_id)
+
+            # Búsqueda en datos JSON (PostgreSQL)
+            search = request.query_params.get('search')
+            if search:
+                queryset = queryset.filter(
+                    Q(datos_anteriores__icontains=search) |
+                    Q(datos_nuevos__icontains=search) |
+                    Q(metadata__icontains=search)
+                )
+
+            # Paginación y evaluación temprana de filtros tipados (UUID/IP/Fecha)
+            page, page_size = parse_pagination_params(request.query_params, default_size=50, max_size=200)
+            start = (page - 1) * page_size
+            end = start + page_size
+
+            total = queryset.count()
+            items = list(queryset[start:end])
+        except (ValueError, DjangoValidationError, DataError):
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Parámetros de filtro o paginación inválidos.", "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         serializer = AuditoriaListSerializer(items, many=True)
         
@@ -232,8 +245,14 @@ class AuditoriaViewSet(ViewSet):
                     audit.metadata if audit.metadata else '',
                     audit.integrity_hash or '',
                 ]
-                # Escape CSV
-                escaped = ['"' + str(v).replace('"', '""') + '"' for v in row]
+                # Escape CSV + protección contra CSV Formula Injection
+                def _safe_csv_cell(val) -> str:
+                    s = str(val)
+                    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+                        s = "'" + s
+                    return '"' + s.replace('"', '""') + '"'
+
+                escaped = [_safe_csv_cell(v) for v in row]
                 yield ','.join(escaped) + '\n'
         
         response = StreamingHttpResponse(
@@ -261,7 +280,13 @@ class AuditoriaViewSet(ViewSet):
                     }, status=status.HTTP_403_FORBIDDEN)
         
         # Parámetros
-        limit = int(request.query_params.get('limit', 1000))
+        from apps.core.query_params import parse_positive_int
+        try:
+            limit = parse_positive_int(request.query_params.get('limit'), default=1000, max_value=10000)
+        except ValueError:
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Parámetro limit inválido.", "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
         target_sede = request.query_params.get('sede_id') if request.user.rol_global == 'super_admin' else sede_id
         
         result = verify_audit_integrity(sede_id=target_sede, limit=limit)

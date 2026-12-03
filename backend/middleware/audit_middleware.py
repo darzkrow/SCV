@@ -28,18 +28,16 @@ class AuditMiddleware(MiddlewareMixin):
         method = info["method"]
         if method not in ("POST", "PUT", "PATCH", "DELETE"):
             return response
-        # Intentar obtener la instancia del modelo afectado
-        obj = None
+        # Resolver entidad y entidad_id de forma pasiva desde kwargs/response sin re-ejecutar la vista
         entidad = None
         entidad_id = None
         try:
-            view = info["resolver_match"].func
-            # Los viewsets de DRF tienen attribute .queryset o .get_object()
-            if hasattr(view, "get_object"):
-                obj = view(request, *request.resolver_match.args, **request.resolver_match.kwargs).get_object()
-                if obj:
-                    entidad = obj._meta.verbose_name or obj._meta.model_name
-                    entidad_id = str(obj.pk)
+            kwargs = getattr(info["resolver_match"], "kwargs", None) or {}
+            if "pk" in kwargs:
+                entidad_id = str(kwargs["pk"])
+            view_cls = getattr(info["resolver_match"].func, "view_class", None)
+            if view_cls is not None:
+                entidad = getattr(view_cls, "__name__", None)
         except Exception:
             pass
         

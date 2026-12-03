@@ -25,8 +25,8 @@ def expire_parking_reservations(self):
     if puesto_ids:
         PuestoEstacionamiento.objects.filter(
             id__in=puesto_ids,
-            estado='RESERVADO',
-        ).update(estado='DISPONIBLE')
+            estado_actual='OCUPADO',
+        ).update(estado_actual='DISPONIBLE')
 
     if expired:
         logger.info("expire_parking_reservations: %s reservas liberadas.", expired)

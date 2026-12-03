@@ -72,8 +72,13 @@ class TurnoGuardiaViewSet(NovedadesPermissionMixin, ViewSet):
         queryset = filterset.qs
         
         # Paginación
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 20)), 100)
+        from apps.core.query_params import parse_pagination_params
+        try:
+            page, page_size = parse_pagination_params(request.query_params, default_size=20, max_size=100)
+        except ValueError:
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Parámetros de paginación inválidos.", "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
         start = (page - 1) * page_size
         end = start + page_size
         
@@ -311,8 +316,13 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         
         queryset = filterset.qs
         
-        page = int(request.query_params.get('page', 1))
-        page_size = min(int(request.query_params.get('page_size', 50)), 200)
+        from apps.core.query_params import parse_pagination_params
+        try:
+            page, page_size = parse_pagination_params(request.query_params, default_size=50, max_size=200)
+        except ValueError:
+            return Response({
+                "error": {"code": "VALIDATION_ERROR", "message": "Parámetros de paginación inválidos.", "details": []}
+            }, status=status.HTTP_400_BAD_REQUEST)
         start = (page - 1) * page_size
         end = start + page_size
         
@@ -390,16 +400,15 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
                 # Procesar adjuntos
                 for f in adjuntos_files:
                     from apps.core.services.image_service import sanitizar_y_cifrar_foto
-                    import hashlib
-                    
+
                     storage_path, file_hash = sanitizar_y_cifrar_foto(f, str(entrada.id))
-                    
+
                     AdjuntoNovedad.objects.create(
                         entrada=entrada,
                         archivo=storage_path,
                         mime_type=f.content_type,
                         tamano_bytes=f.size,
-                        checksum=hashlib.sha256(f.read()).hexdigest()
+                        checksum=file_hash,
                     )
                 
                 logger.info(f"Entrada creada: turno {turno.numero_folio} # {entrada.numero_entrada} por {request.user.username}")

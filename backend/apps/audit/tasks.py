@@ -36,7 +36,7 @@ def verify_audit_integrity(self):
     for sede in Sede.objects.filter(activa=True).only('id', 'codigo'):
         res = verify_chain(sede_id=str(sede.id), limit=1000)
         sedes_checked += 1
-        total_verified += int(res.get('total_checked', 0))
+        total_verified += int(res.get('checked', res.get('total_checked', 0)))
         if not res.get('valid', True):
             tampered_sedes.append(str(sede.codigo))
             logger.error("Integridad de auditoría comprometida en sede %s: %s", sede.codigo, res)

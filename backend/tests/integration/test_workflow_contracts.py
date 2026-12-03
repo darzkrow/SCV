@@ -411,15 +411,83 @@ class TestWorkflowContracts:
         assert vis_creada.anfitrion_nombre == 'Dra. Carmen Mendoza'
 
     def test_celery_beat_tasks_execute_without_field_errors(self, db, organizacion, sede):
+        from datetime import timedelta
         from apps.visitors.tasks import purge_visitor_photos
         from apps.audit.tasks import purge_old_audit_logs, verify_audit_integrity
+        from apps.audit.models import Auditoria
+        from apps.parking.models import PuestoEstacionamiento, ReservaPuesto, ZonaEstacionamiento
         from apps.parking.tasks import expire_parking_reservations, check_parking_overstay
         from apps.novedades.tasks import rotar_hmac_keys
+
+        # Crear reserva vencida + puesto ocupado para ejercitar el update real de estado_actual
+        zona = ZonaEstacionamiento.objects.create(sede=sede, nombre='Zona A')
+        puesto = PuestoEstacionamiento.objects.create(
+            zona=zona, numero='T-01', estado_actual='OCUPADO'
+        )
+        vis = Visitante.objects.create(organizacion=organizacion, dni='V-15000111', nombre_completo='Test Park')
+        dept = Departamento.objects.create(sede=sede, codigo='PK', nombre='Parking', activo=True)
+        visita = Visita.objects.create(
+            sede=sede, departamento=dept, visitante=vis, estado='EN_SEDE',
+            anfitrion_nombre='Admin', fecha_cita=timezone.localdate(),
+        )
+        past = timezone.now() - timedelta(hours=2)
+        reserva = ReservaPuesto.objects.create(
+            visita=visita, puesto=puesto, fecha_reserva=past - timedelta(hours=1),
+            hora_inicio=past - timedelta(hours=1), hora_fin=past, estado='OCUPADO',
+        )
+        Auditoria.objects.create(
+            sede=sede, username='test', rol='admin_sede', accion='TEST',
+            entidad='Visita', entidad_id=str(visita.id), ip_origen='127.0.0.1',
+        )
 
         assert isinstance(purge_visitor_photos(), dict)
         assert isinstance(purge_old_audit_logs(), dict)
         res_int = verify_audit_integrity()
         assert res_int['sedes_checked'] >= 1
-        assert isinstance(expire_parking_reservations(), dict)
+        assert res_int['total_checked'] >= 1
+        res_exp = expire_parking_reservations()
+        assert res_exp['expired'] >= 1
+        puesto.refresh_from_db()
+        reserva.refresh_from_db()
+        assert reserva.estado == 'LIBERADO'
+        assert puesto.estado_actual == 'DISPONIBLE'
         assert isinstance(check_parking_overstay(), dict)
         assert isinstance(rotar_hmac_keys(), dict)
+
+    def test_security_hardening_reset_password_and_query_param_validation(self, db, organizacion, sede):
+        super_u = Usuario.objects.create_user(
+            username=f'sa_{uuid.uuid4().hex[:6]}',
+            email=f'sa_{uuid.uuid4().hex[:6]}@test.local',
+            password='SuperStrongPassword123!',
+            nombre_completo='Super Admin',
+            rol_global='super_admin',
+            organizacion=organizacion,
+        )
+        UsuarioSede.objects.create(usuario=super_u, sede=sede, rol='admin_sede')
+        adm_sede = _make_user(organizacion, sede, 'admin_sede')
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_adm = _client_for(adm_sede, sede.id)
+        c_sa = _client_for(super_u, sede.id)
+
+        # admin_sede NO puede resetear contraseña de super_admin (403)
+        r_esc = c_adm.post(
+            f'/api/usuarios/{super_u.id}/reset-password/',
+            {'new_password': 'AnotherStrongPassword123!'},
+            format='json',
+        )
+        assert r_esc.status_code == 403
+
+        # Contraseña débil rechazada por AUTH_PASSWORD_VALIDATORS (400)
+        r_weak = c_adm.post(
+            f'/api/usuarios/{rec.id}/reset-password/',
+            {'new_password': '12345678'},
+            format='json',
+        )
+        assert r_weak.status_code == 400
+
+        # Query params inválidos devuelven 400 en lugar de 500
+        assert c_sa.get('/api/usuarios/?page=abc').status_code == 400
+        assert c_sa.get('/api/usuarios/?page=-1').status_code == 400
+        assert c_sa.get(f'/api/sedes/{sede.id}/auditoria/?page=abc').status_code == 400
+        assert c_sa.get(f'/api/sedes/{sede.id}/auditoria/?ip_origen=not-an-ip').status_code == 400
+        assert c_sa.get(f'/api/sedes/{sede.id}/novedades/turnos/?page=0').status_code == 400
