@@ -21,7 +21,7 @@ from django.core.exceptions import ValidationError
 from apps.core.crypto import AESGCMCryptoService
 
 # Permitir carga de imágenes truncadas para detectar archivos corruptos y limitar píxeles anti-DecompressionBomb
-ImageFile.LOAD_TRUNCATED_IMAGES = True
+setattr(ImageFile, 'LOAD_TRUNCATED_IMAGES', True)
 Image.MAX_IMAGE_PIXELS = 2_000_000
 
 # Constantes de validación
@@ -176,7 +176,7 @@ def sanitizar_y_cifrar_foto(file_obj, visitante_id: str, entidad_tipo: str = 'vi
     import uuid as _uuid
     from apps.core.models import FicheroByte
 
-    entidad_uuid = _uuid.UUID(str(visitante_id))
+    entidad_uuid = _uuid.UUID(visitante_id)
     defaults = {
         'mime_type': 'image/webp',
         'tamano_bytes': len(webp_data),
