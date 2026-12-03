@@ -4,6 +4,7 @@ Validadores para el módulo Branding:
 - Sanitización SVG (bleach)
 - Validación de contraste WCAG 2.1 AA
 """
+from typing import Any
 import magic
 import bleach
 from django.core.exceptions import ValidationError
@@ -17,7 +18,7 @@ import re
 # CONFIGURACIÓN DE TIPOS PERMITIDOS
 # ==============================================================================
 
-ALLOWED_IMAGE_TYPES = {
+ALLOWED_IMAGE_TYPES: dict[str, dict[str, Any]] = {
     'logo': {
         'mime_types': ['image/png', 'image/svg+xml'],
         'max_size_kb': 500,
@@ -49,7 +50,7 @@ SVG_ALLOWED_TAGS = [
 ]
 
 SVG_ALLOWED_ATTRIBUTES = {
-    '*': ['id', 'class', 'style', 'transform', 'fill', 'stroke', 'stroke-width',
+    '*': ['id', 'class', 'transform', 'fill', 'stroke', 'stroke-width',
           'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'opacity',
           'fill-opacity', 'stroke-opacity', 'filter', 'mask', 'clip-path'],
     'svg': ['xmlns', 'viewBox', 'width', 'height', 'version', 'preserveAspectRatio'],
@@ -185,9 +186,10 @@ class BrandingImageValidator:
         
         # 2. Verificar MIME type real (magic bytes)
         mime_type = self._get_mime_type(file)
-        if mime_type not in self.config['mime_types']:
+        allowed_mimes: list[str] = list(self.config['mime_types'])
+        if mime_type not in allowed_mimes:
             raise ValidationError(
-                f'Tipo de archivo no permitido. Tipos válidos: {", ".join(self.config["mime_types"])}. '
+                f'Tipo de archivo no permitido. Tipos válidos: {", ".join(allowed_mimes)}. '
                 f'Detectado: {mime_type}'
             )
         
@@ -227,12 +229,11 @@ class BrandingImageValidator:
         content = file.read().decode('utf-8')
         file.seek(0)
         
-        # Sanitizar con bleach
+        # Sanitizar con bleach (bleach 6.x no acepta styles=; 'style' fue removido de SVG_ALLOWED_ATTRIBUTES)
         clean_svg = bleach.clean(
             content,
             tags=SVG_ALLOWED_TAGS,
             attributes=SVG_ALLOWED_ATTRIBUTES,
-            styles=SVG_ALLOWED_STYLES,
             strip=True,
             strip_comments=True
         )
