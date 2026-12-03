@@ -402,8 +402,11 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
                     _guardar_adjunto_novedad(entrada, f)
                 
                 logger.info(f"Entrada creada: turno {turno.numero_folio} # {entrada.numero_entrada} por {request.user.username}")
-                
+
         except Exception as e:
+            from apps.core.services.image_service import PhotoValidationError
+            if isinstance(e, PhotoValidationError):
+                return Response({"error": {"code": "VALIDATION_ERROR", "message": str(e)}}, status=400)
             logger.exception(f"Error creando entrada: {e}")
             return Response({"error": {"code": "INTERNAL_ERROR", "message": "Error interno."}}, status=500)
         
@@ -502,9 +505,13 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         
         files = serializer.validated_data['archivos']
         adjuntos_creados = []
-        
-        for f in files:
-            adjuntos_creados.append(_guardar_adjunto_novedad(entrada, f))
+        from apps.core.services.image_service import PhotoValidationError
+
+        try:
+            for f in files:
+                adjuntos_creados.append(_guardar_adjunto_novedad(entrada, f))
+        except PhotoValidationError as e:
+            return Response({"error": {"code": "VALIDATION_ERROR", "message": str(e)}}, status=400)
         
         serializer = AdjuntoNovedadSerializer(adjuntos_creados, many=True)
         return Response({"data": serializer.data}, status=status.HTTP_201_CREATED)
@@ -546,6 +553,8 @@ class AdjuntoNovedadDownloadView(APIView):
     permission_classes = [HasNovedadesRole]
 
     def get(self, request, sede_id=None, adjunto_id=None):
+        import hashlib
+        import hmac
         from django.http import StreamingHttpResponse
         from apps.core.services.image_service import descifrar_foto
 
@@ -562,9 +571,19 @@ class AdjuntoNovedadDownloadView(APIView):
         except ValueError:
             return Response({"error": {"code": "NOT_FOUND", "message": "Archivo de adjunto no encontrado."}}, status=404)
 
+        if adjunto.checksum:
+            actual_hash = hashlib.sha256(imagen_bytes).hexdigest()
+            if not hmac.compare_digest(actual_hash, adjunto.checksum):
+                return Response(
+                    {"error": {"code": "INTEGRITY_ERROR", "message": "El adjunto no pasa la verificación de integridad."}},
+                    status=500,
+                )
+
         response = StreamingHttpResponse(iter([imagen_bytes]), content_type='image/webp')
         response['Content-Length'] = len(imagen_bytes)
         response['Cache-Control'] = 'private, max-age=0, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Content-Disposition'] = 'inline; filename="imagen.webp"'
         return response
 
 

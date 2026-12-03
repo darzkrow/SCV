@@ -20,8 +20,9 @@ from django.core.exceptions import ValidationError
 
 from apps.core.crypto import AESGCMCryptoService
 
-# Permitir carga de imágenes truncadas para detectar archivos corruptos
+# Permitir carga de imágenes truncadas para detectar archivos corruptos y limitar píxeles anti-DecompressionBomb
 ImageFile.LOAD_TRUNCATED_IMAGES = True
+Image.MAX_IMAGE_PIXELS = 2_000_000
 
 # Constantes de validación
 MAX_FILE_SIZE = 3 * 1024 * 1024      # 3 MB
@@ -70,23 +71,22 @@ def validar_archivo_foto(file_obj) -> Tuple[Image.Image, str]:
             f"Tipo MIME no permitido: {content_type}. Permitidos: {', '.join(ALLOWED_MIME_TYPES)}"
         )
     
-    # 3. Abrir y validar con PIL (esto también valida que sea una imagen real)
+    # 3. Abrir cabecera con PIL y validar formato + dimensiones ANTES de decodificar píxeles (anti-DecompressionBomb)
     try:
         file_obj.seek(0)
         img = Image.open(file_obj)
-        img.load()  # Fuerza la carga completa para detectar archivos corruptos
+    except Image.DecompressionBombError as e:
+        raise PhotoValidationError(f"Imagen rechazada por exceso de píxeles: {str(e)}")
     except Exception as e:
         raise PhotoValidationError(f"Archivo de imagen inválido o corrupto: {str(e)}")
-    
-    # 4. Validar formato real (no confiar en extensión ni MIME)
+
     detected_format = img.format
     if detected_format not in ALLOWED_FORMATS:
         raise PhotoValidationError(
             f"Formato de imagen no permitido: {detected_format}. "
             f"Permitidos: {', '.join(ALLOWED_FORMATS)}"
         )
-    
-    # 5. Validar dimensiones
+
     width, height = img.size
     max_w, max_h = MAX_DIMENSIONS
     if width > max_w or height > max_h:
@@ -94,14 +94,20 @@ def validar_archivo_foto(file_obj) -> Tuple[Image.Image, str]:
             f"Dimensiones exceden el máximo permitido ({max_w}x{max_h}). "
             f"Imagen: {width}x{height}"
         )
-    
-    # 6. Validar que tenga dimensiones mínimas razonables para foto biométrica
     if width < 100 or height < 100:
         raise PhotoValidationError(
             f"Dimensiones demasiado pequeñas para foto biométrica (mín 100x100). "
             f"Imagen: {width}x{height}"
         )
-    
+
+    # 4. Decodificar píxeles solo después de validar cabecera y dimensiones
+    try:
+        img.load()
+    except Image.DecompressionBombError as e:
+        raise PhotoValidationError(f"Imagen rechazada por exceso de píxeles: {str(e)}")
+    except Exception as e:
+        raise PhotoValidationError(f"Archivo de imagen inválido o corrupto: {str(e)}")
+
     return img, detected_format
 
 
@@ -212,7 +218,7 @@ def descifrar_foto(storage_path: str, visitante_id: str) -> bytes:
         fichero_id = storage_path.split('db://ficherobyte/', 1)[1].strip()
         try:
             fichero = FicheroByte.objects.get(id=fichero_id, entidad_id=visitante_id)
-        except (FicheroByte.DoesNotExist, ValueError):
+        except (FicheroByte.DoesNotExist, ValueError, ValidationError):
             raise ValueError(f"Fichero no encontrado en BD: {storage_path}")
         encrypted_data = bytes(fichero.contenido_cifrado)
     else:

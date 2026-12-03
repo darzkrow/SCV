@@ -66,7 +66,17 @@ class FicheroByte(TimeStampedModel):
     Almacén binario en PostgreSQL para fotografías y adjuntos sanitizados en WebP
     y cifrados con AES-256-GCM.
     """
-    entidad_tipo = models.CharField(max_length=50, default='visitante_foto', db_index=True)
+    ENTIDAD_CHOICES = [
+        ('visitante_foto', 'Foto de Visitante'),
+        ('novedad_adjunto', 'Adjunto de Novedad'),
+    ]
+
+    entidad_tipo = models.CharField(
+        max_length=50,
+        choices=ENTIDAD_CHOICES,
+        default='visitante_foto',
+        db_index=True,
+    )
     entidad_id = models.UUIDField(db_index=True)
     mime_type = models.CharField(max_length=50, default='image/webp')
     tamano_bytes = models.PositiveIntegerField(default=0)

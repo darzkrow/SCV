@@ -768,3 +768,41 @@ class TestWorkflowContracts:
         res_purga = purga_novedades_retencion()
         assert res_purga['purged'] >= 1
         assert not FicheroByte.objects.filter(id=fb.id).exists()
+
+    def test_decompression_bomb_400_headers_and_checksum_validation(self, db, organizacion, sede):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.core.services.image_service import descifrar_foto
+
+        assert Image.MAX_IMAGE_PIXELS == 2_000_000
+
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+        vis = Visitante.objects.create(organizacion=organizacion, dni='V-77111222', nombre_completo='Bomb Test')
+
+        # 1. Imagen con dimensiones > 1280x720 devuelve 400 VALIDATION_ERROR (no 500)
+        buf_big = io.BytesIO()
+        Image.new('RGB', (1600, 1600), color=(10, 20, 30)).save(buf_big, format='PNG')
+        big_png = SimpleUploadedFile('big.png', buf_big.getvalue(), content_type='image/png')
+        r_big = c_rec.post(f'/api/sedes/{sede.id}/visitantes/{vis.id}/foto/', {'foto': big_png}, format='multipart')
+        assert r_big.status_code == 400
+
+        # 2. descifrar_foto con UUID inválido lanza ValueError limpio (captura Django ValidationError)
+        with pytest.raises(ValueError):
+            descifrar_foto('db://ficherobyte/not-a-uuid', str(vis.id))
+
+        # 3. Cabeceras de seguridad en descarga de foto
+        dept = Departamento.objects.create(sede=sede, codigo='HD', nombre='Headers', activo=True)
+        Visita.objects.create(
+            sede=sede, departamento=dept, visitante=vis, estado='EN_SEDE',
+            anfitrion_nombre='Recep', fecha_cita=timezone.localdate(),
+        )
+        buf_ok = io.BytesIO()
+        Image.new('RGB', (150, 150), color=(50, 100, 150)).save(buf_ok, format='PNG')
+        ok_png = SimpleUploadedFile('ok.png', buf_ok.getvalue(), content_type='image/png')
+        assert c_rec.post(f'/api/sedes/{sede.id}/visitantes/{vis.id}/foto/', {'foto': ok_png}, format='multipart').status_code == 200
+        r_get = c_rec.get(f'/api/sedes/{sede.id}/visitantes/{vis.id}/foto/')
+        assert r_get.status_code == 200
+        assert r_get['X-Content-Type-Options'] == 'nosniff'
+        assert r_get['Content-Disposition'] == 'inline; filename="imagen.webp"'

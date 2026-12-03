@@ -30,6 +30,7 @@ from apps.core.services import (
     sanitizar_y_cifrar_foto, descifrar_foto, verificar_integridad_foto,
     redis_zadd, redis_zrem, redis_zrange, redis_zcard, get_redis_client
 )
+from apps.core.services.image_service import PhotoValidationError
 from apps.core.audit import AuditAction, AuditEntity, log_audit
 from apps.core.metrics import (
     record_checkin, update_active_visitas, update_alertas_programadas, update_carnets_disponibles,
@@ -296,6 +297,11 @@ class PreRegistroView(APIView):
                 
                 return Response({"data": response_serializer.data}, status=status.HTTP_201_CREATED)
                 
+        except PhotoValidationError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             logger.exception(f"Error en pre-registro: {e}")
             return Response({
@@ -496,6 +502,11 @@ class CheckInView(APIView):
                     "details": []
                 }
             }, status=status.HTTP_409_CONFLICT)
+        except PhotoValidationError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             duration = time.perf_counter() - start_time
             record_checkin(sede_id, 'error', duration)
@@ -718,6 +729,11 @@ class CheckOutView(APIView):
                 response_serializer = VisitaSerializer(visita)
                 return Response({"data": response_serializer.data}, status=status.HTTP_200_OK)
                 
+        except PhotoValidationError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             logger.exception(f"Error en check-out: {e}")
             return Response({
@@ -772,6 +788,11 @@ class FotoVisitanteView(APIView):
                 datos_nuevos={'hash': file_hash},
             )
             return Response({"data": {"visitante_id": str(visitante.id), "foto_actualizada": True}}, status=status.HTTP_200_OK)
+        except PhotoValidationError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             logger.exception(f"Error guardando foto de visitante {id}: {e}")
             return Response(
@@ -849,6 +870,8 @@ class FotoVisitanteView(APIView):
             response = StreamingHttpResponse(generate(), content_type='image/webp')
             response['Content-Length'] = len(imagen_bytes)
             response['Cache-Control'] = 'private, max-age=0, no-store'
+            response['X-Content-Type-Options'] = 'nosniff'
+            response['Content-Disposition'] = 'inline; filename="imagen.webp"'
             return response
             
         except ValueError as e:
@@ -856,6 +879,11 @@ class FotoVisitanteView(APIView):
             return Response({
                 "error": {"code": "DECRYPTION_ERROR", "message": "Error al descifrar la foto.", "details": []}
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except PhotoValidationError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             logger.exception(f"Error inesperado en foto: {e}")
             return Response({
@@ -1310,6 +1338,11 @@ class AutoridadVIPListCreateView(APIView):
                     carnet_obj.save(update_fields=['estado', 'actualizado_en'])
 
                 return Response({"data": _serialize_vip(visitante, sede_id)}, status=status.HTTP_201_CREATED)
+        except PhotoValidationError as e:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             from rest_framework.exceptions import ValidationError as DRFValidationError
             if isinstance(e, DRFValidationError):
