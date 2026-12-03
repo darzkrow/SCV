@@ -884,3 +884,47 @@ class TestWorkflowContracts:
         res = send_notification('+584121234567', 'Prueba operativa')
         assert res['channel'] in ('sms', 'none')
         assert res['success'] is True
+
+    def test_preregistro_rejects_cross_sede_or_inactive_departamento(self, organizacion, sede):
+        """PreRegistroView.post rechaza Departamento de otra sede o inactivo con 400 VALIDATION_ERROR."""
+        from apps.tenants.models import Departamento, Sede
+
+        otra_sede = Sede.objects.create(
+            organizacion=organizacion, codigo='OTR', nombre='Sede Otra', activa=True,
+        )
+        dept_otra = Departamento.objects.create(
+            sede=otra_sede, codigo='D-OTR', nombre='Dept Otra Sede', activo=True,
+        )
+        dept_inactivo = Departamento.objects.create(
+            sede=sede, codigo='D-INA', nombre='Dept Inactivo', activo=False,
+        )
+
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+
+        base_payload = {
+            'tipo_documento': 'V',
+            'dni': 'V-99111222',
+            'nombre_completo': 'Test Cross Sede',
+            'telefono_e164': '+584121112233',
+            'motivo_categoria': 'OTROS',
+            'anfitrion_nombre': 'Anfitrion',
+            'fecha_cita': str(timezone.localdate()),
+            'consentimiento_datos': True,
+        }
+
+        r_cross = c_rec.post(
+            f'/api/sedes/{sede.id}/visitas/pre-registro/',
+            {**base_payload, 'departamento': str(dept_otra.id)},
+            format='json',
+        )
+        assert r_cross.status_code == 400
+        assert r_cross.json()['error']['code'] == 'VALIDATION_ERROR'
+
+        r_inactive = c_rec.post(
+            f'/api/sedes/{sede.id}/visitas/pre-registro/',
+            {**base_payload, 'departamento': str(dept_inactivo.id)},
+            format='json',
+        )
+        assert r_inactive.status_code == 400
+        assert r_inactive.json()['error']['code'] == 'VALIDATION_ERROR'

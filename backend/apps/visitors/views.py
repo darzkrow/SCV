@@ -215,7 +215,9 @@ class PreRegistroView(APIView):
                     sede_unidad = SedeUnidad.objects.select_related('area').get(id=data['sede_unidad'], sede=sede)
 
                 if data.get('departamento'):
-                    departamento = Departamento.objects.get(id=data['departamento'])
+                    departamento = Departamento.objects.get(
+                        id=data['departamento'], sede=sede, activo=True
+                    )
                 elif sede_unidad:
                     departamento, _ = Departamento.objects.get_or_create(
                         sede=sede,
@@ -297,6 +299,11 @@ class PreRegistroView(APIView):
                 
                 return Response({"data": response_serializer.data}, status=status.HTTP_201_CREATED)
                 
+        except (SedeUnidad.DoesNotExist, Departamento.DoesNotExist):
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "El departamento o unidad seleccionada no pertenece a esta sede o está inactiva."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except PhotoValidationError as e:
             return Response(
                 {"error": {"code": "VALIDATION_ERROR", "message": str(e)}},

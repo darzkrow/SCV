@@ -170,6 +170,31 @@ export async function enqueueOutboxEvent(
   return item;
 }
 
+const OUTBOX_CHUNK_SIZE = 100;
+
+export async function clearSensitiveGaritaStores(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const storesToClear = ['pre_registros', 'visitas_activas', 'seed_nacional_local'] as const;
+      const existing = storesToClear.filter((s) => db.objectStoreNames.contains(s));
+      if (existing.length === 0) {
+        resolve();
+        return;
+      }
+      const tx = db.transaction(existing, 'readwrite');
+      for (const storeName of existing) {
+        tx.objectStore(storeName).clear();
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Best-effort cleanup on logout
+  }
+}
+
 export async function flushOutbox(sedeId: string): Promise<{ synced: number; conflicts: number }> {
   const all = await getAllStore<OutboxQueueItem>('outbox_eventos');
   const pending = all
@@ -178,32 +203,36 @@ export async function flushOutbox(sedeId: string): Promise<{ synced: number; con
 
   if (pending.length === 0) return { synced: 0, conflicts: 0 };
 
-  const resultados = await syncOutboxBatch(
-    sedeId,
-    pending.map(({ evento_id, tipo_evento, timestamp_local, payload }) => ({
-      evento_id,
-      tipo_evento,
-      timestamp_local,
-      payload,
-    }))
-  );
-
   let synced = 0;
   let conflicts = 0;
-  for (const res of resultados) {
-    const orig = pending.find((p) => p.evento_id === res.evento_id);
-    if (!orig) continue;
-    if (res.estado === 'SYNCED') {
-      synced += 1;
-      await deleteStoreItem('outbox_eventos', orig.evento_id);
-    } else {
-      conflicts += 1;
-      await putStoreItem('outbox_eventos', {
-        ...orig,
-        estado: res.estado,
-        detalle: res.detalle,
-        intentos: orig.intentos + 1,
-      });
+
+  for (let i = 0; i < pending.length; i += OUTBOX_CHUNK_SIZE) {
+    const chunk = pending.slice(i, i + OUTBOX_CHUNK_SIZE);
+    const resultados = await syncOutboxBatch(
+      sedeId,
+      chunk.map(({ evento_id, tipo_evento, timestamp_local, payload }) => ({
+        evento_id,
+        tipo_evento,
+        timestamp_local,
+        payload,
+      }))
+    );
+
+    for (const res of resultados) {
+      const orig = chunk.find((p) => p.evento_id === res.evento_id);
+      if (!orig) continue;
+      if (res.estado === 'SYNCED') {
+        synced += 1;
+        await deleteStoreItem('outbox_eventos', orig.evento_id);
+      } else {
+        conflicts += 1;
+        await putStoreItem('outbox_eventos', {
+          ...orig,
+          estado: res.estado,
+          detalle: res.detalle,
+          intentos: orig.intentos + 1,
+        });
+      }
     }
   }
   return { synced, conflicts };

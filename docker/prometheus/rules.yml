@@ -28,7 +28,7 @@ groups:
       # Intentos de login fallidos
       - alert: SCGVBruteForceLoginAttempts
         expr: |
-          sum(rate(scgv_audit_events_total{action="LOGIN_FAILED"}[5m])) by (ip_origen) > 5
+          sum(rate(scgv_audit_events_total{action="LOGIN_FAILED"}[5m]) * 60) by (ip_origen) > 5
         for: 1m
         labels:
           severity: critical
@@ -100,7 +100,7 @@ groups:
       # Acceso no autorizado / permiso denegado
       - alert: SCGVUnauthorizedAccessSpike
         expr: |
-          sum(rate(scgv_audit_events_total{action=~"UNAUTHORIZED_ACCESS|PERMISSION_DENIED|FORBIDDEN_SEDE"}[5m])) by (username) > 10
+          sum(rate(scgv_audit_events_total{action=~"UNAUTHORIZED_ACCESS|PERMISSION_DENIED|FORBIDDEN_SEDE"}[5m]) * 60) by (username) > 10
         for: 5m
         labels:
           severity: warning
@@ -302,7 +302,7 @@ groups:
       # CPU alta del contenedor
       - alert: SCGVContainerCPUHigh
         expr: |
-          (rate(container_cpu_usage_seconds_total[5m]) / container_spec_cpu_quota / container_spec_cpu_period) > 0.85
+          (rate(container_cpu_usage_seconds_total[5m]) / (container_spec_cpu_quota / container_spec_cpu_period)) > 0.85
         for: 15m
         labels:
           severity: warning
@@ -376,20 +376,20 @@ groups:
             Hay {{ $value }} alertas sin resolver. El worker de alertas puede estar caído
             o la cola crece más rápido de lo que se procesa.
 
-      # Worker de alertas caído
-      - alert: SCGVAlertsWorkerDown
+      # Workers de Celery caídos
+      - alert: SCGVCeleryWorkerDown
         expr: |
-          up{job="rust-alertas"} == 0
+          up{job=~"celery_worker|celery_beat"} == 0
         for: 2m
         labels:
           severity: critical
           category: availability
         annotations:
-          summary: "Worker de alertas (rust-alertas) no responde"
+          summary: "Worker de Celery ({{ $labels.job }}) no responde"
           description: |
-            El microservicio de alertas no responde a healthchecks.
-            Las alertas de WhatsApp/Email no se están enviando.
-          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/alerts-worker-down"
+            El servicio {{ $labels.job }} no responde a los chequeos de monitoreo.
+            Las tareas asíncronas y notificaciones Web Push/SMS pueden verse afectadas.
+          runbook_url: "https://docs.scgv.hidroven.gob.ve/runbooks/celery-worker-down"
 
       # Backups fallidos (si se expone métrica)
       - alert: SCGVBackupFailed

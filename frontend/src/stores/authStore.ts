@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { Usuario, SedeAsignada } from '../types';
+import { clearSensitiveGaritaStores } from '../services/garitaDb';
 
 interface AuthState {
   accessToken: string | null;
@@ -75,6 +76,7 @@ export const useAuthStore = create<AuthState>()(
         if (typeof caches !== 'undefined') {
           void caches.delete('api-cache');
         }
+        void clearSensitiveGaritaStores();
         set({
           accessToken: null,
           refreshToken: null,
