@@ -16,6 +16,7 @@ def purge_visitor_photos(self):
     """
     import os
     from pathlib import Path
+    from apps.core.models import FicheroByte
     from apps.visitors.models import Visitante
 
     retention_days = int(getattr(settings, 'FOTOS_RETENTION_DAYS', 365))
@@ -30,7 +31,10 @@ def purge_visitor_photos(self):
     purged = 0
     for v in qs.iterator(chunk_size=100):
         rel = v.foto_storage_path
-        if rel:
+        if rel and rel.startswith('db://ficherobyte/'):
+            fid = rel.split('db://ficherobyte/', 1)[1].strip()
+            FicheroByte.objects.filter(id=fid).delete()
+        elif rel:
             for base in (media_root, fotos_root):
                 candidate = (base / rel).resolve()
                 if candidate.is_relative_to(base) and candidate.is_file():
@@ -39,6 +43,7 @@ def purge_visitor_photos(self):
                     except OSError as exc:
                         logger.warning("No se pudo eliminar foto %s: %s", candidate, exc)
                     break
+        FicheroByte.objects.filter(entidad_tipo='visitante_foto', entidad_id=v.id).delete()
         v.foto_storage_path = ''
         v.foto_hash_sha256 = ''
         v.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'actualizado_en'])

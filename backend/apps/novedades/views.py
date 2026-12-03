@@ -397,16 +397,18 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
                 entrada.is_locked = True
                 entrada.save(update_fields=['entry_hash', 'is_locked'])
                 
-                # Procesar adjuntos
+                # Procesar adjuntos (convertidos a WebP y almacenados en ficherobyte)
                 for f in adjuntos_files:
                     from apps.core.services.image_service import sanitizar_y_cifrar_foto
 
-                    storage_path, file_hash = sanitizar_y_cifrar_foto(f, str(entrada.id))
+                    storage_path, file_hash = sanitizar_y_cifrar_foto(
+                        f, str(entrada.id), entidad_tipo='novedad_adjunto'
+                    )
 
                     AdjuntoNovedad.objects.create(
                         entrada=entrada,
                         archivo=storage_path,
-                        mime_type=f.content_type,
+                        mime_type='image/webp',
                         tamano_bytes=f.size,
                         checksum=file_hash,
                     )
@@ -516,12 +518,14 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         for f in files:
             from apps.core.services.image_service import sanitizar_y_cifrar_foto
 
-            storage_path, file_hash = sanitizar_y_cifrar_foto(f, str(entrada.id))
+            storage_path, file_hash = sanitizar_y_cifrar_foto(
+                f, str(entrada.id), entidad_tipo='novedad_adjunto'
+            )
 
             adjunto = AdjuntoNovedad.objects.create(
                 entrada=entrada,
                 archivo=storage_path,
-                mime_type=f.content_type,
+                mime_type='image/webp',
                 tamano_bytes=f.size,
                 checksum=file_hash,
             )

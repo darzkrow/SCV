@@ -663,3 +663,45 @@ class TestWorkflowContracts:
         with override_settings(DEBUG=False, FOTOS_ENCRYPTION_KEY=''):
             with pytest.raises(RuntimeError):
                 AESGCMCryptoService.get_key()
+
+    def test_ficherobyte_db_webp_upload_download_and_purge(self, db, organizacion, sede):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.core.models import FicheroByte
+        from apps.visitors.tasks import purge_visitor_photos
+
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+        dept = Departamento.objects.create(sede=sede, codigo='FB', nombre='Fichero', activo=True)
+        vis = Visitante.objects.create(organizacion=organizacion, dni='V-88111222', nombre_completo='Foto DB')
+        Visita.objects.create(
+            sede=sede, departamento=dept, visitante=vis, estado='EN_SEDE',
+            anfitrion_nombre='Recep', fecha_cita=timezone.localdate(),
+        )
+
+        # Subir PNG válido >= 100x100 -> convierte a WebP y guarda en tabla ficherobyte
+        buf = io.BytesIO()
+        Image.new('RGB', (160, 160), color=(30, 120, 200)).save(buf, format='PNG')
+        png_file = SimpleUploadedFile('avatar.png', buf.getvalue(), content_type='image/png')
+        r_up = c_rec.post(f'/api/sedes/{sede.id}/visitantes/{vis.id}/foto/', {'foto': png_file}, format='multipart')
+        assert r_up.status_code == 200, r_up.content
+
+        vis.refresh_from_db()
+        assert vis.foto_storage_path.startswith('db://ficherobyte/')
+        fb = FicheroByte.objects.get(entidad_tipo='visitante_foto', entidad_id=vis.id)
+        assert fb.mime_type == 'image/webp'
+
+        # Descarga devuelve WebP descifrado desde ficherobyte
+        r_get = c_rec.get(f'/api/sedes/{sede.id}/visitantes/{vis.id}/foto/')
+        assert r_get.status_code == 200
+        assert r_get['Content-Type'] == 'image/webp'
+        body = b''.join(r_get.streaming_content)
+        assert body[:4] == b'RIFF' and body[8:12] == b'WEBP'
+
+        # Purga elimina la fila de ficherobyte
+        vis.foto_actualizada_en = timezone.now() - timezone.timedelta(days=400)
+        vis.save(update_fields=['foto_actualizada_en'])
+        res_purge = purge_visitor_photos()
+        assert res_purge['purged'] >= 1
+        assert not FicheroByte.objects.filter(id=fb.id).exists()

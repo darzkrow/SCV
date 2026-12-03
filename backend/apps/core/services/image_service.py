@@ -105,7 +105,7 @@ def validar_archivo_foto(file_obj) -> Tuple[Image.Image, str]:
     return img, detected_format
 
 
-def sanitizar_y_cifrar_foto(file_obj, visitante_id: str) -> Tuple[str, str]:
+def sanitizar_y_cifrar_foto(file_obj, visitante_id: str, entidad_tipo: str = 'visitante_foto') -> Tuple[str, str]:
     """
     Sanitiza una foto (re-codifica a WebP, strip EXIF, validaciones) y la cifra.
     
@@ -163,37 +163,34 @@ def sanitizar_y_cifrar_foto(file_obj, visitante_id: str) -> Tuple[str, str]:
     # 4. Calcular hash SHA-256 de la imagen SANITIZADA (WebP)
     hash_sha256 = hashlib.sha256(webp_data).hexdigest()
     
-    # 5. Cifrar con AES-256-GCM usando ID del visitante como AAD (Authenticated Additional Data)
+    # 5. Cifrar con AES-256-GCM usando ID de entidad como AAD (Authenticated Additional Data)
     encrypted_data = AESGCMCryptoService.cifrar(webp_data, associated_data=visitante_id)
-    
-    # 6. Guardar archivo cifrado
-    storage_path = getattr(settings, 'FOTOS_STORAGE_PATH', settings.MEDIA_ROOT / 'fotos')
-    storage_path = Path(storage_path)
-    storage_path.mkdir(parents=True, exist_ok=True)
-    
-    # Nombre de archivo: hash + .enc (extensión para indicar cifrado)
-    filename = f"{hash_sha256}.enc"
-    file_path = storage_path / filename
-    
-    # Evitar colisiones (extremadamente improbable con SHA-256, pero seguro)
-    counter = 0
-    while file_path.exists():
-        counter += 1
-        filename = f"{hash_sha256}_{counter}.enc"
-        file_path = storage_path / filename
-    
-    with open(file_path, 'wb') as f:
-        f.write(encrypted_data)
-    
-    # Retornar ruta relativa al MEDIA_ROOT o FOTOS_STORAGE_PATH
-    try:
-        relative_path = file_path.relative_to(settings.MEDIA_ROOT)
-    except ValueError:
-        # Si FOTOS_STORAGE_PATH está fuera de MEDIA_ROOT
-        relative_path = file_path.relative_to(storage_path)
-        relative_path = Path('fotos') / relative_path
-    
-    return str(relative_path), hash_sha256
+
+    # 6. Guardar en tabla PostgreSQL ficherobyte
+    import uuid as _uuid
+    from apps.core.models import FicheroByte
+
+    entidad_uuid = _uuid.UUID(str(visitante_id))
+    defaults = {
+        'mime_type': 'image/webp',
+        'tamano_bytes': len(webp_data),
+        'hash_sha256': hash_sha256,
+        'contenido_cifrado': encrypted_data,
+    }
+    if entidad_tipo == 'visitante_foto':
+        fichero, _ = FicheroByte.objects.update_or_create(
+            entidad_tipo=entidad_tipo,
+            entidad_id=entidad_uuid,
+            defaults=defaults,
+        )
+    else:
+        fichero = FicheroByte.objects.create(
+            entidad_tipo=entidad_tipo,
+            entidad_id=entidad_uuid,
+            **defaults,
+        )
+
+    return f"db://ficherobyte/{fichero.id}", hash_sha256
 
 
 def descifrar_foto(storage_path: str, visitante_id: str) -> bytes:
@@ -210,26 +207,33 @@ def descifrar_foto(storage_path: str, visitante_id: str) -> bytes:
     Raises:
         ValueError: Si el archivo no existe, está corrupto o el tag de autenticación falla
     """
-    # Resolver ruta absoluta con contención anti-Path-Traversal
-    def _resolve_contained(base_dir: Path, rel_path: str) -> Path:
-        base_resolved = base_dir.resolve()
-        candidate = (base_resolved / rel_path).resolve()
-        if not candidate.is_relative_to(base_resolved):
-            raise ValueError("Ruta de foto inválida (fuera del directorio permitido).")
-        return candidate
+    if storage_path.startswith('db://ficherobyte/'):
+        from apps.core.models import FicheroByte
+        fichero_id = storage_path.split('db://ficherobyte/', 1)[1].strip()
+        try:
+            fichero = FicheroByte.objects.get(id=fichero_id)
+        except (FicheroByte.DoesNotExist, ValueError):
+            raise ValueError(f"Fichero no encontrado en BD: {storage_path}")
+        encrypted_data = bytes(fichero.contenido_cifrado)
+    else:
+        # Fallback retrocompatible para archivos legacy en disco con contención anti-Path-Traversal
+        def _resolve_contained(base_dir: Path, rel_path: str) -> Path:
+            base_resolved = base_dir.resolve()
+            candidate = (base_resolved / rel_path).resolve()
+            if not candidate.is_relative_to(base_resolved):
+                raise ValueError("Ruta de foto inválida (fuera del directorio permitido).")
+            return candidate
 
-    full_path = _resolve_contained(Path(settings.MEDIA_ROOT), storage_path)
-    if not full_path.exists():
-        # Intentar con FOTOS_STORAGE_PATH directamente
-        fotos_path = getattr(settings, 'FOTOS_STORAGE_PATH', settings.MEDIA_ROOT / 'fotos')
-        full_path = _resolve_contained(Path(fotos_path), storage_path)
-    
-    if not full_path.exists():
-        raise ValueError(f"Archivo de foto no encontrado: {storage_path}")
-    
-    # Leer y descifrar
-    with open(full_path, 'rb') as f:
-        encrypted_data = f.read()
+        full_path = _resolve_contained(Path(settings.MEDIA_ROOT), storage_path)
+        if not full_path.exists():
+            fotos_path = getattr(settings, 'FOTOS_STORAGE_PATH', settings.MEDIA_ROOT / 'fotos')
+            full_path = _resolve_contained(Path(fotos_path), storage_path)
+
+        if not full_path.exists():
+            raise ValueError(f"Archivo de foto no encontrado: {storage_path}")
+
+        with open(full_path, 'rb') as f:
+            encrypted_data = f.read()
     
     try:
         decrypted_data = AESGCMCryptoService.descifrar(

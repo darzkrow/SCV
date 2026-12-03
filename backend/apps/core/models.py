@@ -59,3 +59,27 @@ class SedeModelBase(TimeStampedModel):
         indexes = [
             models.Index(fields=['sede', 'creado_en'], name='%(app_label)s_%(class)s_idx'),
         ]
+
+
+class FicheroByte(TimeStampedModel):
+    """
+    Almacén binario en PostgreSQL para fotografías y adjuntos sanitizados en WebP
+    y cifrados con AES-256-GCM.
+    """
+    entidad_tipo = models.CharField(max_length=50, default='visitante_foto', db_index=True)
+    entidad_id = models.UUIDField(db_index=True)
+    mime_type = models.CharField(max_length=50, default='image/webp')
+    tamano_bytes = models.PositiveIntegerField(default=0)
+    hash_sha256 = models.CharField(max_length=64)
+    contenido_cifrado = models.BinaryField()
+
+    class Meta(TimeStampedModel.Meta):
+        db_table = 'ficherobyte'
+        verbose_name = 'Fichero Binario WebP'
+        verbose_name_plural = 'Ficheros Binarios WebP'
+        indexes = [
+            models.Index(fields=['entidad_tipo', 'entidad_id'], name='ficherobyte_entidad_idx'),
+        ]
+
+    def __str__(self):
+        return f"FicheroByte({self.entidad_tipo}:{self.entidad_id}, {self.mime_type}, {self.tamano_bytes}B)"
