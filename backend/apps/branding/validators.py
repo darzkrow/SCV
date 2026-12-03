@@ -45,7 +45,7 @@ SVG_ALLOWED_TAGS = [
     'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
     'text', 'tspan', 'defs', 'use', 'symbol', 'marker', 'clipPath', 'mask',
     'linearGradient', 'radialGradient', 'stop', 'pattern', 'image',
-    'title', 'desc', 'metadata', 'view', 'switch', 'foreignObject'
+    'title', 'desc', 'metadata', 'view', 'switch'
 ]
 
 SVG_ALLOWED_ATTRIBUTES = {

@@ -57,7 +57,11 @@ def _dispatch_to_subscriptions(subs, event_id: str, payload: dict) -> dict:
                         },
                         data=json.dumps(payload),
                         vapid_private_key=vapid_priv,
-                        vapid_claims={"sub": os.environ.get("VAPID_CLAIMS_SUB", "mailto:soporte@scgv.local")},
+                        vapid_claims={
+                            "sub": os.environ.get("VAPID_SUBJECT")
+                            or os.environ.get("VAPID_CLAIMS_SUB")
+                            or "mailto:soporte@scgv.local"
+                        },
                     )
                 sent += 1
             except ImportError:

@@ -514,16 +514,15 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         
         for f in files:
             from apps.core.services.image_service import sanitizar_y_cifrar_foto
-            import hashlib
-            
+
             storage_path, file_hash = sanitizar_y_cifrar_foto(f, str(entrada.id))
-            
+
             adjunto = AdjuntoNovedad.objects.create(
                 entrada=entrada,
                 archivo=storage_path,
                 mime_type=f.content_type,
                 tamano_bytes=f.size,
-                checksum=hashlib.sha256(f.read()).hexdigest()
+                checksum=file_hash,
             )
             adjuntos_creados.append(adjunto)
         

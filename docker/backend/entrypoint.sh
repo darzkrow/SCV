@@ -32,6 +32,7 @@ if [ -n "${MIGRATE_DATABASE_URL:-}" ]; then
     echo "Syncing scgv_app_user grants and password..."
     python -c "
 import os, psycopg2
+from psycopg2 import sql
 from urllib.parse import urlparse
 migrate_dsn = os.environ.get('MIGRATE_DATABASE_URL', '')
 app_dsn = os.environ.get('DATABASE_URL', '')
@@ -41,16 +42,17 @@ app_pass = parsed_app.password or os.environ.get('POSTGRES_APP_PASSWORD', '')
 if migrate_dsn and app_user and app_user != urlparse(migrate_dsn).username:
     conn = psycopg2.connect(migrate_dsn)
     conn.autocommit = True
+    ident = sql.Identifier(app_user)
     with conn.cursor() as cur:
-        cur.execute(\"SELECT 1 FROM pg_roles WHERE rolname = %s\", (app_user,))
+        cur.execute('SELECT 1 FROM pg_roles WHERE rolname = %s', (app_user,))
         if not cur.fetchone():
-            cur.execute(f'CREATE ROLE \"{app_user}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS')
+            cur.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS').format(ident))
         if app_pass:
-            cur.execute(f'ALTER ROLE \"{app_user}\" WITH PASSWORD %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', (app_pass,))
-        cur.execute(f'GRANT USAGE ON SCHEMA public TO \"{app_user}\"')
-        cur.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO \"{app_user}\"')
-        cur.execute(f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO \"{app_user}\"')
-        cur.execute(f'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE auditoria FROM \"{app_user}\"')
+            cur.execute(sql.SQL('ALTER ROLE {} WITH PASSWORD %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS').format(ident), (app_pass,))
+        cur.execute(sql.SQL('GRANT USAGE ON SCHEMA public TO {}').format(ident))
+        cur.execute(sql.SQL('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}').format(ident))
+        cur.execute(sql.SQL('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}').format(ident))
+        cur.execute(sql.SQL('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE auditoria FROM {}').format(ident))
     conn.close()
     print('RLS app role synced!')
 "

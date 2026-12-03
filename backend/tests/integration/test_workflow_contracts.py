@@ -491,3 +491,41 @@ class TestWorkflowContracts:
         assert c_sa.get(f'/api/sedes/{sede.id}/auditoria/?page=abc').status_code == 400
         assert c_sa.get(f'/api/sedes/{sede.id}/auditoria/?ip_origen=not-an-ip').status_code == 400
         assert c_sa.get(f'/api/sedes/{sede.id}/novedades/turnos/?page=0').status_code == 400
+
+    def test_throttle_fail_open_login_rate_ssrf_push_and_svg_foreign_object(self, db, organizacion, sede):
+        from unittest.mock import patch
+        from rest_framework.test import APIRequestFactory
+        from apps.core.throttles import LoginRateThrottle
+        from apps.tenants.views_auth import CustomLoginView
+        from apps.branding.validators import SVG_ALLOWED_TAGS
+
+        assert LoginRateThrottle in CustomLoginView.throttle_classes
+        assert 'foreignObject' not in SVG_ALLOWED_TAGS
+
+        # RedisThrottleBase fail-open cuando cache.get retorna None (Redis caído)
+        rf = APIRequestFactory()
+        req = rf.post('/api/auth/login/', {'username': 'u1'}, format='json')
+        req.data = {'username': 'u1'}
+        thr = LoginRateThrottle()
+        with patch('apps.core.throttles.cache.get', return_value=None):
+            assert thr.allow_request(req, None) is True
+
+        # wait() no falla en LocMemCache sin .ttl()
+        thr.throttled_key = 'k_test'
+        assert isinstance(thr.wait(), int)
+
+        # PushSubscribeView bloquea endpoints internos/HTTP (anti-SSRF)
+        anf = _make_user(organizacion, sede, 'anfitrion')
+        c_anf = _client_for(anf, sede.id)
+        for bad_ep in [
+            'http://push.example.test/sub',
+            'https://127.0.0.1/sub',
+            'https://169.254.169.254/latest/meta-data/',
+            'https://backend/api/internal',
+        ]:
+            r_bad = c_anf.post(
+                f'/api/sedes/{sede.id}/notificaciones/push/subscribe/',
+                {'endpoint': bad_ep, 'keys': {'p256dh': 'k1', 'auth': 'k2'}},
+                format='json',
+            )
+            assert r_bad.status_code == 400, (bad_ep, r_bad.content)

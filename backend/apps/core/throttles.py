@@ -84,41 +84,51 @@ class RedisThrottleBase(BaseThrottle):
         return f"{ip}:{ua_hash}"
     
     def allow_request(self, request: Request, view) -> bool:
-        """Verifica si la request está dentro del límite."""
+        """Verifica si la request está dentro del límite (fail-open si Redis cae)."""
         if not self.enabled:
             return True
-        
+
         key = self.get_cache_key(request, view)
         if not key:
             return True
-        
-        # Usar cache.add para primera request, cache.incr para siguientes
-        current = cache.get(key, 0)
-        
-        if current >= self.num_requests:
-            # Rate limit excedido
-            self.throttled_request = request
-            self.throttled_key = key
-            return False
-        
-        # Incrementar contador
-        if current == 0:
-            # Primera request - set con TTL
-            cache.set(key, 1, self.duration)
-        else:
-            # Incrementar (cache.incr requiere que la clave exista)
-            cache.incr(key)
-        
+
+        try:
+            current = cache.get(key, 0)
+            if current is None:
+                # Fail-open cuando IGNORE_EXCEPTIONS=True y Redis no responde
+                return True
+
+            if int(current) >= self.num_requests:
+                self.throttled_request = request
+                self.throttled_key = key
+                return False
+
+            if int(current) == 0:
+                cache.set(key, 1, self.duration)
+            else:
+                try:
+                    cache.incr(key)
+                except ValueError:
+                    # La clave expiró entre cache.get y cache.incr
+                    cache.set(key, 1, self.duration)
+        except Exception:
+            return True
+
         return True
-    
+
     def wait(self) -> Optional[int]:
         """Segundos hasta que se permita la siguiente request."""
         if not hasattr(self, 'throttled_key') or not self.throttled_key:
             return None
-        
-        ttl = cache.ttl(self.throttled_key)
-        if ttl > 0:
-            return ttl
+
+        ttl_fn = getattr(cache, 'ttl', None)
+        if callable(ttl_fn):
+            try:
+                ttl = ttl_fn(self.throttled_key)
+                if isinstance(ttl, int) and ttl > 0:
+                    return ttl
+            except Exception:
+                pass
         return self.duration
     
     def get_retry_after(self) -> int:

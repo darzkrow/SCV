@@ -85,6 +85,58 @@ class PushVapidKeyView(APIView):
         return Response({"data": {"public_key": get_vapid_public_key()}})
 
 
+def _is_safe_push_endpoint(endpoint: str) -> bool:
+    """Valida que el endpoint WebPush sea HTTPS público y no apunte a red interna (anti-SSRF)."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(endpoint)
+    except Exception:
+        return False
+
+    if parsed.scheme.lower() != 'https' or not parsed.hostname:
+        return False
+
+    host = parsed.hostname.lower().strip('.')
+    blocked_hosts = {
+        'localhost', 'backend', 'redis', 'postgres', 'nginx', 'frontend',
+        'metadata.google.internal', 'metadata',
+    }
+    if host in blocked_hosts or host.endswith(('.localhost', '.internal', '.localdomain')):
+        return False
+
+    def _is_blocked_ip(ip_str: str) -> bool:
+        ip_obj = ipaddress.ip_address(ip_str)
+        return (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_reserved
+            or ip_obj.is_multicast
+            or ip_obj.is_unspecified
+        )
+
+    try:
+        if _is_blocked_ip(host):
+            return False
+        return True
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        for info in infos:
+            addr = info[4][0]
+            if _is_blocked_ip(addr):
+                return False
+    except socket.gaierror:
+        pass
+
+    return True
+
+
 class PushSubscribeView(APIView):
     """POST /api/sedes/{sede_id}/notificaciones/push/subscribe/ -> Registra suscripción Push."""
     permission_classes = [IsAuthenticated, HasSedePermission]
@@ -99,6 +151,11 @@ class PushSubscribeView(APIView):
         if not endpoint or not p256dh or not auth:
             return Response(
                 {"error": {"code": "VALIDATION_ERROR", "message": "endpoint, p256dh y auth son obligatorios."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not _is_safe_push_endpoint(endpoint):
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "endpoint de push inválido o no permitido (debe ser HTTPS público)."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
