@@ -15,6 +15,7 @@ def purge_visitor_photos(self):
     (default: FOTOS_RETENTION_DAYS o 365 días sin visitas activas).
     """
     import os
+    from pathlib import Path
     from apps.visitors.models import Visitante
 
     retention_days = int(getattr(settings, 'FOTOS_RETENTION_DAYS', 365))
@@ -23,14 +24,21 @@ def purge_visitor_photos(self):
         foto_actualizada_en__lt=cutoff
     ).exclude(foto_storage_path='').exclude(foto_storage_path__isnull=True)
 
+    media_root = Path(settings.MEDIA_ROOT).resolve()
+    fotos_root = Path(getattr(settings, 'FOTOS_STORAGE_PATH', Path(settings.MEDIA_ROOT) / 'fotos')).resolve()
+
     purged = 0
     for v in qs.iterator(chunk_size=100):
-        path = v.foto_storage_path
-        if path and os.path.isfile(path):
-            try:
-                os.remove(path)
-            except OSError as exc:
-                logger.warning("No se pudo eliminar foto %s: %s", path, exc)
+        rel = v.foto_storage_path
+        if rel:
+            for base in (media_root, fotos_root):
+                candidate = (base / rel).resolve()
+                if candidate.is_relative_to(base) and candidate.is_file():
+                    try:
+                        os.remove(candidate)
+                    except OSError as exc:
+                        logger.warning("No se pudo eliminar foto %s: %s", candidate, exc)
+                    break
         v.foto_storage_path = ''
         v.foto_hash_sha256 = ''
         v.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'actualizado_en'])

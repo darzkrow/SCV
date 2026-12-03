@@ -51,11 +51,9 @@ class EntradaNovedadSerializer(serializers.ModelSerializer):
         return HashService.verify_entry_integrity(obj)
     
     def _sanitize_rich_html(self, value: str) -> str:
-        import re
-        cleaned = re.sub(r'(?is)<(script|style|iframe|object|embed)[^>]*>.*?</\1>', '', value or '')
-        cleaned = re.sub(r'(?i)\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', '', cleaned)
-        cleaned = re.sub(r'(?i)javascript:', '', cleaned)
-        return cleaned.strip()
+        import bleach
+        allowed_tags = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'blockquote']
+        return bleach.clean(value or '', tags=allowed_tags, attributes={}, strip=True).strip()
 
     def validate_descripcion(self, value):
         from django.utils.html import strip_tags

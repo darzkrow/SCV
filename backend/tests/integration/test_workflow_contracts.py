@@ -592,3 +592,37 @@ class TestWorkflowContracts:
         # 6. descifrar_foto bloquea Path Traversal
         with pytest.raises(ValueError, match='fuera del directorio permitido'):
             descifrar_foto('../../etc/passwd', str(target.id))
+
+    def test_xss_bleach_foto_idor_org_access_and_aes_fail_closed(self, db, organizacion, sede):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from apps.core.crypto import AESGCMCryptoService
+        from apps.novedades.serializers import EntradaNovedadSerializer
+        from apps.tenants.models import Organizacion, Sede
+
+        # 1. XSS en EntradaNovedadSerializer._sanitize_rich_html
+        ser = EntradaNovedadSerializer()
+        dirty = '<p>Hola</p><img src=x onerror=alert(1)><svg onload=alert(1)><b>OK</b>'
+        cleaned = ser._sanitize_rich_html(dirty)
+        assert 'onerror' not in cleaned and '<img' not in cleaned and '<svg' not in cleaned
+        assert '<p>Hola</p>' in cleaned and '<b>OK</b>' in cleaned
+
+        # 2. IDOR en FotoVisitanteView.post (otra organización -> 404) & OrganizacionInfoView (400 / 403)
+        otra_org = Organizacion.objects.create(nombre='Org Externa', rif='J-99999999-9', activa=True)
+        otra_sede = Sede.objects.create(organizacion=otra_org, codigo='EXT-01', nombre='Sede Ext', tipo_sede='PRINCIPAL')
+        vis_ext = Visitante.objects.create(organizacion=otra_org, dni='V-99111222', nombre_completo='Externo')
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_rec = _client_for(rec, sede.id)
+
+        fake_img = SimpleUploadedFile('foto.png', b'\x89PNG\r\n\x1a\n', content_type='image/png')
+        r_idor = c_rec.post(f'/api/sedes/{sede.id}/visitantes/{vis_ext.id}/foto/', {'foto': fake_img}, format='multipart')
+        assert r_idor.status_code == 404
+
+        c_rec_org = _client_for(rec)
+        assert c_rec_org.get('/api/organizacion/', HTTP_X_SEDE_ID='not-a-uuid').status_code == 400
+        assert c_rec_org.get('/api/organizacion/', HTTP_X_SEDE_ID=str(otra_sede.id)).status_code == 403
+
+        # 3. AESGCMCryptoService.get_key fail-closed si DEBUG=False y clave inválida
+        with override_settings(DEBUG=False, FOTOS_ENCRYPTION_KEY=''):
+            with pytest.raises(RuntimeError):
+                AESGCMCryptoService.get_key()

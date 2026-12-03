@@ -9,10 +9,13 @@ class AESGCMCryptoService:
     """
     @classmethod
     def get_key(cls) -> bytes:
-        hex_key = getattr(settings, 'FOTOS_ENCRYPTION_KEY', '')
+        hex_key = getattr(settings, 'FOTOS_ENCRYPTION_KEY', '') or ''
         if len(hex_key) == 64:
             return bytes.fromhex(hex_key)
-        # Fallback de clave segura en caso de configuración parcial
+        if not settings.DEBUG:
+            raise RuntimeError(
+                "FOTOS_ENCRYPTION_KEY debe ser 64 caracteres hex (32 bytes AES-256) en producción."
+            )
         return bytes.fromhex('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef')
 
     @classmethod

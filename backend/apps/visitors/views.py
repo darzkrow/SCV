@@ -751,8 +751,9 @@ class FotoVisitanteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
-            visitante = Visitante.objects.get(id=id)
-        except Visitante.DoesNotExist:
+            sede = Sede.objects.get(id=sede_id)
+            visitante = Visitante.objects.get(id=id, organizacion_id=sede.organizacion_id)
+        except (Sede.DoesNotExist, Visitante.DoesNotExist):
             return Response(
                 {"error": {"code": "NOT_FOUND", "message": "Visitante no encontrado."}},
                 status=status.HTTP_404_NOT_FOUND,
@@ -763,6 +764,13 @@ class FotoVisitanteView(APIView):
             visitante.foto_hash_sha256 = file_hash
             visitante.foto_actualizada_en = timezone.now()
             visitante.save(update_fields=['foto_storage_path', 'foto_hash_sha256', 'foto_actualizada_en', 'actualizado_en'])
+            log_audit(
+                request,
+                action=AuditAction.FOTO_UPLOAD,
+                entidad=AuditEntity.VISITANTE,
+                entidad_id=visitante.id,
+                datos_nuevos={'hash': file_hash},
+            )
             return Response({"data": {"visitante_id": str(visitante.id), "foto_actualizada": True}}, status=status.HTTP_200_OK)
         except Exception as e:
             logger.exception(f"Error guardando foto de visitante {id}: {e}")
@@ -811,11 +819,15 @@ class FotoVisitanteView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         try:
-            # Descifrar foto
+            import hashlib
+            import hmac
+
+            # Descifrar foto (una sola lectura y descifrado AES-GCM)
             imagen_bytes = descifrar_foto(visitante.foto_storage_path, str(visitante.id))
-            
-            # Verificar integridad
-            if not verificar_integridad_foto(visitante.foto_storage_path, visitante.foto_hash_sha256, str(visitante.id)):
+
+            # Verificar integridad SHA-256 en memoria
+            actual_hash = hashlib.sha256(imagen_bytes).hexdigest()
+            if not hmac.compare_digest(actual_hash, visitante.foto_hash_sha256):
                 logger.error(f"Fallo de integridad en foto de visitante {visitante.id}")
                 return Response({
                     "error": {"code": "INTEGRITY_ERROR", "message": "La foto no pasa la verificación de integridad.", "details": []}
