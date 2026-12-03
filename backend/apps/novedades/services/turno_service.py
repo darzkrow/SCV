@@ -105,25 +105,29 @@ class TurnoService:
         turno: TurnoGuardia | None = None,
     ) -> EntradaNovedad | None:
         """Asienta una entrada automática inmutable (con hash SHA-256) en el turno activo."""
-        target_turno = turno or cls.get_turno_activo(sede_id)
-        if not target_turno or target_turno.is_closed:
-            return None
-        guardia_id = usuario_id or target_turno.guardia_relevo_id
-        ultimo = target_turno.entradas.aggregate(max_num=Max('numero_entrada'))['max_num'] or 0
-        entrada = EntradaNovedad.objects.create(
-            sede_id=sede_id,
-            turno=target_turno,
-            numero_entrada=ultimo + 1,
-            tipo=tipo,
-            severidad=severidad,
-            guardia_id=guardia_id,
-            descripcion=descripcion[:2000],
-            acciones_tomadas=acciones_tomadas[:1000],
-        )
-        entrada.entry_hash = entrada.compute_hash()
-        entrada.is_locked = True
-        entrada.save(update_fields=['entry_hash', 'is_locked'])
-        return entrada
+        with transaction.atomic():
+            target_turno = turno or cls.get_turno_activo(sede_id)
+            if not target_turno:
+                return None
+            target_turno = TurnoGuardia.objects.select_for_update().get(id=target_turno.id)
+            if target_turno.is_closed:
+                return None
+            guardia_id = usuario_id or target_turno.guardia_relevo_id
+            ultimo = target_turno.entradas.aggregate(max_num=Max('numero_entrada'))['max_num'] or 0
+            entrada = EntradaNovedad.objects.create(
+                sede_id=sede_id,
+                turno=target_turno,
+                numero_entrada=ultimo + 1,
+                tipo=tipo,
+                severidad=severidad,
+                guardia_id=guardia_id,
+                descripcion=descripcion[:2000],
+                acciones_tomadas=acciones_tomadas[:1000],
+            )
+            entrada.entry_hash = entrada.compute_hash()
+            entrada.is_locked = True
+            entrada.save(update_fields=['entry_hash', 'is_locked'])
+            return entrada
 
     @classmethod
     @transaction.atomic

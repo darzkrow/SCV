@@ -369,6 +369,19 @@ class CheckInView(APIView):
         
         try:
             with transaction.atomic():
+                # Bloquear Visita para evitar doble check-in concurrente
+                visita = Visita.objects.select_for_update(of=('self',)).select_related('visitante', 'carnet').get(
+                    id=id, sede_id=sede_id
+                )
+                if visita.estado != 'PRE_REGISTRADO':
+                    return Response({
+                        "error": {
+                            "code": "INVALID_STATE",
+                            "message": f"Solo visitas PRE_REGISTRADO pueden hacer check-in. Estado actual: {visita.get_estado_display()}",
+                            "details": []
+                        }
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
                 # Bloquear y obtener carnet con select_for_update(nowait=True) si aplica
                 carnet_obj = data.get('carnet')
                 carnet = None

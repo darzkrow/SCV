@@ -195,6 +195,18 @@ class EstacionamientoViewSet(ViewSet):
         
         try:
             with transaction.atomic():
+                estacionamiento = Estacionamiento.objects.select_for_update(of=('self',)).select_related(
+                    'visita', 'visita__carnet', 'visita__visitante'
+                ).get(id=pk, sede_id=sede_id)
+                if estacionamiento.estado != 'OCUPADO':
+                    return Response({
+                        "error": {
+                            "code": "INVALID_STATE",
+                            "message": f"Solo se puede liberar un estacionamiento OCUPADO. Estado actual: {estacionamiento.get_estado_display()}",
+                            "details": []
+                        }
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
                 visita = estacionamiento.visita
                 carnet = visita.carnet
                 now = timezone.now()
