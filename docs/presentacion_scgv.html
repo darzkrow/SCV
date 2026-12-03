@@ -13,6 +13,57 @@
     }
     .custom-scrollbar::-webkit-scrollbar { width: 6px; }
     .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+
+    @page {
+      size: A4 landscape;
+      margin: 10mm;
+    }
+
+    @media print {
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      html, body {
+        background: #0f172a !important;
+        color: #f1f5f9 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      header, footer, .no-print {
+        display: none !important;
+      }
+      main {
+        display: block !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .slide {
+        display: block !important;
+        opacity: 1 !important;
+        animation: none !important;
+        width: 100% !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .slide:last-of-type {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+      .custom-scrollbar {
+        max-height: none !important;
+        overflow: visible !important;
+      }
+    }
   </style>
 </head>
 <body class="bg-slate-900 text-slate-100 antialiased min-h-screen flex flex-col justify-between font-sans selection:bg-blue-600 selection:text-white">
@@ -35,6 +86,9 @@
     <div class="flex items-center gap-4">
       <span id="slideIndicator" class="text-xs font-mono font-medium text-slate-400">Slide 1 de 8</span>
       <div class="flex gap-1.5">
+        <button onclick="window.print()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition no-print" title="Exportar a PDF (Ctrl+P)">
+          📄 Exportar PDF
+        </button>
         <button onclick="prevSlide()" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="Anterior (←)">
           ◀
         </button>
