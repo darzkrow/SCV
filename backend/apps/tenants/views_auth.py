@@ -9,7 +9,6 @@ class CustomLoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
     def post(self, request, *args, **kwargs):
-        logger.info(f"Login request received - Content-Type: {request.content_type}")
-        logger.info(f"Login request body: {request.body}")
-        logger.info(f"Login request data: {request.data}")
+        username = request.data.get('username', '<desconocido>') if isinstance(request.data, dict) else '<desconocido>'
+        logger.info("Intento de login recibido para usuario=%s (Content-Type: %s)", username, request.content_type)
         return super().post(request, *args, **kwargs)

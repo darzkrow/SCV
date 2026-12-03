@@ -413,6 +413,11 @@ CEDULA_CACHE_DB_PATH = os.environ.get(
 )
 os.makedirs(os.path.dirname(CEDULA_CACHE_DB_PATH), exist_ok=True)
 
+# Claves criptográficas persistentes para Libro de Novedades (HMAC PDF y QR Ed25519)
+NOVEDADES_HMAC_KEY = os.environ.get('NOVEDADES_HMAC_KEY', '')
+NOVEDADES_QR_PRIVATE_KEY = os.environ.get('NOVEDADES_QR_PRIVATE_KEY', '')
+NOVEDADES_QR_PUBLIC_KEY = os.environ.get('NOVEDADES_QR_PUBLIC_KEY', '')
+
 # Cache configuration with Redis backend for distributed throttling
 CACHES = {
     'default': {

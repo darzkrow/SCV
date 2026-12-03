@@ -227,19 +227,26 @@ class SedeEnforcementMiddleware:
         try:
             response = self.get_response(request)
         finally:
-            # Limpiar variable de contexto al finalizar el ciclo de request
+            # Limpiar variable de contexto y sesión PostgreSQL al finalizar el ciclo de request
             current_sede_var.set(None)
+            if connection.vendor == 'postgresql' and getattr(request, 'sede_id', None):
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT set_config('app.current_sede_id', '', false);")
+                except Exception:
+                    pass
         return response
 
     def _activate_sede(self, request, sede_id_str):
         sede_id_str = str(sede_id_str)
         request.sede_id = sede_id_str
         current_sede_var.set(sede_id_str)
-        
-        # Inyección transaccional en PostgreSQL para activar Row-Level Security
+
+        # Inyección a nivel de sesión en PostgreSQL (persiste fuera de transacciones/autocommit)
+        # y se limpia en el bloque finally de __call__.
         if connection.vendor == 'postgresql':
             with connection.cursor() as cursor:
-                cursor.execute("SELECT set_config('app.current_sede_id', %s, true);", [sede_id_str])
+                cursor.execute("SELECT set_config('app.current_sede_id', %s, false);", [sede_id_str])
 
 
 class SecurityHeadersMiddleware:
@@ -279,9 +286,9 @@ class SecurityHeadersMiddleware:
         response['Cross-Origin-Opener-Policy'] = 'same-origin'
         response['Cross-Origin-Resource-Policy'] = 'same-origin'
         
-        # Permissions-Policy (Feature Policy)
+        # Permissions-Policy (Feature Policy) - camera=(self) requerida por Recepción y Garita
         response['Permissions-Policy'] = (
-            "camera=(), microphone=(), geolocation=(), "
+            "camera=(self), microphone=(), geolocation=(), "
             "payment=(), usb=(), accelerometer=(), "
             "gyroscope=(), magnetometer=()"
         )

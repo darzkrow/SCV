@@ -25,6 +25,7 @@ app.autodiscover_tasks([
     'apps.parking',
     'apps.alerts',
     'apps.audit',
+    'apps.novedades',
     'apps.tenants',
     'apps.core',
 ])
@@ -63,7 +64,7 @@ app.conf.beat_schedule = {
     
     # Rotación de claves HMAC para Libro de Novedades (cada 180 días)
     'rotate-hmac-keys': {
-        'task': 'apps.novedades.tasks.rotate_hmac_keys',
+        'task': 'apps.novedades.tasks.rotar_hmac_keys',
         'schedule': crontab(hour=2, minute=0, day_of_month=1),  # Día 1 de cada mes a las 02:00
     },
     

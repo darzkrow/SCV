@@ -68,38 +68,39 @@ class HashService:
         return key_bytes
     
     @classmethod
+    def _decode_key_bytes(cls, raw_val: str) -> bytes:
+        val = raw_val.strip()
+        if val.startswith('base64:'):
+            return base64.b64decode(val[7:])
+        if len(val) == 64:
+            try:
+                return bytes.fromhex(val)
+            except ValueError:
+                pass
+        return base64.b64decode(val)
+
+    @classmethod
     def _get_qr_keys(cls) -> tuple:
-        """Obtiene par de claves Ed25519 para QR (cacheado)."""
-        private_b64 = cache.get(cls.CACHE_KEY_QR_PRIVATE)
-        public_b64 = cache.get(cls.CACHE_KEY_QR_PUBLIC)
-        
-        if private_b64 and public_b64:
-            private_key = ed25519.Ed25519PrivateKey.from_private_bytes(base64.b64decode(private_b64))
-            public_key = ed25519.Ed25519PublicKey.from_public_bytes(base64.b64decode(public_b64))
+        """
+        Obtiene el par de claves Ed25519 persistente para QR.
+        Prioridad: settings.NOVEDADES_QR_PRIVATE_KEY -> derivación determinística desde SECRET_KEY.
+        """
+        priv_cfg = getattr(settings, 'NOVEDADES_QR_PRIVATE_KEY', '') or ''
+        if priv_cfg:
+            private_key = ed25519.Ed25519PrivateKey.from_private_bytes(cls._decode_key_bytes(priv_cfg))
+            pub_cfg = getattr(settings, 'NOVEDADES_QR_PUBLIC_KEY', '') or ''
+            public_key = (
+                ed25519.Ed25519PublicKey.from_public_bytes(cls._decode_key_bytes(pub_cfg))
+                if pub_cfg else private_key.public_key()
+            )
             return private_key, public_key
-        
-        # Generar nuevo par (en producción debería venir de settings/HSM)
-        private_key = ed25519.Ed25519PrivateKey.generate()
-        public_key = private_key.public_key()
-        
-        private_b64 = base64.b64encode(
-            private_key.private_bytes(
-                encoding=serialization.Encoding.Raw,
-                format=serialization.PrivateFormat.Raw,
-                encryption_algorithm=serialization.NoEncryption()
-            )
-        ).decode()
-        public_b64 = base64.b64encode(
-            public_key.public_bytes(
-                encoding=serialization.Encoding.Raw,
-                format=serialization.PublicFormat.Raw
-            )
-        ).decode()
-        
-        cache.set(cls.CACHE_KEY_QR_PRIVATE, private_b64, timeout=cls.CACHE_TTL * 24)
-        cache.set(cls.CACHE_KEY_QR_PUBLIC, public_b64, timeout=cls.CACHE_TTL * 24)
-        
-        return private_key, public_key
+
+        logger.warning(
+            "NOVEDADES_QR_PRIVATE_KEY no configurado en settings; derivando par Ed25519 determinístico desde SECRET_KEY."
+        )
+        seed = hashlib.sha256(f"novedades-qr-ed25519:{settings.SECRET_KEY}".encode()).digest()
+        private_key = ed25519.Ed25519PrivateKey.from_private_bytes(seed)
+        return private_key, private_key.public_key()
     
     # ==========================================================================
     # ENTRY HASH (SHA-256 por entrada)

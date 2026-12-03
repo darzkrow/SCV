@@ -26,13 +26,17 @@ BEGIN
         CREATE ROLE scgv_app_user LOGIN PASSWORD 'CHANGE_ME_IN_PRODUCTION';
     END IF;
     
-    -- Permisos mínimos: solo SELECT/INSERT en tablas públicas
+    -- Permisos operacionales mínimos en tablas públicas (RLS filtra por app.current_sede_id)
     GRANT USAGE ON SCHEMA public TO scgv_app_user;
-    GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO scgv_app_user;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT ON TABLES TO scgv_app_user;
-    
-    -- REVOCAR explícitamente permisos peligrosos en tabla auditoria
-    REVOKE UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM scgv_app_user;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO scgv_app_user;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO scgv_app_user;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO scgv_app_user;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO scgv_app_user;
+
+    -- REVOCAR explícitamente mutaciones destructivas en tabla de auditoría (append-only)
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'auditoria') THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE auditoria FROM scgv_app_user;
+    END IF;
     
     RAISE NOTICE 'Usuario scgv_app_user configurado con permisos mínimos.';
 EXCEPTION WHEN OTHERS THEN

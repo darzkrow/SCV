@@ -81,6 +81,7 @@ services:
     volumes:
       - fotos_cifradas:/app/media/fotos
       - static_volume:/app/staticfiles
+      - cedula_cache:/app/data
     healthcheck:
       test: ["CMD-SHELL","python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/')\" || exit 1"]
       interval: 15s
@@ -118,6 +119,8 @@ services:
         condition: service_healthy
     networks: [scgv_internal]
     restart: unless-stopped
+    volumes:
+      - cedula_cache:/app/data
     # Security hardening (same as backend)
     cap_drop: [ALL]
     read_only: true
@@ -155,6 +158,8 @@ services:
         condition: service_healthy
     networks: [scgv_internal]
     restart: unless-stopped
+    volumes:
+      - cedula_cache:/app/data
     # Security hardening (same as backend)
     cap_drop: [ALL]
     read_only: true
@@ -184,6 +189,9 @@ services:
   # 8. Nginx reverse proxy
   # -----------------------------------------------------------------
   nginx:
+    build:
+      context: ./docker/nginx
+      dockerfile: Dockerfile
     image: scgv-nginx:latest
     container_name: scgv_nginx_proxy
     restart: unless-stopped
@@ -192,6 +200,7 @@ services:
       - "${HTTPS_PORT:-443}:443"
     volumes:
       - static_volume:/var/www/static:ro
+      - ./docker/nginx/certs:/etc/nginx/certs:ro
     depends_on: [frontend, backend]
     healthcheck:
       test: ["CMD-SHELL","curl -f -k https://localhost/healthz || exit 1"]
@@ -217,6 +226,8 @@ volumes:
     name: scgv_fotos_cifradas
   static_volume:
     name: scgv_static_volume
+  cedula_cache:
+    name: scgv_cedula_cache
 
 networks:
   scgv_internal:
