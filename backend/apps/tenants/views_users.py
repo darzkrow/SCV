@@ -194,6 +194,7 @@ class UsuarioViewSet(ViewSet):
     
     def partial_update(self, request, pk=None):
         """Actualiza un usuario (super_admin, admin_sede sobre usuarios de sus sedes, o propio usuario)."""
+        admin_sede_ids: set[str] | None = None
         if request.user.rol_global == 'super_admin':
             try:
                 usuario = Usuario.objects.get(id=pk)
@@ -202,6 +203,10 @@ class UsuarioViewSet(ViewSet):
                     "error": {"code": "NOT_FOUND", "message": "Usuario no encontrado.", "details": []}
                 }, status=status.HTTP_404_NOT_FOUND)
         else:
+            if 'is_staff' in request.data or 'is_superuser' in request.data:
+                return Response({
+                    "error": {"code": "FORBIDDEN", "message": "Solo super_admin puede modificar is_staff o is_superuser.", "details": []}
+                }, status=status.HTTP_403_FORBIDDEN)
             admin_sede_ids = {str(sid) for sid in self._get_admin_sede_ids(request)}
             is_self = str(request.user.id) == str(pk)
             if admin_sede_ids:
@@ -241,7 +246,12 @@ class UsuarioViewSet(ViewSet):
                     "error": {"code": "FORBIDDEN", "message": "Solo puede actualizar su propio usuario.", "details": []}
                 }, status=status.HTTP_403_FORBIDDEN)
         
-        serializer = UsuarioUpdateSerializer(usuario, data=request.data, partial=True)
+        serializer = UsuarioUpdateSerializer(
+            usuario,
+            data=request.data,
+            partial=True,
+            context={'request': request, 'allowed_sede_ids': admin_sede_ids},
+        )
         if not serializer.is_valid():
             return Response({
                 "error": {

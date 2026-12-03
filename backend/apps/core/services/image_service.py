@@ -210,12 +210,19 @@ def descifrar_foto(storage_path: str, visitante_id: str) -> bytes:
     Raises:
         ValueError: Si el archivo no existe, está corrupto o el tag de autenticación falla
     """
-    # Resolver ruta absoluta
-    full_path = Path(settings.MEDIA_ROOT) / storage_path
+    # Resolver ruta absoluta con contención anti-Path-Traversal
+    def _resolve_contained(base_dir: Path, rel_path: str) -> Path:
+        base_resolved = base_dir.resolve()
+        candidate = (base_resolved / rel_path).resolve()
+        if not candidate.is_relative_to(base_resolved):
+            raise ValueError("Ruta de foto inválida (fuera del directorio permitido).")
+        return candidate
+
+    full_path = _resolve_contained(Path(settings.MEDIA_ROOT), storage_path)
     if not full_path.exists():
         # Intentar con FOTOS_STORAGE_PATH directamente
         fotos_path = getattr(settings, 'FOTOS_STORAGE_PATH', settings.MEDIA_ROOT / 'fotos')
-        full_path = Path(fotos_path) / storage_path
+        full_path = _resolve_contained(Path(fotos_path), storage_path)
     
     if not full_path.exists():
         raise ValueError(f"Archivo de foto no encontrado: {storage_path}")

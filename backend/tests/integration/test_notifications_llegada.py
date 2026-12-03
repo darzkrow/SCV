@@ -240,13 +240,14 @@ class TestNotificacionLlegadaIntegracionCompleta:
         assert r_vapid.status_code == 200
         assert 'public_key' in r_vapid.json()['data']
 
-        endpoint = f'https://push.example.test/{uuid.uuid4().hex}'
-        r_sub = c_a.post(
-            f'/api/sedes/{sede.id}/notificaciones/push/subscribe/',
-            {'endpoint': endpoint, 'keys': {'p256dh': 'key_p256dh', 'auth': 'key_auth'}},
-            format='json',
-        )
-        assert r_sub.status_code == 201
+        endpoint = f'https://push.example.com/{uuid.uuid4().hex}'
+        with patch('socket.getaddrinfo', return_value=[(2, 1, 6, '', ('93.184.216.34', 443))]):
+            r_sub = c_a.post(
+                f'/api/sedes/{sede.id}/notificaciones/push/subscribe/',
+                {'endpoint': endpoint, 'keys': {'p256dh': 'key_p256dh', 'auth': 'key_auth'}},
+                format='json',
+            )
+            assert r_sub.status_code == 201
         assert PushSuscripcion.objects.filter(endpoint=endpoint, activa=True).exists()
 
         r_unsub = c_a.post(

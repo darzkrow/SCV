@@ -529,3 +529,66 @@ class TestWorkflowContracts:
                 format='json',
             )
             assert r_bad.status_code == 400, (bad_ep, r_bad.content)
+
+    def test_ultra_strict_privilege_scoping_outbox_limit_and_path_traversal(self, db, organizacion, sede):
+        from apps.core.services.image_service import descifrar_foto
+        from apps.notifications.models import PushSuscripcion
+        from apps.notifications.webpush import _dispatch_to_subscriptions, is_safe_push_endpoint
+        from apps.tenants.models import Sede
+
+        sede_b = Sede.objects.create(
+            organizacion=organizacion, codigo=f'SB-{uuid.uuid4().hex[:4]}', nombre='Sede B', tipo_sede='REGIONAL'
+        )
+        adm_a = _make_user(organizacion, sede, 'admin_sede')
+        target = _make_user(organizacion, sede, 'recepcion')
+        UsuarioSede.objects.create(usuario=target, sede=sede_b, rol='recepcion')
+        c_adm_a = _client_for(adm_a, sede.id)
+
+        # 1. admin_sede NO puede escalar is_staff=True (403)
+        r_staff = c_adm_a.patch(f'/api/usuarios/{adm_a.id}/', {'is_staff': True}, format='json')
+        assert r_staff.status_code == 403
+
+        # 2. UsuarioCreateSerializer aplica validate_password (400 en contraseña débil)
+        sa = Usuario.objects.create_user(
+            username=f'sa2_{uuid.uuid4().hex[:6]}', email=f'sa2_{uuid.uuid4().hex[:6]}@test.local',
+            password='SuperStrongPassword123!', nombre_completo='SA2', rol_global='super_admin', organizacion=organizacion,
+        )
+        c_sa = _client_for(sa, sede.id)
+        r_weak_create = c_sa.post(
+            '/api/usuarios/',
+            {
+                'username': f'wk_{uuid.uuid4().hex[:6]}',
+                'email': f'wk_{uuid.uuid4().hex[:6]}@test.local',
+                'nombre_completo': 'Weak User',
+                'rol_global': 'por_sede',
+                'password': '123',
+            },
+            format='json',
+        )
+        assert r_weak_create.status_code == 400
+
+        # 3. admin_sede A al editar sedes en A NO borra asignación en B
+        r_upd = c_adm_a.patch(
+            f'/api/usuarios/{target.id}/',
+            {'sedes': [{'sede_id': str(sede.id), 'rol': 'anfitrion'}]},
+            format='json',
+        )
+        assert r_upd.status_code == 200, r_upd.content
+        assert UsuarioSede.objects.filter(usuario=target, sede=sede, rol='anfitrion').exists()
+        assert UsuarioSede.objects.filter(usuario=target, sede=sede_b, rol='recepcion').exists()
+
+        # 4. SSRF fail-closed en DNS inexistente y re-validación en _dispatch_to_subscriptions
+        assert is_safe_push_endpoint('https://nonexistent.invalid.tld/push') is False
+        bad_sub = PushSuscripcion.objects.create(
+            usuario=target, sede=sede, endpoint='https://127.0.0.1/evil', p256dh='k1', auth='k2', activa=True
+        )
+        res_push = _dispatch_to_subscriptions([bad_sub], f'ev-{uuid.uuid4().hex}', {'type': 'TEST'})
+        assert res_push['sent'] == 0 and res_push['failed'] == 1
+
+        # 5. OutboxSyncView limita lotes > 200 eventos (400)
+        r_dos = c_sa.post(f'/api/sedes/{sede.id}/sync/outbox/', {'eventos': [{}] * 201}, format='json')
+        assert r_dos.status_code == 400
+
+        # 6. descifrar_foto bloquea Path Traversal
+        with pytest.raises(ValueError, match='fuera del directorio permitido'):
+            descifrar_foto('../../etc/passwd', str(target.id))

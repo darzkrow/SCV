@@ -204,6 +204,11 @@ class UsuarioCreateSerializer(serializers.ModelSerializer):
             'rol_global', 'departamento', 'password', 'sedes'
         ]
 
+    def validate_password(self, value: str) -> str:
+        from django.contrib.auth.password_validation import validate_password as django_validate_password
+        django_validate_password(value)
+        return value
+
     def create(self, validated_data):
         sedes_data = validated_data.pop('sedes', [])
         password = validated_data.pop('password')
@@ -228,10 +233,23 @@ class UsuarioUpdateSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         sedes_data = validated_data.pop('sedes', None)
+        request = self.context.get('request')
+        if request is not None and getattr(request.user, 'rol_global', None) != 'super_admin':
+            validated_data.pop('is_staff', None)
+            validated_data.pop('is_superuser', None)
+            validated_data.pop('rol_global', None)
+
         user = super().update(instance, validated_data)
         if sedes_data is not None:
-            user.sedes_asignadas.all().delete()
-            _sync_usuario_sedes(user, sedes_data)
+            allowed_sede_ids = self.context.get('allowed_sede_ids')
+            if allowed_sede_ids is not None:
+                allowed_set = {str(sid) for sid in allowed_sede_ids}
+                user.sedes_asignadas.filter(sede_id__in=allowed_set).delete()
+                scoped_sedes = [s for s in sedes_data if str(s.get('sede_id', '')) in allowed_set]
+                _sync_usuario_sedes(user, scoped_sedes)
+            else:
+                user.sedes_asignadas.all().delete()
+                _sync_usuario_sedes(user, sedes_data)
         return user
 
 

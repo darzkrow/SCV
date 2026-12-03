@@ -300,10 +300,16 @@ class OutboxSyncView(APIView):
         except Sede.DoesNotExist:
             return Response({"error": {"code": "NOT_FOUND", "message": "Sede no encontrada."}}, status=404)
 
+        MAX_OUTBOX_BATCH = 200
         eventos = request.data.get('eventos')
         if not isinstance(eventos, list):
             return Response(
                 {"error": {"code": "VALIDATION_ERROR", "message": "Se requiere la lista 'eventos'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(eventos) > MAX_OUTBOX_BATCH:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": f"El lote excede el máximo permitido ({MAX_OUTBOX_BATCH} eventos)."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -354,7 +360,7 @@ class OutboxSyncView(APIView):
             except Exception as exc:
                 logger.exception("Error procesando evento outbox %s: %s", ev_uuid, exc)
                 estado_sync = 'REJECTED'
-                detalle = str(exc)
+                detalle = 'Error procesando evento.'
 
             resultados.append({"evento_id": str(ev_uuid), "estado": estado_sync, "detalle": detalle})
 

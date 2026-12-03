@@ -187,22 +187,25 @@ class TestGaritaOfflineAndScope:
         assert r_key.status_code == 200, r_key.content
         assert len(r_key.json()['data']['public_key']) > 20
 
-        r_sub = c.post(
-            f'/api/sedes/{sede.id}/notificaciones/push/subscribe/',
-            {
-                'endpoint': f'https://push.example.local/{uuid.uuid4().hex}',
-                'keys': {'p256dh': 'BTestP256DH', 'auth': 'TestAuth'},
-                'es_garita': True,
-            },
-            format='json',
-        )
-        assert r_sub.status_code == 201, r_sub.content
+        from unittest.mock import patch
+        fake_addr = [(2, 1, 6, '', ('93.184.216.34', 443))]
+        with patch('socket.getaddrinfo', return_value=fake_addr):
+            r_sub = c.post(
+                f'/api/sedes/{sede.id}/notificaciones/push/subscribe/',
+                {
+                    'endpoint': f'https://push.example.com/{uuid.uuid4().hex}',
+                    'keys': {'p256dh': 'BTestP256DH', 'auth': 'TestAuth'},
+                    'es_garita': True,
+                },
+                format='json',
+            )
+            assert r_sub.status_code == 201, r_sub.content
 
-        ev_id = str(uuid.uuid4())
-        res1 = send_webpush_to_sede(str(sede.id), ev_id, {'type': 'SYNC_DELTA'}, only_garita=True)
-        assert res1['sent'] >= 1 and res1['deduplicated'] is False
-        res2 = send_webpush_to_sede(str(sede.id), ev_id, {'type': 'SYNC_DELTA'}, only_garita=True)
-        assert res2['deduplicated'] is True
+            ev_id = str(uuid.uuid4())
+            res1 = send_webpush_to_sede(str(sede.id), ev_id, {'type': 'SYNC_DELTA'}, only_garita=True)
+            assert res1['sent'] >= 1 and res1['deduplicated'] is False
+            res2 = send_webpush_to_sede(str(sede.id), ev_id, {'type': 'SYNC_DELTA'}, only_garita=True)
+            assert res2['deduplicated'] is True
 
     def test_user_theme_config_persistence_and_validation(self, db, organizacion, sede):
         user = Usuario.objects.create_user(

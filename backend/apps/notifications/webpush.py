@@ -37,6 +37,54 @@ def get_vapid_public_key() -> str:
     return _b64url(pub_bytes)
 
 
+def is_safe_push_endpoint(endpoint: str) -> bool:
+    """Valida que el endpoint WebPush sea HTTPS público y no apunte a red interna (anti-SSRF)."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(endpoint)
+    except Exception:
+        return False
+
+    if parsed.scheme.lower() != 'https' or not parsed.hostname:
+        return False
+
+    host = parsed.hostname.lower().strip('.')
+    blocked_hosts = {
+        'localhost', 'backend', 'redis', 'postgres', 'nginx', 'frontend',
+        'metadata.google.internal', 'metadata',
+    }
+    if host in blocked_hosts or host.endswith(('.localhost', '.internal', '.localdomain')):
+        return False
+
+    def _is_blocked_ip(ip_str: str) -> bool:
+        ip_obj = ipaddress.ip_address(ip_str)
+        return (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_reserved
+            or ip_obj.is_multicast
+            or ip_obj.is_unspecified
+        )
+
+    try:
+        return not _is_blocked_ip(host)
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        for info in infos:
+            if _is_blocked_ip(info[4][0]):
+                return False
+        return bool(infos)
+    except socket.gaierror:
+        return False
+
+
 def _dispatch_to_subscriptions(subs, event_id: str, payload: dict) -> dict:
     dedup_key = f"push:sent:{event_id}"
     if cache.get(dedup_key):
@@ -45,6 +93,10 @@ def _dispatch_to_subscriptions(subs, event_id: str, payload: dict) -> dict:
     sent = 0
     failed = 0
     for sub in subs:
+        if not is_safe_push_endpoint(sub.endpoint):
+            logger.warning("Endpoint WebPush bloqueado por política anti-SSRF: %s", sub.id)
+            failed += 1
+            continue
         try:
             try:
                 from pywebpush import webpush  # type: ignore
