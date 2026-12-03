@@ -467,10 +467,11 @@ class EntradaNovedadViewSet(NovedadesPermissionMixin, ViewSet):
         if entrada_original.tipo == 'fe_erratas':
             return Response({"error": {"code": "INVALID_TYPE", "message": "No se puede corregir una Fe de Erratas."}}, status=400)
         
-        # Datos para Fe de Erratas
-        descripcion = request.data.get('descripcion')
-        motivo = request.data.get('motivo', '')
-        
+        # Datos para Fe de Erratas (sanitizados con bleach)
+        from .serializers import sanitize_rich_html
+        descripcion = sanitize_rich_html(request.data.get('descripcion') or '')
+        motivo = sanitize_rich_html(request.data.get('motivo') or '')
+
         if not descripcion:
             return Response({"error": {"code": "MISSING_DESCRIPCION", "message": "Descripción de corrección requerida."}}, status=400)
         

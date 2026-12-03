@@ -49,29 +49,42 @@ class EntradaNovedadSerializer(serializers.ModelSerializer):
     def get_hash_valido(self, obj):
         from apps.novedades.services.hash_service import HashService
         return HashService.verify_entry_integrity(obj)
-    
+
     def _sanitize_rich_html(self, value: str) -> str:
-        import bleach
-        allowed_tags = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'blockquote']
-        return bleach.clean(value or '', tags=allowed_tags, attributes={}, strip=True).strip()
+        return sanitize_rich_html(value)
 
     def validate_descripcion(self, value):
-        from django.utils.html import strip_tags
-        cleaned = self._sanitize_rich_html(value)
-        plain = strip_tags(cleaned).strip()
-        if len(plain) < 10:
-            raise serializers.ValidationError("La descripción debe tener al menos 10 caracteres.")
-        if len(cleaned) > 5000:
-            raise serializers.ValidationError("La descripción no puede exceder 5000 caracteres.")
-        return cleaned
+        return validate_rich_descripcion(value)
 
     def validate_acciones_tomadas(self, value):
-        if not value:
-            return ''
-        cleaned = self._sanitize_rich_html(value)
-        if len(cleaned) > 2500:
-            raise serializers.ValidationError("Las acciones tomadas no pueden exceder 2500 caracteres.")
-        return cleaned
+        return validate_rich_acciones(value)
+
+
+def sanitize_rich_html(value: str) -> str:
+    """Sanitiza HTML enriquecido usando bleach con lista blanca estricta."""
+    import bleach
+    allowed_tags = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'blockquote']
+    return bleach.clean(value or '', tags=allowed_tags, attributes={}, strip=True).strip()
+
+
+def validate_rich_descripcion(value: str) -> str:
+    from django.utils.html import strip_tags
+    cleaned = sanitize_rich_html(value)
+    plain = strip_tags(cleaned).strip()
+    if len(plain) < 10:
+        raise serializers.ValidationError("La descripción debe tener al menos 10 caracteres.")
+    if len(cleaned) > 5000:
+        raise serializers.ValidationError("La descripción no puede exceder 5000 caracteres.")
+    return cleaned
+
+
+def validate_rich_acciones(value: str) -> str:
+    if not value:
+        return ''
+    cleaned = sanitize_rich_html(value)
+    if len(cleaned) > 2500:
+        raise serializers.ValidationError("Las acciones tomadas no pueden exceder 2500 caracteres.")
+    return cleaned
 
 
 class EntradaNovedadCreateSerializer(serializers.ModelSerializer):
@@ -83,7 +96,7 @@ class EntradaNovedadCreateSerializer(serializers.ModelSerializer):
         write_only=True,
         help_text="Hasta 3 imágenes (PNG/JPG, máx 2MB c/u)"
     )
-    
+
     class Meta:
         model = EntradaNovedad
         fields = [
@@ -91,6 +104,12 @@ class EntradaNovedadCreateSerializer(serializers.ModelSerializer):
             'ubicacion', 'reportado_por_nombre', 'reportado_por_dni',
             'visita_ref', 'vehiculo_ref', 'alerta_ref', 'adjuntos',
         ]
+
+    def validate_descripcion(self, value):
+        return validate_rich_descripcion(value)
+
+    def validate_acciones_tomadas(self, value):
+        return validate_rich_acciones(value)
 
     def validate_ubicacion(self, value):
         if value is None:

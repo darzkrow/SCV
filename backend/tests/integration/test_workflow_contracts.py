@@ -600,12 +600,49 @@ class TestWorkflowContracts:
         from apps.novedades.serializers import EntradaNovedadSerializer
         from apps.tenants.models import Organizacion, Sede
 
-        # 1. XSS en EntradaNovedadSerializer._sanitize_rich_html
+        # 1. XSS en EntradaNovedadSerializer y EntradaNovedadCreateSerializer
         ser = EntradaNovedadSerializer()
         dirty = '<p>Hola</p><img src=x onerror=alert(1)><svg onload=alert(1)><b>OK</b>'
         cleaned = ser._sanitize_rich_html(dirty)
         assert 'onerror' not in cleaned and '<img' not in cleaned and '<svg' not in cleaned
         assert '<p>Hola</p>' in cleaned and '<b>OK</b>' in cleaned
+
+        from apps.novedades.serializers import EntradaNovedadCreateSerializer
+        create_ser = EntradaNovedadCreateSerializer()
+        cleaned_create = create_ser.validate_descripcion('<p>Entrada válida de prueba</p><img src=x onerror=alert(1)>')
+        assert 'onerror' not in cleaned_create and '<img' not in cleaned_create
+
+        # 1b. End-to-end POST y PATCH (Fe de Erratas) en /novedades/entradas/ sanitizan HTML
+        seg = _make_user(organizacion, sede, 'seguridad')
+        c_seg = _client_for(seg, sede.id)
+        r_turno = c_seg.post(f'/api/sedes/{sede.id}/novedades/turnos/', {}, format='json')
+        assert r_turno.status_code == 201, r_turno.content
+        r_ent = c_seg.post(
+            f'/api/sedes/{sede.id}/novedades/entradas/',
+            {
+                'tipo': 'ronda',
+                'severidad': 'info',
+                'descripcion': '<p>Ronda normal sin novedad</p><svg onload=alert(1)>',
+                'acciones_tomadas': '<b>Verificado</b><img src=x onerror=alert(2)>',
+            },
+            format='multipart',
+        )
+        assert r_ent.status_code == 201, r_ent.content
+        ent_id = r_ent.json()['data']['id']
+        assert '<svg' not in r_ent.json()['data']['descripcion']
+        assert 'onerror' not in r_ent.json()['data']['acciones_tomadas']
+
+        r_fe = c_seg.patch(
+            f'/api/sedes/{sede.id}/novedades/entradas/{ent_id}/',
+            {
+                'descripcion': '<p>Corrección oficial de ronda</p><img src=x onerror=alert(3)>',
+                'motivo': 'Ajuste de texto<script>alert(4)</script>',
+            },
+            format='json',
+        )
+        assert r_fe.status_code == 201, r_fe.content
+        assert '<img' not in r_fe.json()['data']['descripcion']
+        assert '<script' not in r_fe.json()['data']['descripcion']
 
         # 2. IDOR en FotoVisitanteView.post (otra organización -> 404) & OrganizacionInfoView (400 / 403)
         otra_org = Organizacion.objects.create(nombre='Org Externa', rif='J-99999999-9', activa=True)
