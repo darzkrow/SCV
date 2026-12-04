@@ -942,3 +942,48 @@ class TestWorkflowContracts:
         assert r_health.status_code == 200
         r_metrics = client.get('/metrics')
         assert r_metrics.status_code == 200
+
+    def test_estructura_organizacional_y_coordenadas_sede(self, organizacion, sede):
+        """GET /api/organizacion/estructura/ y PATCH latitud/longitud respetan scoping y sin PII."""
+        from apps.tenants.models import AreaFuncional, Sede, SedeUnidad
+
+        otra_sede = Sede.objects.create(
+            organizacion=organizacion, codigo='ZUL-01', nombre='Sede Zulia',
+            estado='Zulia', ciudad='Maracaibo', direccion='Av. 5 de Julio', activa=True,
+        )
+        area = AreaFuncional.objects.create(
+            organizacion=organizacion, codigo='TEC', nombre='Tecnología', naturaleza='CENTRAL', activa=True,
+        )
+        SedeUnidad.objects.create(sede=sede, area=area, nombre_local='Gerencia TIC', piso_ubicacion='Piso 3', activa=True)
+
+        sup = _make_user(organizacion, sede, 'super_admin', rol_global='super_admin')
+        rec = _make_user(organizacion, sede, 'recepcion')
+        c_sup = _client_for(sup, sede.id)
+        c_rec = _client_for(rec, sede.id)
+
+        # Super admin actualiza coordenadas válidas y recibe 400 si están fuera de rango
+        r_bad = c_sup.patch(f'/api/organizacion/sedes/{sede.id}/', {'latitud': 120.0}, format='json')
+        assert r_bad.status_code == 400
+
+        r_patch = c_sup.patch(
+            f'/api/organizacion/sedes/{sede.id}/',
+            {'latitud': '10.480594', 'longitud': '-66.903600'},
+            format='json',
+        )
+        assert r_patch.status_code == 200
+        assert float(r_patch.json()['data']['latitud']) == pytest.approx(10.480594, abs=1e-5)
+
+        # Estructura global para super_admin
+        r_est = c_sup.get('/api/organizacion/estructura/')
+        assert r_est.status_code == 200
+        payload = r_est.json()['data']
+        assert len(payload['sedes']) >= 2
+        sede_payload = next(s for s in payload['sedes'] if s['id'] == str(sede.id))
+        assert len(sede_payload['unidades']) == 1
+        assert all('email' not in p and 'password' not in p for p in payload['personal'])
+
+        # Scoping: recepcion solo ve su sede asignada y recibe 403 en otra_sede
+        r_rec = c_rec.get('/api/organizacion/estructura/')
+        assert r_rec.status_code == 200
+        assert [s['id'] for s in r_rec.json()['data']['sedes']] == [str(sede.id)]
+        assert c_rec.get(f'/api/organizacion/estructura/?sede_id={otra_sede.id}').status_code == 403

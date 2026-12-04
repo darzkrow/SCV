@@ -1,9 +1,10 @@
+from django.db.models import Count, Prefetch, Q
 from django.urls import path
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
-from .models import Organizacion, Sede, AreaFuncional, SedeUnidad, OrganizacionConfig
+from .models import Organizacion, Sede, AreaFuncional, SedeUnidad, Departamento, OrganizacionConfig, Usuario, UsuarioSede
 from .serializers import SedeSerializer, AreaFuncionalSerializer, SedeUnidadSerializer
 from .views_branding import OrganizacionInfoView
 
@@ -379,9 +380,141 @@ class TerritorioCascadeView(APIView):
         return Response({'estados': estados_payload})
 
 
+class EstructuraOrganizacionalView(APIView):
+    """
+    GET /api/organizacion/estructura/
+    Devuelve la estructura organizacional completa (organización, sedes con coordenadas,
+    unidades funcionales, departamentos y nodos jerárquicos de personal sin PII sensible).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        is_global = user.rol_global in ('super_admin', 'auditor_global')
+
+        if is_global:
+            sedes_qs = Sede.objects.filter(activa=True)
+            if user.organizacion_id:
+                sedes_qs = sedes_qs.filter(organizacion_id=user.organizacion_id)
+        else:
+            sede_ids = list(user.sedes_asignadas.values_list('sede_id', flat=True))
+            sedes_qs = Sede.objects.filter(id__in=sede_ids, activa=True)
+
+        requested_sede_id = request.query_params.get('sede_id')
+        if requested_sede_id:
+            if not sedes_qs.filter(id=requested_sede_id).exists():
+                return Response(
+                    {'error': {'code': 'FORBIDDEN', 'message': 'No tiene acceso a la sede solicitada.'}},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            sedes_qs = sedes_qs.filter(id=requested_sede_id)
+
+        sedes_qs = sedes_qs.select_related('organizacion', 'sede_principal').prefetch_related(
+            Prefetch(
+                'unidades_funcionales',
+                queryset=SedeUnidad.objects.filter(activa=True, area__activa=True)
+                .select_related('area')
+                .order_by('nombre_local'),
+            ),
+            Prefetch(
+                'departamentos',
+                queryset=Departamento.objects.filter(activo=True).order_by('nombre'),
+            ),
+        ).annotate(
+            personal_count=Count('operadores__usuario', filter=Q(operadores__usuario__is_active=True), distinct=True),
+            visitas_activas_count=Count('visita_set', filter=Q(visita_set__estado='EN_INSTALACIONES'), distinct=True),
+        ).order_by('tipo_sede', 'estado', 'codigo')
+
+        sedes_list = list(sedes_qs)
+        sede_ids_scope = [s.id for s in sedes_list]
+
+        org_obj = user.organizacion or (sedes_list[0].organizacion if sedes_list else Organizacion.objects.filter(activa=True).first())
+        org_payload = (
+            {
+                'id': str(org_obj.id),
+                'nombre': org_obj.nombre,
+                'rif': org_obj.rif,
+            }
+            if org_obj
+            else None
+        )
+
+        sedes_payload = []
+        for s in sedes_list:
+            sedes_payload.append({
+                'id': str(s.id),
+                'codigo': s.codigo,
+                'nombre': s.nombre,
+                'tipo_sede': s.tipo_sede,
+                'sede_principal': str(s.sede_principal_id) if s.sede_principal_id else None,
+                'estado': s.estado,
+                'ciudad': s.ciudad,
+                'direccion': s.direccion,
+                'latitud': float(s.latitud) if s.latitud is not None else None,
+                'longitud': float(s.longitud) if s.longitud is not None else None,
+                'personal_count': s.personal_count,
+                'visitas_activas_count': s.visitas_activas_count,
+                'unidades': [
+                    {
+                        'id': str(u.id),
+                        'area_id': str(u.area_id),
+                        'area_codigo': u.area.codigo,
+                        'area_nombre': u.area.nombre,
+                        'area_naturaleza': u.area.naturaleza,
+                        'nombre_local': u.nombre_local,
+                        'piso_ubicacion': u.piso_ubicacion,
+                    }
+                    for u in s.unidades_funcionales.all()
+                ],
+                'departamentos': [
+                    {
+                        'id': str(d.id),
+                        'codigo': d.codigo,
+                        'nombre': d.nombre,
+                    }
+                    for d in s.departamentos.all()
+                ],
+            })
+
+        usuarios_qs = Usuario.objects.filter(
+            is_active=True,
+            sedes_asignadas__sede_id__in=sede_ids_scope,
+        ).select_related('departamento').prefetch_related(
+            Prefetch(
+                'sedes_asignadas',
+                queryset=UsuarioSede.objects.filter(sede_id__in=sede_ids_scope).select_related('sede'),
+            )
+        ).distinct().order_by('nombre_completo', 'username')
+
+        personal_payload = []
+        for u in usuarios_qs:
+            asigs = list(u.sedes_asignadas.all())
+            personal_payload.append({
+                'id': str(u.id),
+                'username': u.username,
+                'nombre_completo': u.nombre_completo or u.username,
+                'cargo': u.cargo,
+                'rol_global': u.rol_global,
+                'departamento_id': str(u.departamento_id) if u.departamento_id else None,
+                'departamento_nombre': u.departamento.nombre if u.departamento else None,
+                'jefe_inmediato_id': str(u.jefe_inmediato_id) if u.jefe_inmediato_id else None,
+                'sede_ids': [str(a.sede_id) for a in asigs],
+                'rol_principal': asigs[0].rol if asigs else u.rol_global,
+            })
+
+        return Response({
+            'data': {
+                'organizacion': org_payload,
+                'sedes': sedes_payload,
+                'personal': personal_payload,
+            }
+        })
+
+
 urlpatterns = [
     path('', OrganizacionInfoView.as_view(), name='org-info'),
     path('config/', OrganizacionConfigView.as_view(), name='org-config'),
+    path('estructura/', EstructuraOrganizacionalView.as_view(), name='org-estructura'),
     path('sedes/', SedesListView.as_view(), name='org-sedes-list'),
     path('sedes/<uuid:pk>/', SedeDetailView.as_view(), name='org-sede-detail'),
     path('areas/', AreasListCreateView.as_view(), name='org-areas-list'),

@@ -27,6 +27,7 @@ import {
   Zap,
   History,
   HelpCircle,
+  Network,
 } from 'lucide-react';
 import { NAVEGACION_CONFIG, filtrarNavegacion } from '../../config/permissions';
 
@@ -47,6 +48,7 @@ const ICONOS: Record<string, React.ReactNode> = {
   '/roles': <UserCheck className="w-4 h-4" />,
   '/configuracion': <Database className="w-4 h-4" />,
   '/organizacion': <Globe className="w-4 h-4" />,
+  '/estructura': <Network className="w-4 h-4" />,
   '/admin/roles': <Shield className="w-4 h-4" />,
   '/sedes': <MapPin className="w-4 h-4" />,
 };

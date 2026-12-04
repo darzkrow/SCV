@@ -51,6 +51,20 @@ class Sede(TimeStampedModel):
     direccion = models.TextField(verbose_name='Dirección Física')
     ciudad = models.CharField(max_length=80, verbose_name='Ciudad')
     estado = models.CharField(max_length=80, verbose_name='Estado / Región')
+    latitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        verbose_name='Latitud',
+    )
+    longitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        verbose_name='Longitud',
+    )
     timezone = models.CharField(max_length=50, default='America/Caracas', verbose_name='Zona Horaria')
     activa = models.BooleanField(default=True, verbose_name='Activa')
 

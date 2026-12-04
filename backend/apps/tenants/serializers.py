@@ -88,7 +88,7 @@ class SedeSerializer(serializers.ModelSerializer):
             'id', 'codigo', 'nombre', 'tipo_sede',
             'sede_principal', 'sede_principal_codigo', 'sede_principal_nombre',
             'prefijo_carnet', 'sucursales_count',
-            'direccion', 'ciudad', 'estado', 'timezone', 'activa',
+            'direccion', 'ciudad', 'estado', 'latitud', 'longitud', 'timezone', 'activa',
         ]
 
     def get_sucursales_count(self, obj):
@@ -101,6 +101,12 @@ class SedeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'sede_principal': 'Una sucursal debe asociarse a una sede principal.'})
         if sede_principal and self.instance and sede_principal.id == self.instance.id:
             raise serializers.ValidationError({'sede_principal': 'Una sede no puede ser su propia sede principal.'})
+        lat = attrs.get('latitud')
+        lon = attrs.get('longitud')
+        if lat is not None and (lat < -90 or lat > 90):
+            raise serializers.ValidationError({'latitud': 'Latitud debe estar entre -90 y 90.'})
+        if lon is not None and (lon < -180 or lon > 180):
+            raise serializers.ValidationError({'longitud': 'Longitud debe estar entre -180 y 180.'})
         return attrs
 
 class DepartamentoSerializer(serializers.ModelSerializer):

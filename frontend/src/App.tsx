@@ -20,6 +20,7 @@ import { ConfigPage } from './features/config/ConfigPage';
 import { OrganizationPage } from './features/organization/OrganizationPage';
 import { RolesAdminPage } from './features/roles-admin/RolesAdminPage';
 import { SedesPage } from './features/sedes/SedesPage';
+import { OrganizacionMapaPage } from './features/organization/OrganizacionMapaPage';
 import { HelpCenterPage } from './features/help/HelpCenterPage';
 import { ErrorPage } from './features/errors/ErrorPage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -56,6 +57,7 @@ export default function App() {
             <Route path="/roles" element={<RolesPage />} />
             <Route path="/configuracion" element={<ConfigPage />} />
             <Route path="/organizacion" element={<OrganizationPage />} />
+            <Route path="/estructura" element={<OrganizacionMapaPage />} />
             <Route path="/admin/roles" element={<RolesAdminPage />} />
             <Route path="/sedes" element={<SedesPage />} />
             <Route path="/ayuda" element={<HelpCenterPage />} />

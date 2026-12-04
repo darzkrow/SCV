@@ -264,6 +264,12 @@ export const NAVEGACION_CONFIG: NavItemConfig[] = [
     soloSuperAdmin: true,
   },
   {
+    label: 'Organigrama y Mapa',
+    path: '/estructura',
+    icon: null,
+    permisosRequeridos: ['dashboard.ver'],
+  },
+  {
     label: 'Gestión de Sedes',
     path: '/sedes',
     icon: null,
