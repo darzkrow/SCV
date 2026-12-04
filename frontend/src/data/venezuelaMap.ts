@@ -344,6 +344,32 @@ export function findEstadoMatch(estadoName: string) {
   );
 }
 
+export function resolveSedeLatLon(
+  sede: { latitud: number | null; longitud: number | null; estado: string; ciudad: string },
+  overlapIndex = 0
+): { lat: number; lon: number; exact: boolean } {
+  if (sede.latitud !== null && sede.longitud !== null) {
+    return { lat: sede.latitud, lon: sede.longitud, exact: true };
+  }
+
+  const cityKey = normalizeText(sede.ciudad || '');
+  const cityCoord = CITY_COORDS[cityKey];
+  const estadoMatch = findEstadoMatch(sede.estado || '');
+
+  const baseLat = cityCoord ? cityCoord[0] : estadoMatch ? estadoMatch.lat : 8.2;
+  const baseLon = cityCoord ? cityCoord[1] : estadoMatch ? estadoMatch.lon : -66.2;
+
+  if (overlapIndex === 0) return { lat: baseLat, lon: baseLon, exact: false };
+
+  const angle = overlapIndex * 2.1;
+  const offsetDeg = 0.04 + overlapIndex * 0.015;
+  return {
+    lat: Number((baseLat + Math.sin(angle) * offsetDeg).toFixed(6)),
+    lon: Number((baseLon + Math.cos(angle) * offsetDeg).toFixed(6)),
+    exact: false,
+  };
+}
+
 export function resolveSedeSvgPoint(
   sede: { latitud: number | null; longitud: number | null; estado: string; ciudad: string },
   overlapIndex = 0

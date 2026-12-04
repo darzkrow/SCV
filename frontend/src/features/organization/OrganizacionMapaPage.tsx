@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   Building2,
   ChevronDown,
@@ -13,8 +15,6 @@ import {
   RotateCcw,
   Search,
   Users,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import {
   getEstructuraOrganizacional,
@@ -23,13 +23,7 @@ import {
   type EstructuraPersonal,
   type EstructuraSede,
 } from '../../api/estructura';
-import {
-  VENEZUELA_ESTADOS,
-  VENEZUELA_VIEWBOX,
-  findEstadoMatch,
-  resolveSedeSvgPoint,
-  unprojectSvgPoint,
-} from '../../data/venezuelaMap';
+import { resolveSedeLatLon } from '../../data/venezuelaMap';
 import { useAuthStore } from '../../stores/authStore';
 
 interface PersonTreeNode extends EstructuraPersonal {
@@ -66,14 +60,16 @@ export const OrganizacionMapaPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
 
-  // Mapa interactivo
+  // Mapa interactivo Leaflet
   const [focusedSedeId, setFocusedSedeId] = useState<string | null>(null);
-  const [hoveredSedeId, setHoveredSedeId] = useState<string | null>(null);
   const [pinningSedeId, setPinningSedeId] = useState<string | null>(null);
   const [savingCoords, setSavingCoords] = useState(false);
-  const [zoom, setZoom] = useState(1);
   const [tipoFilter, setTipoFilter] = useState<'ALL' | 'PRINCIPAL' | 'SUCURSAL'>('ALL');
-  const svgRef = useRef<SVGSVGElement | null>(null);
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const leafletMapRef = useRef<L.Map | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const pinningSedeRef = useRef<string | null>(null);
+  pinningSedeRef.current = pinningSedeId;
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -161,7 +157,7 @@ export const OrganizacionMapaPage: React.FC = () => {
       const key = `${(s.estado || '').toLowerCase()}|${(s.ciudad || '').toLowerCase()}`;
       const idx = cityCounts.get(key) || 0;
       cityCounts.set(key, idx + 1);
-      const pt = resolveSedeSvgPoint(s, idx);
+      const pt = resolveSedeLatLon(s, idx);
       return { sede: s, ...pt };
     });
   }, [filteredSedes]);
@@ -172,48 +168,116 @@ export const OrganizacionMapaPage: React.FC = () => {
     return m;
   }, [mapPins]);
 
-  const sedesCountByEstadoId = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const s of sedes) {
-      const match = findEstadoMatch(s.estado || '');
-      if (match) {
-        counts.set(match.id, (counts.get(match.id) || 0) + 1);
-      }
-    }
-    return counts;
-  }, [sedes]);
-
   const focusedSede = useMemo(
     () => sedes.find((s) => s.id === focusedSedeId) || filteredSedes[0] || null,
     [sedes, filteredSedes, focusedSedeId]
   );
 
-  const handleMapClick = async (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!pinningSedeId || !svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect();
-    const scaleX = VENEZUELA_VIEWBOX.width / rect.width;
-    const scaleY = VENEZUELA_VIEWBOX.height / rect.height;
-    const svgX = (e.clientX - rect.left) * scaleX;
-    const svgY = (e.clientY - rect.top) * scaleY;
-    const { lat, lon } = unprojectSvgPoint(svgX, svgY);
+  // Inicializar y limpiar mapa Leaflet cuando se activa la pestaña Mapa
+  useEffect(() => {
+    if (activeTab !== 'mapa' || !mapContainerRef.current) return;
 
-    setSavingCoords(true);
-    try {
-      await updateSedeCoordenadas(pinningSedeId, lat, lon);
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              sedes: prev.sedes.map((s) =>
-                s.id === pinningSedeId ? { ...s, latitud: lat, longitud: lon } : s
-              ),
-            }
-          : prev
-      );
-      setFocusedSedeId(pinningSedeId);
-      setPinningSedeId(null);
-    } finally {
-      setSavingCoords(false);
+    const map = L.map(mapContainerRef.current, {
+      center: [7.6, -66.2],
+      zoom: 6,
+      minZoom: 5,
+      maxZoom: 18,
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
+
+    const layerGroup = L.layerGroup().addTo(map);
+    leafletMapRef.current = map;
+    markersLayerRef.current = layerGroup;
+
+    map.on('click', async (ev: L.LeafletMouseEvent) => {
+      const targetId = pinningSedeRef.current;
+      if (!targetId) return;
+      const lat = Number(ev.latlng.lat.toFixed(6));
+      const lon = Number(ev.latlng.lng.toFixed(6));
+      setSavingCoords(true);
+      try {
+        await updateSedeCoordenadas(targetId, lat, lon);
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                sedes: prev.sedes.map((s) =>
+                  s.id === targetId ? { ...s, latitud: lat, longitud: lon } : s
+                ),
+              }
+            : prev
+        );
+        setFocusedSedeId(targetId);
+        setPinningSedeId(null);
+      } finally {
+        setSavingCoords(false);
+      }
+    });
+
+    return () => {
+      map.remove();
+      leafletMapRef.current = null;
+      markersLayerRef.current = null;
+    };
+  }, [activeTab]);
+
+  // Dibujar marcadores y enlaces de red territorial sobre Leaflet
+  useEffect(() => {
+    if (activeTab !== 'mapa' || !markersLayerRef.current || !leafletMapRef.current) return;
+    const layer = markersLayerRef.current;
+    layer.clearLayers();
+
+    for (const { sede, lat, lon } of mapPins) {
+      if (!sede.sede_principal) continue;
+      const parent = pinsById.get(sede.sede_principal);
+      if (!parent) continue;
+      L.polyline(
+        [
+          [parent.lat, parent.lon],
+          [lat, lon],
+        ],
+        {
+          color: '#38bdf8',
+          weight: 2,
+          dashArray: '6 5',
+          opacity: 0.7,
+        }
+      ).addTo(layer);
+    }
+
+    for (const { sede, lat, lon, exact } of mapPins) {
+      const isPrincipal = sede.tipo_sede === 'PRINCIPAL';
+      const isSelected = focusedSede?.id === sede.id;
+      const color = isPrincipal ? '#2563eb' : '#10b981';
+      const size = isPrincipal ? 18 : 14;
+
+      const icon = L.divIcon({
+        className: 'scgv-leaflet-pin',
+        html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:2.5px solid #fff;box-shadow:0 0 0 ${isSelected ? '5px rgba(59,130,246,0.35)' : '2px rgba(15,23,42,0.35)'};${!exact ? 'outline:2px dashed ' + color + ';outline-offset:2px;' : ''}"></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+
+      const marker = L.marker([lat, lon], { icon })
+        .bindTooltip(`${sede.codigo} · ${sede.nombre} (${sede.ciudad})`, { direction: 'top' })
+        .on('click', () => {
+          if (pinningSedeRef.current) return;
+          setFocusedSedeId(sede.id);
+        });
+      marker.addTo(layer);
+    }
+  }, [activeTab, mapPins, pinsById, focusedSede?.id]);
+
+  const handleResetMapView = () => {
+    if (!leafletMapRef.current) return;
+    if (mapPins.length > 0) {
+      const bounds = L.latLngBounds(mapPins.map((p) => [p.lat, p.lon] as [number, number]));
+      leafletMapRef.current.fitBounds(bounds, { padding: [45, 45], maxZoom: 11 });
+    } else {
+      leafletMapRef.current.setView([7.6, -66.2], 6);
     }
   };
 
@@ -629,137 +693,21 @@ export const OrganizacionMapaPage: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setZoom((z) => Math.max(0.8, Number((z - 0.2).toFixed(1))))}
-                  className="p-1.5 rounded-lg border"
+                  onClick={handleResetMapView}
+                  className="px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1"
                   style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
-                  title="Alejar"
+                  title="Ajustar vista a las sedes"
                 >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom(1)}
-                  className="p-1.5 rounded-lg border"
-                  style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
-                  title="Restablecer zoom"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(1))))}
-                  className="p-1.5 rounded-lg border"
-                  style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
-                  title="Acercar"
-                >
-                  <ZoomIn className="w-4 h-4" />
+                  <RotateCcw className="w-3.5 h-3.5" /> Centrar
                 </button>
               </div>
             </div>
 
-            <div className="overflow-auto rounded-xl border" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}>
-              <svg
-                ref={svgRef}
-                viewBox={`0 0 ${VENEZUELA_VIEWBOX.width} ${VENEZUELA_VIEWBOX.height}`}
-                onClick={handleMapClick}
-                className={`w-full h-auto transition-transform origin-center ${pinningSedeId ? 'cursor-crosshair' : ''}`}
-                style={{ transform: `scale(${zoom})` }}
-              >
-                {/* Polígonos de los 24 estados de Venezuela */}
-                {VENEZUELA_ESTADOS.map((est) => {
-                  const count = sedesCountByEstadoId.get(est.id) || 0;
-                  return (
-                    <g key={est.id}>
-                      <path
-                        d={est.path}
-                        fill={count > 0 ? 'rgba(59, 130, 246, 0.28)' : 'rgba(148, 163, 184, 0.14)'}
-                        stroke="rgba(148, 163, 184, 0.45)"
-                        strokeWidth={1.2}
-                      >
-                        <title>{`${est.nombre}${count > 0 ? ` (${count} sede/s)` : ''}`}</title>
-                      </path>
-                    </g>
-                  );
-                })}
-
-                {/* Líneas de red territorial: Sede Principal -> Sucursales */}
-                {mapPins.map(({ sede, x, y }) => {
-                  if (!sede.sede_principal) return null;
-                  const parentPin = pinsById.get(sede.sede_principal);
-                  if (!parentPin) return null;
-                  return (
-                    <line
-                      key={`link-${sede.id}`}
-                      x1={parentPin.x}
-                      y1={parentPin.y}
-                      x2={x}
-                      y2={y}
-                      stroke="rgba(56, 189, 248, 0.5)"
-                      strokeWidth={1.6}
-                      strokeDasharray="5 4"
-                    />
-                  );
-                })}
-
-                {/* Pines de Sedes */}
-                {mapPins.map(({ sede, x, y, exact }) => {
-                  const isPrincipal = sede.tipo_sede === 'PRINCIPAL';
-                  const isSelected = focusedSede?.id === sede.id;
-                  const isHovered = hoveredSedeId === sede.id;
-                  const color = isPrincipal ? '#3b82f6' : '#10b981';
-
-                  return (
-                    <g
-                      key={sede.id}
-                      transform={`translate(${x}, ${y})`}
-                      className="cursor-pointer"
-                      onClick={(ev) => {
-                        if (pinningSedeId) return;
-                        ev.stopPropagation();
-                        setFocusedSedeId(sede.id);
-                      }}
-                      onMouseEnter={() => setHoveredSedeId(sede.id)}
-                      onMouseLeave={() => setHoveredSedeId(null)}
-                    >
-                      {isSelected && <circle r={15} fill={color} fillOpacity={0.22} />}
-                      <circle
-                        r={isPrincipal ? 8 : 6}
-                        fill={color}
-                        stroke="#ffffff"
-                        strokeWidth={2}
-                      />
-                      {!exact && (
-                        <circle
-                          r={isPrincipal ? 11 : 9}
-                          fill="none"
-                          stroke={color}
-                          strokeWidth={1}
-                          strokeDasharray="2 2"
-                        />
-                      )}
-                      {(isSelected || isHovered) && (
-                        <g transform="translate(12, -8)">
-                          <rect
-                            x={0}
-                            y={-12}
-                            width={Math.max(115, sede.codigo.length * 7 + 70)}
-                            height={22}
-                            rx={6}
-                            fill="#0f172a"
-                            fillOpacity={0.92}
-                            stroke={color}
-                            strokeWidth={1}
-                          />
-                          <text x={8} y={3} fill="#f8fafc" fontSize={11} fontWeight={600}>
-                            {sede.codigo} · {sede.ciudad}
-                          </text>
-                        </g>
-                      )}
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
+            <div
+              ref={mapContainerRef}
+              className={`w-full h-[520px] rounded-xl border overflow-hidden ${pinningSedeId ? 'cursor-crosshair' : ''}`}
+              style={{ borderColor: 'var(--color-border)', zIndex: 1 }}
+            />
           </div>
 
           {/* Panel lateral de detalle de la sede seleccionada */}
