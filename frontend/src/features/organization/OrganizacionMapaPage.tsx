@@ -23,6 +23,11 @@ import {
   type EstructuraPersonal,
   type EstructuraSede,
 } from '../../api/estructura';
+import {
+  OrgChartDiagram,
+  type OrgDiagramColumnNode,
+  type OrgDiagramRootNode,
+} from './OrgChartDiagram';
 import { resolveSedeLatLon } from '../../data/venezuelaMap';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -51,7 +56,7 @@ export const OrganizacionMapaPage: React.FC = () => {
   const isSuperAdmin = user?.rol_global === 'super_admin';
 
   const [activeTab, setActiveTab] = useState<'organigrama' | 'mapa'>('organigrama');
-  const [orgMode, setOrgMode] = useState<'territorial' | 'jerarquia'>('territorial');
+  const [orgMode, setOrgMode] = useState<'territorial' | 'unidades' | 'jerarquia'>('territorial');
   const [data, setData] = useState<EstructuraOrganizacionalResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +155,234 @@ export const OrganizacionMapaPage: React.FC = () => {
     }
     return { principals, branchesByParent, orphanBranches };
   }, [filteredSedes]);
+
+  const territorialDiagram = useMemo((): {
+    root: OrgDiagramRootNode;
+    columns: OrgDiagramColumnNode[];
+  } => {
+    const root: OrgDiagramRootNode = {
+      id: data?.organizacion?.id || 'org-root',
+      title: data?.organizacion?.nombre || 'Organización Matriz',
+      subtitle: 'Sede Corporativa / Matriz',
+      meta: `${filteredSedes.length} sede(s) · ${personal.length} usuarios`,
+      initials: (data?.organizacion?.nombre || 'SC').slice(0, 2).toUpperCase(),
+    };
+
+    const columns: OrgDiagramColumnNode[] = sedesByPrincipal.principals.map((principal) => {
+      const branches = sedesByPrincipal.branchesByParent.get(principal.id) || [];
+      const childNodes = [
+        ...branches.map((b) => ({
+          id: b.id,
+          title: b.nombre,
+          subtitle: `Sucursal · ${b.ciudad}, ${b.estado}`,
+          meta: `${b.unidades.length} unidades · ${b.personal_count} usuarios`,
+          onClick: () => {
+            setFocusedSedeId(b.id);
+            setActiveTab('mapa');
+          },
+        })),
+        ...principal.unidades.map((u) => ({
+          id: u.id,
+          title: u.nombre_local,
+          subtitle: `${u.area_codigo} · ${u.area_naturaleza}`,
+          meta: u.piso_ubicacion || principal.codigo,
+        })),
+      ];
+
+      return {
+        id: principal.id,
+        badge: principal.codigo,
+        title: principal.nombre,
+        subtitle: `${principal.ciudad}, ${principal.estado}`,
+        meta: `${principal.personal_count} usuarios · ${principal.visitas_activas_count} en sede`,
+        children: childNodes,
+        onClick: () => {
+          setFocusedSedeId(principal.id);
+          setActiveTab('mapa');
+        },
+      };
+    });
+
+    for (const orphan of sedesByPrincipal.orphanBranches) {
+      columns.push({
+        id: orphan.id,
+        badge: orphan.codigo,
+        title: orphan.nombre,
+        subtitle: `Sucursal · ${orphan.ciudad}, ${orphan.estado}`,
+        meta: `${orphan.personal_count} usuarios`,
+        children: orphan.unidades.map((u) => ({
+          id: u.id,
+          title: u.nombre_local,
+          subtitle: `${u.area_codigo} · ${u.area_naturaleza}`,
+          meta: u.piso_ubicacion || orphan.codigo,
+        })),
+        onClick: () => {
+          setFocusedSedeId(orphan.id);
+          setActiveTab('mapa');
+        },
+      });
+    }
+
+    return { root, columns };
+  }, [data?.organizacion, filteredSedes.length, personal.length, sedesByPrincipal]);
+
+  const unidadesDiagram = useMemo((): {
+    root: OrgDiagramRootNode;
+    columns: OrgDiagramColumnNode[];
+  } => {
+    const vpGroups: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      keywords: RegExp;
+    }> = [
+      {
+        id: 'vp-admin',
+        title: 'Vicepresidencia de Gestión Administrativa',
+        subtitle: 'Gestión Interna, RRHH y Tecnología',
+        keywords: /pres|rrhh|recurso|human|finan|admin|tec|tic|inform|jurid|legal|planif/i,
+      },
+      {
+        id: 'vp-comercial',
+        title: 'Vicepresidencia de Gestión Comercial',
+        subtitle: 'Operación Comercial y Catastro',
+        keywords: /comerc|catastro|atenci|ciudadan|factur|recaud|cliente|venta/i,
+      },
+      {
+        id: 'vp-proyectos',
+        title: 'Vicepresidencia de Proyectos Estratégicos',
+        subtitle: 'Ingeniería, Obras y Proyectos',
+        keywords: /proyect|estrateg|ingenier|obra|estudio|desarroll/i,
+      },
+      {
+        id: 'vp-hidrica',
+        title: 'Vicepresidencia de Gestión Hídrica',
+        subtitle: 'Operaciones Hídricas e Infraestructura',
+        keywords: /hidr|operac|mant|infraest|planta|agua|acueduct|producc/i,
+      },
+    ];
+
+    // Extraer unidades funcionales reales (SedeUnidad + Departamentos sin duplicar)
+    const buckets = new Map<string, OrgDiagramColumnNode['children']>(
+      vpGroups.map((g) => [g.id, []])
+    );
+    const seenKeys = new Set<string>();
+
+    for (const s of filteredSedes) {
+      for (const u of s.unidades) {
+        const text = `${u.area_codigo} ${u.area_nombre} ${u.nombre_local}`;
+        const matchedVp = vpGroups.find((g) => g.keywords.test(text)) || vpGroups[0];
+        const key = `${matchedVp.id}|${u.area_codigo}|${u.nombre_local}|${s.codigo}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        buckets.get(matchedVp.id)!.push({
+          id: `${u.id}-${s.id}`,
+          title: u.nombre_local,
+          subtitle: `${u.area_nombre} (${u.area_naturaleza})`,
+          meta: `${s.codigo} · ${s.estado}${u.piso_ubicacion ? ` · ${u.piso_ubicacion}` : ''}`,
+          onClick: () => {
+            setFocusedSedeId(s.id);
+            setActiveTab('mapa');
+          },
+        });
+      }
+
+      for (const d of s.departamentos) {
+        const text = `${d.codigo} ${d.nombre}`;
+        const matchedVp = vpGroups.find((g) => g.keywords.test(text)) || vpGroups[0];
+        const dup = buckets
+          .get(matchedVp.id)!
+          .some((item) => item.title.toLowerCase() === d.nombre.toLowerCase() && item.meta?.includes(s.codigo));
+        if (dup) continue;
+        buckets.get(matchedVp.id)!.push({
+          id: `dept-${d.id}`,
+          title: d.nombre,
+          subtitle: `Departamento (${d.codigo})`,
+          meta: `${s.codigo} · ${s.ciudad}`,
+          onClick: () => {
+            setFocusedSedeId(s.id);
+            setActiveTab('mapa');
+          },
+        });
+      }
+    }
+
+    const root: OrgDiagramRootNode = {
+      id: 'presidencia-root',
+      title: 'Presidencia y Dirección Ejecutiva',
+      subtitle: data?.organizacion?.nombre || 'Organización Matriz',
+      meta: `${vpGroups.length} Vicepresidencias · ${filteredSedes.length} sede(s)`,
+      initials: 'PE',
+    };
+
+    const columns: OrgDiagramColumnNode[] = vpGroups.map((g) => {
+      const items = buckets.get(g.id) || [];
+      return {
+        id: g.id,
+        title: g.title,
+        subtitle: g.subtitle,
+        meta: `${items.length} unidad(es) activa(s)`,
+        children: items,
+      };
+    });
+
+    return { root, columns };
+  }, [data?.organizacion?.nombre, filteredSedes]);
+
+  const jerarquiaDiagram = useMemo((): {
+    root: OrgDiagramRootNode;
+    columns: OrgDiagramColumnNode[];
+  } | null => {
+    if (personTree.length === 0) return null;
+    const top = personTree[0];
+    const hasTopChildren = top.children.length > 0;
+
+    if (personTree.length === 1 && hasTopChildren) {
+      return {
+        root: {
+          id: top.id,
+          title: top.nombre_completo,
+          subtitle: top.cargo || top.rol_principal,
+          meta: top.departamento_nombre || 'Dirección General',
+          initials: top.nombre_completo.slice(0, 2).toUpperCase(),
+        },
+        columns: top.children.map((mgr) => ({
+          id: mgr.id,
+          title: mgr.nombre_completo,
+          subtitle: mgr.cargo || mgr.rol_principal,
+          meta: mgr.departamento_nombre || `${mgr.children.length} a cargo`,
+          children: mgr.children.map((sub) => ({
+            id: sub.id,
+            title: sub.nombre_completo,
+            subtitle: sub.cargo || sub.rol_principal,
+            meta: sub.departamento_nombre || 'Equipo',
+          })),
+        })),
+      };
+    }
+
+    return {
+      root: {
+        id: 'org-hierarchy-root',
+        title: data?.organizacion?.nombre || 'Dirección General',
+        subtitle: 'Estructura de Mando',
+        meta: `${filteredPersonal.length} integrante(s)`,
+        initials: (data?.organizacion?.nombre || 'SC').slice(0, 2).toUpperCase(),
+      },
+      columns: personTree.map((node) => ({
+        id: node.id,
+        title: node.nombre_completo,
+        subtitle: node.cargo || node.rol_principal,
+        meta: node.departamento_nombre || `${node.children.length} subordinado(s)`,
+        children: node.children.map((sub) => ({
+          id: sub.id,
+          title: sub.nombre_completo,
+          subtitle: sub.cargo || sub.rol_principal,
+          meta: sub.departamento_nombre || 'Subordinado',
+        })),
+      })),
+    };
+  }, [data?.organizacion?.nombre, filteredPersonal.length, personTree]);
 
   const mapPins = useMemo(() => {
     const cityCounts = new Map<string, number>();
@@ -572,7 +805,7 @@ export const OrganizacionMapaPage: React.FC = () => {
         </select>
 
         {activeTab === 'organigrama' ? (
-          <div className="inline-flex rounded-xl p-1 border" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
+          <div className="inline-flex flex-wrap rounded-xl p-1 border" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)' }}>
             <button
               type="button"
               onClick={() => setOrgMode('territorial')}
@@ -583,7 +816,19 @@ export const OrganizacionMapaPage: React.FC = () => {
                   : { color: 'var(--color-text-secondary)' }
               }
             >
-              <Layers className="w-3.5 h-3.5" /> Estructura Territorial
+              <Layers className="w-3.5 h-3.5" /> Sedes y Sucursales
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrgMode('unidades')}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5"
+              style={
+                orgMode === 'unidades'
+                  ? { backgroundColor: 'var(--color-primary)', color: '#fff' }
+                  : { color: 'var(--color-text-secondary)' }
+              }
+            >
+              <Building2 className="w-3.5 h-3.5" /> Unidades Funcionales (VPs)
             </button>
             <button
               type="button"
@@ -619,25 +864,10 @@ export const OrganizacionMapaPage: React.FC = () => {
       {/* Vista Organigrama */}
       {activeTab === 'organigrama' && (
         <div className="space-y-4">
-          {orgMode === 'territorial' ? (
-            <div className="space-y-4">
-              {/* Nodo Raíz Organización */}
-              <div
-                className="rounded-2xl border p-4 text-center max-w-md mx-auto"
-                style={{
-                  backgroundColor: 'var(--color-surface-card)',
-                  borderColor: 'var(--color-primary)',
-                }}
-              >
-                <p className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: 'var(--color-primary)' }}>
-                  Organización Matriz
-                </p>
-                <h2 className="text-base font-bold mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
-                  {data.organizacion?.nombre || 'SCGV'}
-                </h2>
-              </div>
-
-              <div className="space-y-4">
+          {orgMode === 'territorial' && (
+            <>
+              <OrgChartDiagram root={territorialDiagram.root} columns={territorialDiagram.columns} />
+              <div className="space-y-3">
                 {sedesByPrincipal.principals.map((principal) => {
                   const branches = sedesByPrincipal.branchesByParent.get(principal.id) || [];
                   return (
@@ -653,15 +883,26 @@ export const OrganizacionMapaPage: React.FC = () => {
                 })}
                 {sedesByPrincipal.orphanBranches.map((b) => renderSedeCard(b, false))}
               </div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {personTree.length === 0 ? (
+            </>
+          )}
+
+          {orgMode === 'unidades' && (
+            <OrgChartDiagram root={unidadesDiagram.root} columns={unidadesDiagram.columns} />
+          )}
+
+          {orgMode === 'jerarquia' && (
+            <div className="space-y-4">
+              {jerarquiaDiagram ? (
+                <>
+                  <OrgChartDiagram root={jerarquiaDiagram.root} columns={jerarquiaDiagram.columns} />
+                  <div className="space-y-2">
+                    {personTree.map((root) => renderPersonBranch(root))}
+                  </div>
+                </>
+              ) : (
                 <div className="p-6 text-center text-sm rounded-2xl border" style={{ backgroundColor: 'var(--color-surface-card)', borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}>
                   No hay personal que coincida con los filtros seleccionados.
                 </div>
-              ) : (
-                personTree.map((root) => renderPersonBranch(root))
               )}
             </div>
           )}
